@@ -134,7 +134,7 @@ export class Telemetry {
     if (left) {
       const quota = status.kaggle_quota;
       const gpu = meter("Kaggle GPU left", `${left.text} of ${left.of}`, left.share, left.low ? "warn" : "accent", left.resets);
-      gpu.title = `Kaggle's own count for this account: ${hoursMinutes(quota.used_s)} used${quota.reserved_s ? `, ${hoursMinutes(quota.reserved_s)} held by a running notebook` : ""}.${left.resets ? ` It ${left.resets} (your time).` : ""}${quota.fetched_at ? ` Checked with Kaggle at ${new Date(quota.fetched_at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}.` : ""}`;
+      gpu.title = `Kaggle's own count for this account: ${hoursMinutes(quota.used_s)} used.${left.resets ? ` It ${left.resets} (your time).` : ""}${quota.fetched_at ? ` Checked with Kaggle at ${new Date(quota.fetched_at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}.` : ""}`;
       rows.push(gpu);
     }
     if (status?.idle_shutdown_at && status.server === "ready") {

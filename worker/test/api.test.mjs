@@ -1369,7 +1369,8 @@ describe("open stack", () => {
       await call(open, "GET", "/v1/status");
       await delay(500);
       const fresh = (await call(open, "GET", "/v1/status")).json.kaggle_quota;
-      assert.deepEqual([fresh.used_s, fresh.reserved_s, fresh.remaining_s], [90000, 1800, 16200]);
+      // Time Kaggle holds for a running notebook is not time used: only used time is taken off.
+      assert.deepEqual([fresh.used_s, fresh.reserved_s, fresh.remaining_s], [90000, 1800, 18000]);
 
       // A start or a stop asks for a fresh count soon after, before the few minutes are up.
       const due = new Date().toISOString(); // due now: after the count read above

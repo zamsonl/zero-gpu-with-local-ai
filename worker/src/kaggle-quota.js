@@ -3,7 +3,9 @@
 //
 // Kaggle answers e.g. {"quotaRefreshTime":"2026-11-21T00:00:00Z","gpuQuota":{"timeUsed":"9331.6s",
 // "timeReserved":"0s","totalTimeAllowed":"108000s",…}}: durations are seconds strings, and what is left
-// is the allowance minus the time used and the time held for a running session.
+// is the allowance minus the time used, as Kaggle's own page counts it. timeReserved is not taken off:
+// while a notebook runs it is that session's whole remaining 12-hour limit (42834 s six minutes into a
+// run, read 2026-11-21), not time spent, and the running session's time is already in timeUsed.
 //
 // The answer is kept in D1 (`state` k='kaggle_quota') for about 5 minutes, and read again sooner after
 // a server starts or stops (k='kaggle_quota_due', see server-control.js) or once the weekly reset has
@@ -43,7 +45,7 @@ export function parseQuota(body, fetchedAt = nowIso()) {
     used_s: Math.round(used),
     total_s: Math.round(total),
     reserved_s: Math.round(reserved),
-    remaining_s: Math.max(0, Math.floor(total - used - reserved)),
+    remaining_s: Math.max(0, Math.floor(total - used)),
     refreshes_at: Number.isFinite(refresh) ? new Date(refresh).toISOString() : null,
     fetched_at: fetchedAt,
   };
