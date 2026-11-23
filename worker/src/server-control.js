@@ -15,6 +15,10 @@ export const BOOT_STAGES = ["queued", "installing", "downloading", "loading", "c
 // A notebook reports at least every 30 s while it starts; older news means it stopped reporting.
 // A failed start-up is the exception: it stays on the page until the next start.
 const BOOT_FRESH_MS = 10 * 60_000;
+// A start waiting in Kaggle's GPU queue is refreshed when Kaggle answers the page's check, but
+// Kaggle can be slow to answer for a long time: it stays shown this long (the page gives up on the
+// queue sooner, after the queue_timeout_minutes setting).
+const QUEUED_FRESH_MS = 4 * 3600_000;
 // A running notebook polls /_relay/command every ~10 s. A check-in this recent means it is alive even
 // when its tunnel doesn't answer; one that said its tunnel is being replaced counts for longer
 // (opening a new tunnel can take a few minutes, and the notebook can't poll meanwhile).
@@ -53,9 +57,19 @@ export async function currentBoot(db, registered) {
   const boot = await readState(db, "boot");
   if (!boot) return null;
   const at = Date.parse(boot.at);
-  if (boot.stage !== "failed" && !(Date.now() - at < BOOT_FRESH_MS)) return null;
+  const fresh = boot.stage === "queued" ? QUEUED_FRESH_MS : BOOT_FRESH_MS;
+  if (boot.stage !== "failed" && !(Date.now() - at < fresh)) return null;
   if (registered && Date.parse(registered.at) >= at) return null;
-  return { host: boot.host, stage: boot.stage, detail: boot.detail ?? null, percent: boot.percent ?? null, at: boot.at };
+  return {
+    host: boot.host,
+    stage: boot.stage,
+    detail: boot.detail ?? null,
+    percent: boot.percent ?? null,
+    at: boot.at,
+    // While queued: when the start was asked for, and what Kaggle last said ("QUEUED" or "RUNNING").
+    ...(boot.since ? { since: boot.since } : {}),
+    ...(boot.kaggle_status ? { kaggle_status: boot.kaggle_status } : {}),
+  };
 }
 
 /**

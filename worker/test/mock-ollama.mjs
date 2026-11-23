@@ -45,7 +45,7 @@
 //                                      /binary (application/octet-stream), /huge (3 MB of text)
 //
 // Kaggle's API (POST /v1/..., bearer "test-kaggle-token"): IntrospectToken, SaveKernel (recorded),
-// GetKernelSessionStatus (setKaggleStatus; counted), ListKernelSessionOutput, the live log stream and
+// DeleteKernel (recorded), GetKernelSessionStatus (setKaggleStatus; counted), ListKernelSessionOutput, the live log stream and
 // GetAcceleratorQuotaStatistics (setKaggleQuota({ used, reserved, total, refresh, fail }), seconds;
 // `fail` answers that HTTP status instead; counted by kaggleQuotaCalls()).
 
@@ -93,7 +93,7 @@ export const KAGGLE_TOKEN = "test-kaggle-token";
 const DEFAULT_QUOTA = Object.freeze({ used: 9331.6031336, reserved: 0, total: 108000, refresh: "2026-11-28T00:00:00Z", fail: 0 });
 
 function freshKaggle() {
-  return { pushes: [], status: "QUEUED", failureMessage: "", statusCalls: 0, log: "", quota: { ...DEFAULT_QUOTA }, quotaCalls: 0 };
+  return { pushes: [], deletes: [], status: "QUEUED", failureMessage: "", statusCalls: 0, log: "", quota: { ...DEFAULT_QUOTA }, quotaCalls: 0 };
 }
 
 class MockOllama {
@@ -161,6 +161,9 @@ class MockOllama {
       case "/v1/kernels.KernelsApiService/SaveKernel":
         this.kaggle.pushes.push(body);
         return sendJson(res, { ref: `/code/${body.slug}`, url: `https://www.kaggle.com/code/${body.slug}`, versionNumber: this.kaggle.pushes.length });
+      case "/v1/kernels.KernelsApiService/DeleteKernel":
+        this.kaggle.deletes.push(body);
+        return sendJson(res, {});
       case "/v1/kernels.KernelsApiService/GetKernelSessionStatus":
         this.kaggle.statusCalls++;
         return sendJson(res, { status: this.kaggle.status, failureMessage: this.kaggle.failureMessage });
@@ -545,6 +548,7 @@ export async function startMockOllama({ port = 0, model = DEFAULT_MODEL } = {}) 
     requests: () => [...mock.requests],
     webRequests: () => [...mock.webRequests],
     kagglePushes: () => mock.kaggle.pushes,
+    kaggleDeletes: () => mock.kaggle.deletes,
     setKaggleStatus: (status, failureMessage = "") => Object.assign(mock.kaggle, { status, failureMessage }),
     setKaggleLog: (log) => Object.assign(mock.kaggle, { log }),
     kaggleStatusCalls: () => mock.kaggle.statusCalls,

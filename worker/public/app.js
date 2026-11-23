@@ -144,6 +144,7 @@ settingsButton.addEventListener("click", () => showSettings());
 statusView.onStop = () => stopElsewhere();
 statusView.onShutDown = () => shutDownServer();
 statusView.onStart = () => startServer();
+statusView.onCancelStart = () => cancelStart();
 statusView.onShowBanner = () => sessionRail.close({ restoreFocus: false });
 for (const kbd of document.querySelectorAll("kbd[data-keys]")) kbd.textContent = shortcutLabel(kbd.dataset.keys);
 els.topbarNew.append(icon("newChat"));
@@ -1345,6 +1346,17 @@ async function startServer() {
   try {
     await api.startServer();
     toast("Starting on Kaggle. The banner will show its progress.", { tone: "ok" });
+  } catch (err) {
+    toast(err.message, { tone: "err" });
+  }
+  await status.refresh();
+}
+
+/** Gives up on a start still waiting in Kaggle's GPU queue; Start then tries again. */
+async function cancelStart() {
+  try {
+    await api.cancelStart();
+    toast("Start cancelled. Press Start to try again.", { tone: "ok" });
   } catch (err) {
     toast(err.message, { tone: "err" });
   }

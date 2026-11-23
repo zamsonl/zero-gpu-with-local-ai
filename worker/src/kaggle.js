@@ -22,7 +22,7 @@ import NOTEBOOK_LOG from "./notebook-log.py";
 import { settings } from "./config.js";
 import { HttpError, json } from "./http.js";
 import { getJson } from "./ollama.js";
-import { readPreferences, writePreference } from "./preferences.js";
+import { DEFAULT_QUEUE_MINUTES, readPreferences, writePreference } from "./preferences.js";
 import { clearStop, currentBoot, freshCheckin, refreshQuotaSoon, writeBoot } from "./server-control.js";
 import { readTarget } from "./target.js";
 import { nowIso } from "./util.js";
@@ -277,7 +277,7 @@ export async function startServer({ env, request }) {
   // The page may have lost track of a run that's still waiting for a GPU: ask Kaggle before
   // starting a second one.
   const previous = await readState(db, "launch");
-  if (previous && now - Date.parse(previous.at) < LAUNCH_SETTLE_MS && !boot) {
+  if (previous && !previous.cancelled_at && now - Date.parse(previous.at) < LAUNCH_SETTLE_MS && !boot) {
     const { status } = await runStatus(env, previous);
     if (status === "QUEUED" || (status === "RUNNING" && !registered)) {
       const detail = status === "RUNNING" ? "Kaggle is starting the machine" : "Waiting for Kaggle to assign two GPUs";
@@ -287,7 +287,8 @@ export async function startServer({ env, request }) {
   }
   const recent = ((await readState(db, "launches")) ?? []).filter((at) => now - Date.parse(at) < 24 * 3600_000);
   const last = recent.at(-1);
-  if (last && now - Date.parse(last) < MIN_GAP_MS) {
+  // A start the page cancelled may be tried again at once.
+  if (last && now - Date.parse(last) < MIN_GAP_MS && !previous?.cancelled_at) {
     throw new HttpError(409, "starting", "Kaggle was asked to start the server moments ago. Give it a few minutes.");
   }
   if (recent.length >= MAX_PER_DAY) {
@@ -330,7 +331,7 @@ export async function startServer({ env, request }) {
   await db.prepare("DELETE FROM state WHERE k = 'server_log:kaggle'").run();
   // A new start: why the last server stopped (or failed to start) no longer applies.
   await clearStop(db);
-  await writeBoot(db, { host: "kaggle", stage: "queued", detail: "Waiting for Kaggle to assign two GPUs", percent: null });
+  await writeBoot(db, { host: "kaggle", stage: "queued", detail: "Waiting for Kaggle to assign two GPUs", percent: null, since: nowIso() });
   await refreshQuotaSoon(db, 60_000);
   // The Open Kaggle button goes to this notebook's page (its runs and logs) unless another link was set.
   if (!(await readPreferences(db, env)).kaggle_url) await writePreference(db, env, "kaggle_url", page);
@@ -346,6 +347,17 @@ export async function followQueuedLaunch(env, boot) {
   if (boot?.host !== "kaggle" || boot.stage !== "queued" || !kaggleConfigured(env)) return boot;
   try {
     const launch = await readState(env.DB, "launch");
+    // Waited in Kaggle's GPU queue longer than the owner allows (Settings > Server): give up on it.
+    // A run Kaggle has given a machine ("starting the machine") is left to start.
+    const limit = await queueLimitMs(env);
+    if (launch && !launch.cancelled_at && limit && boot.kaggle_status !== "RUNNING" && Date.now() - Date.parse(launch.at) > limit) {
+      const minutes = Math.round(limit / 60_000 / settings(env).timingScale);
+      try {
+        return await cancelQueuedRun(env, `Kaggle didn't give the server a GPU within ${minutes} minutes, so the start was cancelled. Kaggle's GPUs may all be busy: try again later.`);
+      } catch (err) {
+        console.error("cancelling a run stuck in Kaggle's queue failed:", err);
+      }
+    }
     const every = QUEUE_CHECK_MS * settings(env).timingScale;
     if (!launch || Date.now() - Date.parse(launch.checked_at) < every) return boot;
     await writeState(env.DB, "launch", { ...launch, checked_at: nowIso() });
@@ -369,8 +381,9 @@ export async function followQueuedLaunch(env, boot) {
         percent: null,
       };
     } else {
-      next = { host: "kaggle", stage: "queued", detail: status === "RUNNING" ? "Kaggle is starting the machine" : "Waiting for Kaggle to assign two GPUs", percent: null };
+      next = { host: "kaggle", stage: "queued", detail: status === "RUNNING" ? "Kaggle is starting the machine" : "Waiting for Kaggle to assign two GPUs", percent: null, ...(status ? { kaggle_status: status } : {}) };
     }
+    if (next.stage === "queued" && boot.since) next.since = boot.since;
     // Only over the start-up this poll read: the notebook may have reported its first step while
     // Kaggle was being asked, and its own news wins.
     const at = nowIso();
@@ -382,6 +395,41 @@ export async function followQueuedLaunch(env, boot) {
     console.error("checking the Kaggle run failed:", err);
     return boot;
   }
+}
+
+/** The queue_timeout_minutes setting in milliseconds (scaled for tests); 0 means wait as long as it takes. */
+async function queueLimitMs(env) {
+  const minutes = (await readPreferences(env.DB, env)).queue_timeout_minutes ?? DEFAULT_QUEUE_MINUTES;
+  return minutes > 0 ? minutes * 60_000 * settings(env).timingScale : 0;
+}
+
+/**
+ * Cancels the run that is waiting in Kaggle's queue. Kaggle's API has no call that cancels a single
+ * run; removing the notebook cancels it, and the next Start saves the notebook again (only its run
+ * history goes). The start-up then shows as failed with `detail` until the next start.
+ */
+async function cancelQueuedRun(env, detail) {
+  const launch = await readState(env.DB, "launch");
+  if (!launch?.user || !launch.slug) throw new HttpError(409, "not_queued", "There is no Kaggle start to cancel.");
+  try {
+    await kaggle(env, "kernels.KernelsApiService", "DeleteKernel", { userName: launch.user, kernelSlug: launch.slug });
+  } catch (err) {
+    // Already gone (removed on Kaggle's site) is as good as cancelled; anything else is reported.
+    if (!/not ?found|does not exist|404/i.test(err?.message ?? "")) throw new HttpError(502, "kaggle", `Kaggle couldn't cancel the start: ${(err?.message ?? "").replace(/^Kaggle couldn't start it: /, "")}`);
+  }
+  await writeState(env.DB, "launch", { ...launch, cancelled_at: nowIso() });
+  const boot = { host: "kaggle", stage: "failed", detail, percent: null };
+  await writeBoot(env.DB, boot);
+  return { ...boot, at: nowIso() };
+}
+
+/** POST /v1/server/cancel-start: gives up on a start still waiting for Kaggle to give it a machine. */
+export async function cancelStart({ env }) {
+  if (!kaggleConfigured(env)) throw new HttpError(409, "not_configured", "Starting from here needs your Kaggle API token saved on the server first.");
+  const boot = await currentBoot(env.DB, await readTarget(env.DB));
+  if (boot?.host !== "kaggle" || boot.stage !== "queued") throw new HttpError(409, "not_queued", "Nothing is waiting in Kaggle's queue.");
+  await cancelQueuedRun(env, "Start cancelled. Press Start to try again.");
+  return json({ ok: true });
 }
 
 /**

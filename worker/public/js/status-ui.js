@@ -96,6 +96,9 @@ export class StatusView {
     this.onShutDown = null;
     /** Set by the app: starts the server on Kaggle. Resolves when the request is done. */
     this.onStart = null;
+    // Cancels a start still waiting in Kaggle's queue (the banner's Cancel start).
+    this.onCancelStart = null;
+    this.cancelling = false;
     this.starting = false;
     this.startupLog = null;
     this.startupLogKey = null;
@@ -295,6 +298,27 @@ export class StatusView {
     }
   }
 
+  #cancelStartButton() {
+    const button = h(
+      "button",
+      { class: "button banner-action", type: "button", disabled: this.cancelling || null, title: "Stop waiting for Kaggle and cancel this start. Press Start again whenever you like." },
+      icon("close"),
+      h("span", { text: this.cancelling ? "Cancelling…" : "Cancel start" }),
+    );
+    button.addEventListener("click", async () => {
+      if (this.cancelling) return;
+      this.cancelling = true;
+      this.render();
+      try {
+        await this.onCancelStart();
+      } finally {
+        this.cancelling = false;
+        this.render();
+      }
+    });
+    return button;
+  }
+
   #startButton(label = "Start server", { className = "" } = {}) {
     const button = h(
       "button",
@@ -487,7 +511,9 @@ export class StatusView {
     const title = failed ? `The ${HOSTS[host].name} notebook stopped` : `Starting on ${HOSTS[host].name}…`;
     const canStart = this.#canStart() && host === "kaggle";
     const heading = boot.stage === "installing" && boot.detail ? boot.detail : BOOT_STEPS[boot.stage];
-    const step = `${heading}${boot.percent != null ? `: ${boot.percent}%` : ""}.`;
+    // How long Kaggle has kept the start waiting for a machine.
+    const waited = boot.stage === "queued" && boot.since ? Math.floor((Date.now() - Date.parse(boot.since)) / 60_000) : NaN;
+    const step = `${heading}${boot.percent != null ? `: ${boot.percent}%` : ""}.${waited >= 1 ? ` Waiting ${waited} min so far.` : ""}`;
     const text = failed
       ? `${boot.detail || "It hit a problem while starting."} ${canStart ? "Its log is on Kaggle. Try again, or start it from Colab." : "Open the notebook to see its log, then run it again."}`
       : [step, boot.detail && boot.detail !== heading ? boot.detail : null].filter(Boolean).join(" ");
@@ -496,6 +522,8 @@ export class StatusView {
       actions = canStart
         ? h("div", { class: "banner-actions" }, this.#startButton("Try again", { className: "banner-action" }), this.#logLink("See the log", host))
         : h("div", { class: "banner-actions" }, this.#launchButton(host, { className: "banner-action" }), this.#logLink("See the log", host));
+    } else if (boot.stage === "queued" && host === "kaggle" && this.onCancelStart) {
+      actions = h("div", { class: "banner-actions" }, this.#cancelStartButton(), this.#logLink("Show the full log", host));
     } else {
       actions = h("div", { class: "banner-actions" }, this.#logLink("Show the full log", host));
     }

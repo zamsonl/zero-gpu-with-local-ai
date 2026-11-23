@@ -9,7 +9,7 @@ import { readLiveReply } from "./live.js";
 import { requestStop } from "./lock.js";
 import { getSettings, putSettings } from "./preferences.js";
 import { requestShutdown } from "./server-control.js";
-import { startServer } from "./kaggle.js";
+import { cancelStart, startServer } from "./kaggle.js";
 import { serverLog } from "./server-log.js";
 import { getConfig, getStatus } from "./status.js";
 import { turn } from "./turn.js";
@@ -30,6 +30,7 @@ const ROUTES = [
   ["POST", "/v1/context", previewContext],
   ["POST", "/v1/stop", stopGeneration],
   ["POST", "/v1/server/start", startServer],
+  ["POST", "/v1/server/cancel-start", cancelStart],
   ["GET", "/v1/server/log", serverLog],
   ["POST", "/v1/server/shutdown", requestShutdown],
   ["POST", "/v1/server/mode", requestMode],

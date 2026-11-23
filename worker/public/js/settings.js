@@ -24,6 +24,14 @@ const MEMORY = [
   { value: "150000", label: "Long: up to 150,000 characters" },
 ];
 
+const QUEUE = [
+  { value: "", label: "After 30 minutes (recommended)" },
+  { value: "15", label: "After 15 minutes" },
+  { value: "60", label: "After 1 hour" },
+  { value: "120", label: "After 2 hours" },
+  { value: "0", label: "Never: wait as long as Kaggle takes" },
+];
+
 const IDLE = [
   { value: "", label: "After 45 minutes (recommended)" },
   { value: "15", label: "After 15 minutes" },
@@ -212,11 +220,14 @@ function serverSection() {
   });
   const idleId = uid("idle");
   const idle = select(idleId, IDLE);
+  const queueId = uid("queue");
+  const queue = select(queueId, QUEUE);
   const fields = h(
     "div",
     { class: "settings-fields" },
     field(linkId, "Kaggle notebook", "Filled in the first time you press Start. To use a notebook of your own, paste its link instead.", link),
     field(idleId, "Shut down when idle", "The notebook stops its model server after this much inactivity. In Colab, also disconnect the runtime to release its GPU allocation.", idle),
+    field(queueId, "Give up waiting for a GPU", "When Kaggle keeps a start waiting for a machine this long, the page cancels it. The banner's Cancel start does it at once.", queue),
   );
   fields.hidden = true;
   const el = section("Server", "Saved on the server. Applies on every device.", fields);
@@ -225,13 +236,14 @@ function serverSection() {
     fill(values) {
       link.value = values.kaggle_url ?? "";
       setSelect(idle, values.idle_minutes == null ? "" : String(values.idle_minutes), (v) => `After ${v} minutes`);
+      setSelect(queue, values.queue_timeout_minutes == null ? "" : String(values.queue_timeout_minutes), (v) => `After ${v} minutes`);
       fields.hidden = false;
     },
     unavailable() {
       el.hidden = true;
     },
     read() {
-      return { kaggle_url: link.value.trim(), idle_minutes: idle.value === "" ? null : Number(idle.value) };
+      return { kaggle_url: link.value.trim(), idle_minutes: idle.value === "" ? null : Number(idle.value), queue_timeout_minutes: queue.value === "" ? null : Number(queue.value) };
     },
   };
 }

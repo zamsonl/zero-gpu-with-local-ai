@@ -1158,6 +1158,60 @@ describe("open stack", () => {
       assertApiError(await start(), 409, "starting");
     });
 
+    test("Cancel start removes the queued run's notebook, shows why, and lets Start try again at once", async () => {
+      open.mock.setDown(true);
+      assert.equal((await start()).status, 200);
+      const queued = (await call(open, "GET", "/v1/status")).json.boot;
+      assert.equal(queued.stage, "queued");
+      assert.ok(Date.parse(queued.since) > Date.now() - 60_000, "the page can show how long it has waited");
+      const cancelled = await call(open, "POST", "/v1/server/cancel-start");
+      assert.equal(cancelled.status, 200, cancelled.text);
+      assert.deepEqual(open.mock.kaggleDeletes(), [{ userName: "tester", kernelSlug: "heretic-qwen-server" }]);
+      const boot = (await call(open, "GET", "/v1/status")).json.boot;
+      assert.equal(boot.stage, "failed");
+      assert.equal(boot.detail, "Start cancelled. Press Start to try again.");
+      assertApiError(await call(open, "POST", "/v1/server/cancel-start"), 409, "not_queued");
+      // No "asked moments ago" wait after a cancel: the notebook is saved again and queued.
+      const again = await start();
+      assert.equal(again.status, 200, again.text);
+      assert.equal(open.mock.kagglePushes().length, 2);
+      assert.equal((await call(open, "GET", "/v1/status")).json.boot.stage, "queued");
+    });
+
+    test("a start Kaggle keeps queued past the setting is cancelled; one Kaggle has given a machine is left to start", async () => {
+      assert.equal((await call(open, "PUT", "/v1/settings", { body: { queue_timeout_minutes: 5 } })).status, 200);
+      try {
+        open.mock.setDown(true);
+        assert.equal((await start()).status, 200);
+        // 5 minutes is 15 s at this test speed; Kaggle says QUEUED all along.
+        let boot;
+        for (let i = 0; i < 100; i++) {
+          boot = (await call(open, "GET", "/v1/status")).json.boot;
+          if (boot?.stage !== "queued") break;
+          await delay(250);
+        }
+        assert.equal(boot.stage, "failed", JSON.stringify(boot));
+        assert.match(boot.detail, /^Kaggle didn't give the server a GPU within 5 minutes, so the start was cancelled\./);
+        assert.equal(open.mock.kaggleDeletes().length, 1);
+
+        // Kaggle has given the run a machine: the page waits for it to start, however long.
+        await open.sql("DELETE FROM state WHERE k IN ('launch', 'launches', 'boot')");
+        open.mock.resetKaggle();
+        open.mock.setKaggleStatus("RUNNING");
+        assert.equal((await start()).status, 200);
+        const started = Date.now();
+        while (Date.now() - started < 17_000) {
+          boot = (await call(open, "GET", "/v1/status")).json.boot;
+          await delay(500);
+        }
+        assert.equal(boot.stage, "queued", JSON.stringify(boot));
+        assert.equal(boot.detail, "Kaggle is starting the machine");
+        assert.equal(open.mock.kaggleDeletes().length, 0);
+      } finally {
+        await call(open, "PUT", "/v1/settings", { body: { queue_timeout_minutes: null } });
+      }
+    });
+
     test("the launch token covers the notebook's own calls only, until it expires", async () => {
       open.mock.setDown(true);
       await start();
@@ -1526,7 +1580,7 @@ describe("open stack", () => {
       await reset();
       const initial = await call(open, "GET", "/v1/settings");
       assert.equal(initial.status, 200, initial.text);
-      const defaults = { system_prompt: "", temperature: null, max_reply_tokens: null, history_chars: null, idle_minutes: null, kaggle_url: "" };
+      const defaults = { system_prompt: "", temperature: null, max_reply_tokens: null, history_chars: null, idle_minutes: null, queue_timeout_minutes: null, kaggle_url: "" };
       assert.deepEqual(initial.json.settings, defaults);
       assert.deepEqual(initial.json.defaults, defaults);
       assert.equal(initial.json.limits.max_reply_tokens.max, 16384);
