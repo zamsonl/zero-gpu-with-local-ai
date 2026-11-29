@@ -801,23 +801,51 @@ def run_job(job):
 # ----------------------------------------------------------------------------------- serving
 
 
-def start_tunnel():
+# Cloudflare refuses new quick tunnels now and then ("quick tunnel provisioning failed with status 429",
+# seen on Kaggle 2026-11-29: many notebooks share an address). It passes, so the first tunnel is
+# asked for again with growing pauses instead of ending the run.
+TUNNEL_RETRY_FIRST_S = 15
+TUNNEL_RETRY_MAX_S = 120
+
+
+def open_quick_tunnel():
+    """One try: the new trycloudflare address, or None (and the log's end) when Cloudflare refused it."""
     subprocess.run(["pkill", "-x", "cloudflared"], check=False)
     time.sleep(1)
-    subprocess.Popen(
+    process = subprocess.Popen(
         [CLOUDFLARED_BIN, "tunnel", "--no-autoupdate", "--url", STREAM_PROXY, "--http-host-header", "localhost:11435"],
         stdout=open("/tmp/cloudflared.log", "w"),
         stderr=subprocess.STDOUT,
     )
-    url = None
     for _ in range(60):
         time.sleep(2)
-        found = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", tail("/tmp/cloudflared.log", 200))
+        text = tail("/tmp/cloudflared.log", 200)
+        found = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", text)
         if found:
-            url = found.group(0)
+            return found.group(0), text
+        # A refusal is final for this try: no need to wait the full two minutes.
+        if process.poll() is not None or "provisioning failed" in text or "Tunnelstore request failed" in text:
             break
-    if not url:
-        raise RuntimeError("The Cloudflare tunnel didn't start: " + tail("/tmp/cloudflared.log"))
+    subprocess.run(["pkill", "-x", "cloudflared"], check=False)
+    return None, tail("/tmp/cloudflared.log")
+
+
+def start_tunnel(give_up_s=TUNNEL_GIVE_UP_S):
+    """A working public tunnel to the stream proxy, asking Cloudflare again for up to `give_up_s`."""
+    deadline = time.time() + give_up_s
+    pause = TUNNEL_RETRY_FIRST_S
+    tries = 0
+    while True:
+        tries += 1
+        url, text = open_quick_tunnel()
+        if url:
+            break
+        refused = "429" in text or "provisioning failed" in text or "Tunnelstore" in text
+        if time.time() + pause > deadline:
+            raise RuntimeError(f"The Cloudflare tunnel didn't start after {tries} tries: " + text)
+        log(f"Cloudflare {'is limiting new quick tunnels (429)' if refused else 'gave no tunnel address'}; trying again in {pause} s (try {tries})")
+        time.sleep(pause)
+        pause = min(pause * 2, TUNNEL_RETRY_MAX_S)
     for _ in range(45):  # the new hostname takes a few seconds to resolve everywhere
         if public_answers(url):
             return url
@@ -998,7 +1026,8 @@ def serve(context, vision, quant, url):
                 restart_ollama(context, load_model=mode == "chat")
             else:
                 log("The tunnel dropped; opening a new one")
-                pending = start_tunnel()
+                # One try here: this loop already retries a lost tunnel with its own limit.
+                pending = start_tunnel(give_up_s=0)
                 register(pending)
                 url, pending = pending, None
 
