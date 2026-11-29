@@ -67,7 +67,7 @@ export function createOpenCodeConfig(session,{browserCommand,privatePaths=[]}={}
         name:(profile?.label||'Qwen 27B')+(thinks?' · Ctrl+T: thinking mode':custom?'':' · your Kaggle GPU'),tool_call:true,attachment:false,reasoning:thinks,
         interleaved:{field:'reasoning_content'},options:{reasoningEffort:'medium'},
         ...(thinks?{variants:Object.fromEntries(Object.entries(THINKING_MODES).map(([mode,reasoningEffort])=>[mode,{reasoningEffort}]))}:{}),
-        modalities:{input:['text'],output:['text']},limit:{context:capacity,input:capacity,output:custom?Math.min(4096,Math.floor(capacity/4)):16384},
+        modalities:{input:['text'],output:['text']},limit:{context:capacity,input:capacity,output:custom?Math.min(4096,Math.floor(capacity/4)):32768},
         cost:{input:0,output:0},
       }},
     }},

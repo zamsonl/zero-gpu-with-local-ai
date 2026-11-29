@@ -225,6 +225,15 @@ const pad = (prefix, length) => (prefix + " ").padEnd(length, prefix.slice(0, 1)
 describe("open stack", () => {
   beforeEach(() => open.mock.reset());
 
+  test("sign-in is off: /v1/session says so, /v1/health is public, logout-all refuses", async () => {
+    const session = await call(open, "GET", "/v1/session");
+    assert.equal(session.status, 200);
+    assert.deepEqual(session.json, { auth_mode: "open", login_required: false, signed_in: false, password_set: false, warning: null });
+    assert.deepEqual((await call(open, "GET", "/v1/health")).json, { ok: true, busy: false });
+    assertApiError(await call(open, "POST", "/v1/login", { body: { username: "x", password: "yyyy" }, headers: { origin: open.url } }), 409, "login_off");
+    assertApiError(await call(open, "POST", "/v1/logout-all"), 409, "login_off");
+  });
+
   describe("security headers", () => {
     test("JSON API responses carry the base headers and no CSP", async () => {
       const res = await call(open, "GET", "/v1/config");
@@ -1583,7 +1592,7 @@ describe("open stack", () => {
       const defaults = { system_prompt: "", temperature: null, max_reply_tokens: null, history_chars: null, idle_minutes: null, queue_timeout_minutes: null, kaggle_url: "" };
       assert.deepEqual(initial.json.settings, defaults);
       assert.deepEqual(initial.json.defaults, defaults);
-      assert.equal(initial.json.limits.max_reply_tokens.max, 16384);
+      assert.equal(initial.json.limits.max_reply_tokens.max, 32768);
 
       const put = await call(open, "PUT", "/v1/settings", { body: { system_prompt: "  Be terse.  ", temperature: 0.456 } });
       assert.equal(put.status, 200, put.text);
@@ -2277,6 +2286,14 @@ function pick(object, keys) {
 // ---------------------------------------------------------------- key stack
 
 describe("key stack (AUTH_MODE=key)", () => {
+  test("/v1/health and /v1/session answer without the key; nothing else does", async () => {
+    assert.deepEqual((await call(keyed, "GET", "/v1/health")).json, { ok: true, busy: false });
+    const session = await call(keyed, "GET", "/v1/session");
+    assert.equal(session.json.auth_mode, "key");
+    assert.equal(session.json.login_required, false);
+    assertApiError(await call(keyed, "POST", "/v1/logout-all"), 401, "unauthorized");
+  });
+
   test("/v1 requires the key; assets stay public", async () => {
     for (const pathname of ["/v1/config", "/v1/status", "/v1/chats", "/v1/nope"]) {
       assertApiError(await call(keyed, "GET", pathname), 401, "unauthorized");

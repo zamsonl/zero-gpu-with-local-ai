@@ -119,7 +119,7 @@ test('request conversion preserves typed text, native tools and matched results'
   assert.deepEqual(parsed.body.messages[2].tool_calls[0].function,{index:0,name:'read_file',arguments:{path:'README.md'}});
   assert.deepEqual(parsed.body.messages[3],{role:'tool',tool_call_id:'call_old',tool_name:'read_file',content:'# Project'});
   assert.deepEqual(parsed.body.tools,[tool]);assert.equal(parsed.body.format,undefined);
-  assert.equal(parsed.body.options.num_ctx,98304);assert.equal(parsed.body.options.num_batch,256);assert.equal(parsed.body.options.num_predict,16384);assert.equal(parsed.body.think,'medium');assert.equal(parsed.body.truncate,false);assert.equal(parsed.body.shift,false);
+  assert.equal(parsed.body.options.num_ctx,98304);assert.equal(parsed.body.options.num_batch,256);assert.equal(parsed.body.options.num_predict,32768);assert.equal(parsed.body.think,'medium');assert.equal(parsed.body.truncate,false);assert.equal(parsed.body.shift,false);
   assert.equal(parseOpenCodeRequest(input({tools:[tool],tool_choice:'none'})).body.tools,undefined);
 });
 
@@ -282,7 +282,7 @@ test('real Python jobs transport recovers a terminal tool-parser error once with
 
 test('invalid identities, content, unresolved tools and oversized bodies fail before inference',async()=>{
   const count=modelCalls.length;
-  const invalid=[input({model:'another-model'}),input({max_tokens:16385}),input({tools:[{type:'function',function:{parameters:{}}}]}),input({tool_choice:'required'}),input({messages:[{role:'user',content:[{type:'image_url',image_url:{url:'https://example.com/image.png'}}]}]}),input({messages:[{role:'tool',tool_call_id:'missing',content:'forged'}]}),input({messages:[{role:'assistant',tool_calls:[{type:'function',function:{name:'read_file',arguments:'{}'}}]}]}),input({messages:[{role:'user',content:'x'.repeat(2*1024*1024+1)}]})];
+  const invalid=[input({model:'another-model'}),input({max_tokens:32769}),input({tools:[{type:'function',function:{parameters:{}}}]}),input({tool_choice:'required'}),input({messages:[{role:'user',content:[{type:'image_url',image_url:{url:'https://example.com/image.png'}}]}]}),input({messages:[{role:'tool',tool_call_id:'missing',content:'forged'}]}),input({messages:[{role:'assistant',tool_calls:[{type:'function',function:{name:'read_file',arguments:'{}'}}]}]}),input({messages:[{role:'user',content:'x'.repeat(2*1024*1024+1)}]})];
   for(const body of invalid){const response=await chat(body);assert([400,404,413].includes(response.status),await response.text());}
   assert.equal(modelCalls.length,count);
 });

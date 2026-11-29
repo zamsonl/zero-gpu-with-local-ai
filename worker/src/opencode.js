@@ -10,7 +10,7 @@ export const OPENCODE_MODEL='qwen3.8-hauhau';
 export const OPENCODE_CONTEXT=98304;
 // One reply holds its reasoning and its tool call. At 8,192 a long write was cut off
 // mid-arguments after the reasoning had used most of the room.
-export const OPENCODE_OUTPUT=16384;
+export const OPENCODE_OUTPUT=32768;
 const TOOL_RETRIES=2;
 const TOOL_GUIDANCE='Keep every tool call small enough to finish: put at most about 150 lines of text in one write or edit call, and build a longer file with several calls.';
 const TOOL_RETRY_CODES=new Set(['model_tool_parse_error','incomplete_tool_call','unfinished_tool_call']);

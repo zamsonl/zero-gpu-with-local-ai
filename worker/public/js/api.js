@@ -21,6 +21,16 @@ export const relayKey = {
   set: (value) => storage.set(KEY_STORAGE, value || null),
 };
 
+let signInNeeded = null;
+
+/**
+ * `callback(error)` runs when the server refuses a request because this browser must sign in
+ * (AUTH_MODE "login": a 401 with `sign_in`). The request still rejects with that ApiError.
+ */
+export function whenSignInNeeded(callback) {
+  signInNeeded = callback;
+}
+
 async function request(path, { method = "GET", body, signal } = {}) {
   const headers = {};
   if (body !== undefined) headers["content-type"] = "application/json";
@@ -40,7 +50,11 @@ async function request(path, { method = "GET", body, signal } = {}) {
     if (signal?.aborted) throw err;
     throw new ApiError(0, "network", "Can't reach the relay. Check your internet connection.");
   }
-  if (!response.ok) throw await toApiError(response);
+  if (!response.ok) {
+    const error = await toApiError(response);
+    if (error.status === 401 && error.details.sign_in === true) signInNeeded?.(error);
+    throw error;
+  }
   return response;
 }
 

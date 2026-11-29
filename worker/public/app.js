@@ -1,6 +1,6 @@
 // qwen web UI: wires the sidebar, thread, composer and server status to the /v1 API.
 
-import { ApiError, api, newChatId } from "./js/api.js";
+import { ApiError, api, newChatId, whenSignInNeeded } from "./js/api.js";
 import { Composer } from "./js/composer.js";
 import { ContextView, contextReady } from "./js/context-ui.js";
 import { LongInputView, longInputPlan, confirmLongInput, runLongInputSteps, sourceProgress, longInputSourceTarget, decorateLongInputSources, isLongInputPreview, LONG_INPUT_REVISE_HINT } from "./js/long-input-ui.js";
@@ -10,6 +10,7 @@ import { downloadBlob } from "./js/download.js";
 import { closePopover, isPopoverOpen } from "./js/popover.js";
 import { apply as applyPrefs } from "./js/prefs.js";
 import { openSettings } from "./js/settings.js";
+import { readSession, showLogin, signOut } from "./js/login.js";
 import { IMAGES_PATH, chatPath, currentChatId, isImagesRoute, navigate, onRouteChange } from "./js/router.js";
 import { ImagesView } from "./js/images.js";
 import { ServerStatus } from "./js/server-status.js";
@@ -200,7 +201,62 @@ onRouteChange((id) => {
   else openChat(id);
 });
 
-start();
+/** What /v1/session said: whether this site needs a sign-in, and this browser's account. */
+let session = null;
+boot();
+
+/**
+ * Asks whether this site needs a sign-in before anything private is fetched, shows the sign-in
+ * screen if it does, then starts the app. A later 401 asking for a sign-in shows it again.
+ */
+async function boot() {
+  session = await readSession();
+  showSiteWarning(session?.warning);
+  if (session?.login_required && !session.signed_in) {
+    await showLogin();
+    session = (await readSession()) ?? session;
+  }
+  whenSignInNeeded(() => signInAgain());
+  start();
+}
+
+/**
+ * The session ran out or was signed out elsewhere: sign in again, then load everything afresh.
+ * A reply still streaming into this page keeps going instead (a reload would stop it).
+ */
+async function signInAgain() {
+  if (document.documentElement.dataset.auth === "signed-out") return;
+  closePopover({ restoreFocus: false });
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  await showLogin({ lead: "Your session ended. Sign in again to continue." });
+  session = (await readSession()) ?? session;
+  if (state.generation || state.compaction) {
+    status.refresh();
+    return;
+  }
+  location.reload();
+}
+
+/** AUTH_MODE "login" without a usable password: the site is open, and says so on every page. */
+function showSiteWarning(warning) {
+  const bar = document.getElementById("site-warning");
+  if (!bar || !warning?.message) return;
+  bar.replaceChildren(h("span", { class: "site-warning-text", text: warning.message }), h("code", { class: "site-warning-command", text: warning.command }));
+  bar.hidden = false;
+  const root = document.documentElement;
+  root.dataset.siteWarning = warning.code;
+  new ResizeObserver(() => root.style.setProperty("--site-warning-h", `${Math.ceil(bar.getBoundingClientRect().bottom)}px`)).observe(bar);
+}
+
+/** Settings → Account, for a browser signed in to a site with sign-in on. */
+function accountSettings() {
+  if (!session?.signed_in) return null;
+  const leave = async (everywhere) => {
+    await signOut({ everywhere });
+    location.reload();
+  };
+  return { username: session.username, passwordShort: session.password_short === true, signOut: () => leave(false), signOutEverywhere: () => leave(true) };
+}
 
 async function start() {
   status.start();
@@ -1335,7 +1391,7 @@ function setUpFileDrop() {
 
 async function showSettings() {
   sidebar.closeDrawer();
-  await openSettings();
+  await openSettings({ account: accountSettings() });
   // The Kaggle notebook link may have changed; the Open buttons follow it.
   await status.refresh();
   contextView.refresh({ immediate: true, force: true });
@@ -1467,6 +1523,8 @@ function hideNotice() {
 }
 
 function onKeydown(event) {
+  // Nothing behind the sign-in screen answers keys.
+  if (document.documentElement.dataset.auth === "signed-out") return;
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
   if (mod && !event.shiftKey && key === "k") {

@@ -23,7 +23,7 @@ test('the generated config allows only personal Qwen for every AI role and state
   const provider=config.provider[PROVIDER_ID];assert.equal(provider.npm,'@ai-sdk/openai-compatible');
   assert.equal(provider.options.baseURL,own.relay+'/v1');assert.equal(provider.options.apiKey,'{env:'+RELAY_KEY_ENV+'}');
   assert.deepEqual(Object.keys(provider.models),[MODEL_ID]);
-  assert.deepEqual(provider.models[MODEL_ID].limit,{context:98304,input:98304,output:16384});
+  assert.deepEqual(provider.models[MODEL_ID].limit,{context:98304,input:98304,output:32768});
   assert.deepEqual(config.compaction,{auto:true,prune:false,reserved:12288,preserve_recent_tokens:16384,tail_turns:2});
   assert(config.agent.compaction.prompt.includes('later corrections'));assert(config.agent.compaction.prompt.includes('commands and test results'));
   assert.equal(provider.models[MODEL_ID].tool_call,true);assert.equal(provider.models[MODEL_ID].attachment,false);

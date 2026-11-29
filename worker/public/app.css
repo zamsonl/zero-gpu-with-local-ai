@@ -4783,3 +4783,194 @@ dialog.viewer::backdrop {
   font-size: 12.5px;
   line-height: 1.45;
 }
+
+/* ---------------------------------------------------------------- owner sign-in (AUTH_MODE "login") */
+
+/* The sign-in screen stands in for the whole app; nothing behind it shows or takes focus. */
+:root[data-auth="signed-out"] .skip-link,
+:root[data-auth="signed-out"] .drop-zone,
+:root[data-auth="signed-out"] .session-backdrop {
+  display: none !important;
+}
+
+/* Its own scroller (the body doesn't scroll); auto margins centre the card without clipping it. */
+.login {
+  display: flex;
+  height: calc(100dvh - var(--site-warning-h, 0px));
+  overflow-y: auto;
+  padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  background: var(--ground);
+}
+
+.login-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(100%, 380px);
+  margin: auto;
+  padding: 30px 28px 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.login-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-small);
+}
+
+.login-app {
+  font: 600 16px/1.2 var(--ui-display);
+  letter-spacing: -0.02em;
+}
+
+.login-title {
+  margin: 10px 0 0;
+  font: 700 24px/1.2 var(--ui-display);
+  letter-spacing: -0.02em;
+}
+
+.login-lead {
+  margin: -10px 0 4px;
+  color: var(--label-2);
+  font-size: 14px;
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.login-label {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.login-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--label);
+  font: 16px/1.2 var(--ui);
+}
+
+.login-input:focus {
+  border-color: var(--data);
+}
+
+.login-input[aria-invalid="true"] {
+  border-color: var(--err);
+}
+
+.login-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.login-check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.login-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--err-fill);
+  color: var(--err);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.login-submit {
+  min-height: 44px;
+  margin-top: 4px;
+  border-radius: var(--radius-control);
+  font-size: 14.5px;
+}
+
+@media (max-width: 420px) {
+  .login-card {
+    padding: 26px 20px 22px;
+  }
+}
+
+/* Sign-in is configured but has no usable password: the site is open, and says so on every page. */
+.site-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 8px 8px 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  background: var(--warn-fill);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 30%, transparent);
+  color: var(--label);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.site-warning-text {
+  min-width: 0;
+}
+
+.site-warning-command {
+  padding: 2px 8px;
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  font: 12.5px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+:root[data-site-warning] .app {
+  height: calc(100dvh - var(--site-warning-h, 0px));
+}
+
+/* Settings → Account */
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.settings-advice {
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--warn-fill);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.settings-advice p {
+  margin: 0 0 8px;
+}
+
+.settings-advice code {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  font: 12.5px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}

@@ -40,10 +40,13 @@ export function historyBudget(chosen, numCtx, replyTokens) {
  * reasoning would otherwise be cut off before the answer.
  */
 export function sampling(think, numCtx, { temperature = null, max_reply_tokens = null } = {}, numBatch = 512) {
-  const thinkBudget = numCtx >= 49_152 ? 24_576 : 10_240;
+  // Long code was cut every 4,096 tokens without thinking (and thinking ate most of 24,576), so a
+  // big-context server allows replies of a few thousand lines; a longer one still continues by itself.
+  const big = numCtx >= 49_152;
+  const thinkBudget = big ? 32_768 : 10_240;
   const options = think
     ? { num_ctx: numCtx, temperature: 1.0, top_p: 0.95, top_k: 20, num_predict: thinkBudget }
-    : { num_ctx: numCtx, temperature: 0.7, top_p: 0.8, top_k: 20, presence_penalty: 1.5, num_predict: 4096 };
+    : { num_ctx: numCtx, temperature: 0.7, top_p: 0.8, top_k: 20, presence_penalty: 1.5, num_predict: big ? 16_384 : 4096 };
   if (temperature !== null) options.temperature = temperature;
   if (max_reply_tokens !== null) options.num_predict = max_reply_tokens;
   if (numBatch !== 512) options.num_batch = numBatch;

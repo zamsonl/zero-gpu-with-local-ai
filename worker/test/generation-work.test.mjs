@@ -90,7 +90,7 @@ test('repeated thinking windows preserve selected effort and every source span b
   for(const think of [true,'medium','low']){
     const fixture=recoveryFixture(async function*(count){yield {message:{thinking:`Window ${count} remains provisional. `}};yield {done:true,done_reason:'stop'};},{think,budget:createJobBudget(45)});
     await assert.rejects(fixture.run,error=>error.code==='work_checkpoint');
-    const work=fixture.requests.filter(o=>!o.body.format);assert.equal(work.length,3);assert(work.every(o=>o.body.think===think&&o.body.options.num_predict===24576&&o.body.options.num_ctx===98304&&o.body.options.num_batch===256&&o.body.truncate===false&&o.body.shift===false));
+    const work=fixture.requests.filter(o=>!o.body.format);assert.equal(work.length,3);assert(work.every(o=>o.body.think===think&&o.body.options.num_predict===32768&&o.body.options.num_ctx===98304&&o.body.options.num_batch===256&&o.body.truncate===false&&o.body.shift===false));
     const saved=fixture.checkpoints.at(-1);assert.equal(saved.through_chars,fixture.reply.thinking.length);assert(await validRecovery(saved,fixture.reply.thinking));assert.equal(saved.complete_source,true);assert.equal(fixture.reply.content,'');
   }
 });

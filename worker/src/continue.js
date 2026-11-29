@@ -46,8 +46,10 @@ export async function continueReply({ env, ctx, params, request }) {
   let job;
   try {
     let preferences = await readPreferences(db, env);
-    if (effort === false) preferences = { ...preferences, max_reply_tokens: Math.min(preferences.max_reply_tokens ?? 4096, 4096) };
     const { numCtx, numBatch, inferenceTransport } = serverInfo(env, registered);
+    // Each continued part without thinking: as long as a fresh reply without thinking may be.
+    const plain = numCtx >= 49_152 ? 16_384 : 4096;
+    if (effort === false) preferences = { ...preferences, max_reply_tokens: Math.min(preferences.max_reply_tokens ?? plain, plain) };
     // A reply that had reasoning carries on with reasoning on (at the asked effort); one written
     // without it, without.
     const think = last.thinking ? effort : false;

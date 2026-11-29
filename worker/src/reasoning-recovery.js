@@ -17,7 +17,7 @@ const NOTE_LIMIT=24000;
 // One continuous thought per reply. A 2,048-token window forced a summarise-and-restart
 // every few minutes, so long reasoning began again from notes and looped. The resumable
 // job transport carries a two-hour generation, so the full reply budget is safe.
-export const THINKING_WORK_TOKENS=24576;
+export const THINKING_WORK_TOKENS=32768;
 export const MAX_WORK_PASSES=4;
 export const MAX_TOTAL_WORK_PASSES=12;
 const ANSWER_TOKENS=4096;

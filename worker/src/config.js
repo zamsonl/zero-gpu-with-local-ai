@@ -15,9 +15,12 @@ export function settings(env) {
       historyChars: positiveInt(env.HISTORY_CHARS, 42000),
       colabUrl: env.COLAB_URL || "",
       kaggleUrl: env.KAGGLE_URL || "",
-      // Anything other than an explicit "open" fails closed.
-      authMode: env.AUTH_MODE === "open" ? "open" : "key",
+      // "open", "login" (owner sign-in, see owner-auth.js) or "key". Anything else fails closed.
+      authMode: env.AUTH_MODE === "open" || env.AUTH_MODE === "login" ? env.AUTH_MODE : "key",
       relayKey: env.RELAY_KEY || "",
+      // The owner's sign-in for AUTH_MODE "login". The username ignores case and outer spaces.
+      ownerUsername: normalizeUsername(env.OWNER_USERNAME) || "owner",
+      ownerPassword: typeof env.OWNER_PASSWORD === "string" ? env.OWNER_PASSWORD : "",
       targetPattern: new RegExp(env.TARGET_PATTERN || DEFAULT_TARGET_PATTERN),
       // Test-only: shrinks the turn endpoint's waits (retries, status ticks, timeouts). 1 in production.
       timingScale: scale(env.TIMING_SCALE),
@@ -25,6 +28,11 @@ export function settings(env) {
     cache.set(env, value);
   }
   return value;
+}
+
+/** How a username is compared: trimmed and lower-cased, so a phone's capital first letter still matches. */
+export function normalizeUsername(raw) {
+  return typeof raw === "string" ? raw.trim().toLowerCase() : "";
 }
 
 function positiveInt(raw, fallback) {

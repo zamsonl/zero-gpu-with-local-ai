@@ -1,9 +1,11 @@
 // The Settings dialog. "Model" and "Server" settings are saved on the server and apply on every
 // device (custom instructions, creativity, reply length, conversation memory; the Kaggle notebook
 // link and when an idle server shuts down); "This device" settings are kept in this browser (text
-// size, line width, reasoning, which key sends).
+// size, line width, reasoning, which key sends). "Account" (only when signed in with AUTH_MODE
+// "login") signs this browser or every device out.
 
 import { api } from "./api.js";
+import { confirmDialog } from "./dialogs.js";
 import { h } from "./dom.js";
 import { animateDialogDismissal, dismiss, dragToDismiss } from "./motion.js";
 import { TEXT_SIZES, WIDTHS, prefs } from "./prefs.js";
@@ -15,6 +17,7 @@ const REPLY_LENGTHS = [
   { value: "4096", label: "Medium (about 3,000 words)" },
   { value: "8192", label: "Long (about 6,000 words)" },
   { value: "16384", label: "Very long (about 12,000 words)" },
+  { value: "32768", label: "Longest (about 24,000 words, or a few thousand lines of code)" },
 ];
 
 const MEMORY = [
@@ -44,8 +47,11 @@ const IDLE = [
 let nextId = 0;
 const uid = (name) => `settings-${name}-${++nextId}`;
 
-/** Opens the dialog; resolves when it closes. */
-export function openSettings() {
+/**
+ * Opens the dialog; resolves when it closes. `account`: `{ username, passwordShort, signOut,
+ * signOutEverywhere }` for a signed-in owner, else null (no Account section).
+ */
+export function openSettings({ account = null } = {}) {
   return new Promise((resolve) => {
     const dialog = h("dialog", { class: "dialog settings-dialog", "aria-labelledby": "settings-title" });
     const form = h("form", { class: "settings-form", method: "dialog", novalidate: true });
@@ -53,13 +59,14 @@ export function openSettings() {
     const model = modelSection();
     const server = serverSection();
     const device = deviceSection();
+    const accountPart = account ? accountSection(account) : null;
     const cancel = h("button", { class: "button", type: "button", text: "Cancel" });
     const save = h("button", { class: "button button-primary", type: "submit", text: "Save", disabled: true });
     const reset = h("button", { class: "button settings-reset", type: "button", text: "Reset model settings", disabled: true });
 
     form.append(
       h("header", { class: "settings-head" }, h("span", { class: "sheet-grabber", "aria-hidden": "true" }), h("h2", { class: "dialog-title", id: "settings-title", text: "Settings" })),
-      h("div", { class: "settings-body" }, model.el, server.el, device.el),
+      h("div", { class: "settings-body" }, model.el, server.el, device.el, accountPart),
       error,
       h("footer", { class: "settings-foot" }, reset, h("span", { class: "settings-spacer" }), cancel, save),
     );
@@ -168,7 +175,7 @@ function modelSection() {
       "Lower is more focused and predictable; higher is more varied.",
       h("div", { class: "settings-stack" }, h("label", { class: "settings-check", for: recommendedId }, recommended, "Use the recommended setting"), h("div", { class: "settings-range" }, temperature, tempValue)),
     ),
-    field(lengthId, "Reply length", "The longest a single reply can get before it is cut off.", length),
+    field(lengthId, "Reply length", "The longest a single part of a reply can get. A longer reply carries on by itself, up to six parts.", length),
     field(memoryId, "Conversation memory", "Limits the history sent with each message, capped by the available input space. This does not enlarge the model's context window.", memory),
   );
   const status = h("p", { class: "settings-note", text: "Loading…" });
@@ -297,6 +304,51 @@ function deviceSection() {
       return { textSize: size.value(), width: width.value(), sendKey: send.value(), reasoningOpen: reasoning.checked };
     },
   };
+}
+
+function accountSection(account) {
+  const signOut = h("button", { class: "button", type: "button", text: "Sign out" });
+  const everywhere = h("button", { class: "button", type: "button", text: "Sign out on all devices" });
+  const error = h("p", { class: "settings-note is-error", role: "alert", hidden: true });
+  const run = async (action) => {
+    signOut.disabled = everywhere.disabled = true;
+    error.hidden = true;
+    try {
+      await action();
+    } catch (err) {
+      error.textContent = `Couldn't sign out: ${err.message}`;
+      error.hidden = false;
+      signOut.disabled = everywhere.disabled = false;
+    }
+  };
+  signOut.addEventListener("click", () => run(account.signOut));
+  everywhere.addEventListener("click", async () => {
+    const ok = await confirmDialog({
+      title: "Sign out on all devices?",
+      message: "Every browser signed in to this site, this one included, will need the password again.",
+      confirmLabel: "Sign out everywhere",
+    });
+    if (ok) await run(account.signOutEverywhere);
+  });
+  const advice = account.passwordShort
+    ? h(
+        "div",
+        { class: "settings-advice" },
+        h("p", { text: "Your password is shorter than 12 characters, so it is easier to guess. A longer one is safer. To change it, run this in the worker folder, then sign in again:" }),
+        h("code", { text: "npx wrangler secret put OWNER_PASSWORD" }),
+      )
+    : null;
+  return section(
+    "Account",
+    `Signed in as ${account.username}.`,
+    h(
+      "div",
+      { class: "settings-fields" },
+      advice,
+      h("div", { class: "settings-field" }, h("div", { class: "settings-actions" }, signOut, everywhere), h("p", { class: "settings-hint", text: "Sign out on all devices also signs out this browser." })),
+      error,
+    ),
+  );
 }
 
 function section(title, note, ...children) {

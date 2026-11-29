@@ -80,7 +80,7 @@ test('recognized runner and tool-parser failures recover once with saved text un
       assert.equal(call,2);assert.equal(options.requestBudget,budget);assert.equal(options.maxJobMs,78*60_000);
       // A cut-off tool call is retried with the whole reply budget and a smaller piece to write.
       assert.equal(body.think,false);assert.equal(body.options.temperature,0);
-      if(error===parserError){assert.equal(body.options.num_predict,16384);assert.match(body.messages.at(-1).content,/at most about 150 lines/);}
+      if(error===parserError){assert.equal(body.options.num_predict,32768);assert.match(body.messages.at(-1).content,/at most about 150 lines/);}
       else assert(body.options.num_predict<=4096);
       assert(checkpoints(body).some(note=>note.reasoning===saved));assert.deepEqual(body.tools,[tool]);
       assert(!body.messages.some(message=>message.tool_calls),'A failed tool call must not be replayed into the checkpoint');

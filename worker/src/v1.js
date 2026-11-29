@@ -19,11 +19,24 @@ import { compactSession } from "./compact.js";
 import { getSessionMemory } from "./session-memory.js";
 import { createLongInput, listLongInputs, longInputSource, runLongInput } from "./long-input.js";
 import { createImage, deleteImage, getImage, imageFile, listImages, requestMode } from "./images.js";
+import { health, login, logout, logoutAll, requireOwner, sessionInfo } from "./owner-auth.js";
 
 const CHAT = "/v1/chats/(?<id>[A-Za-z0-9_-]{1,64})";
 const IMAGE = "/v1/images/(?<id>[A-Za-z0-9_-]{1,64})";
 
+const toRoute = ([method, path, handler]) => ({ method, pattern: new RegExp(`^${path}$`), handler });
+
+// Answered in every AUTH_MODE without the key or a session. Nothing here returns owner data.
+const PUBLIC_ROUTES = [
+  ["GET", "/v1/health", health],
+  ["GET", "/v1/session", sessionInfo],
+  ["POST", "/v1/login", login],
+  ["POST", "/v1/logout", logout],
+].map(toRoute);
+
+// Everything else needs the key (AUTH_MODE "key") or a session or the key (AUTH_MODE "login").
 const ROUTES = [
+  ["POST", "/v1/logout-all", logoutAll],
   ["POST", "/v1/agent/step", agentStep],
   ["GET", "/v1/config", getConfig],
   ["GET", "/v1/status", getStatus],
@@ -58,7 +71,7 @@ const ROUTES = [
   ["POST", `${CHAT}/long-inputs/(?<source_id>[A-Za-z0-9_-]{1,64})/run`, runLongInput],
   ["POST", `${CHAT}/turn`, turn],
   ["POST", `${CHAT}/continue`, continueReply],
-].map(([method, path, handler]) => ({ method, pattern: new RegExp(`^${path}$`), handler }));
+].map(toRoute);
 
 /** GET /v1/chats/:id/live: the reply being generated in this chat so far, or null. */
 async function liveReply({ env, params }) {
@@ -79,10 +92,14 @@ async function stopGeneration({ env, request }) {
 
 export async function handleV1(request, env, ctx, url) {
   try {
+    for (const route of PUBLIC_ROUTES) {
+      if (route.method === request.method && route.pattern.test(url.pathname)) return await route.handler({ request, env, ctx, url, params: {} });
+    }
     const { authMode, relayKey } = settings(env);
     if (authMode === "key" && !(await hasRelayKey(request, relayKey))) {
       throw new HttpError(401, "unauthorized", "Missing or wrong x-relay-key header.");
     }
+    if (authMode === "login") await requireOwner(request, env, url);
     for (const route of ROUTES) {
       const match = route.method === request.method && route.pattern.exec(url.pathname);
       if (match) return await route.handler({ request, env, ctx, url, params: match.groups ?? {} });

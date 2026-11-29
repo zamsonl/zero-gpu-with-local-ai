@@ -19,7 +19,7 @@ const KAGGLE_NOTEBOOK = /^https:\/\/(?:www\.)?kaggle\.com\/code\/([A-Za-z0-9_-]{
 export const LIMITS = Object.freeze({
   system_prompt: { maxChars: 8_000 },
   temperature: { min: 0, max: 2 },
-  max_reply_tokens: { min: 256, max: 16_384 },
+  max_reply_tokens: { min: 256, max: 32_768 },
   history_chars: { min: 4_000, max: 400_000 },
   idle_minutes: { min: 10, max: 720, off: 0 },
   queue_timeout_minutes: { min: 5, max: 240, off: 0 },
@@ -31,7 +31,7 @@ export function defaultPreferences(env) {
   return {
     system_prompt: "",
     temperature: null, // null: 1.0 with thinking, 0.7 without (Qwen's recommendation)
-    max_reply_tokens: null, // null: 24576 thinking on large contexts, 10240 on small ones; 4096 without
+    max_reply_tokens: null, // null: 32768 thinking / 16384 without on large contexts; 10240 / 4096 on small ones
     history_chars: null, // null: as much as fits the server's context (see prompt.js historyBudget)
     idle_minutes: null, // null: DEFAULT_IDLE_MINUTES; 0: never shut down on its own
     queue_timeout_minutes: null, // null: DEFAULT_QUEUE_MINUTES; 0: wait in Kaggle's queue as long as it takes

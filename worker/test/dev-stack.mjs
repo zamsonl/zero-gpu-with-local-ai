@@ -1,7 +1,11 @@
 // Local stack for tests: mock Ollama + `wrangler dev` on isolated D1 state, with the mock registered.
 //
 //   node test/dev-stack.mjs --port 8800 --mock-port 11500 --state .test-state/dev
-//        [--auth key] [--var NAME:value]... [--no-register] [--parent-pid <pid>]
+//        [--auth open|key|login] [--owner-password <test value>] [--owner-username <name>]
+//        [--var NAME:value]... [--no-register] [--parent-pid <pid>]
+//
+// --auth login with --owner-password runs the owner sign-in (AUTH_MODE "login"); leave the
+// password out to see the open site with its warning. Never pass a real password here.
 //
 // Prints `READY http://127.0.0.1:<port>` once it serves, then runs until SIGINT/SIGTERM or until the
 // --parent-pid process exits. Programmatic use (preferred):
@@ -41,12 +45,14 @@ process.on("exit", () => {
  * @param {number} o.port        worker port (the inspector uses port + 1000)
  * @param {number} o.mockPort    mock Ollama port
  * @param {string} o.state       persist directory for D1 (relative to worker/ or absolute)
- * @param {"open"|"key"} [o.auth]
+ * @param {"open"|"key"|"login"} [o.auth]
+ * @param {string} [o.ownerPassword]  OWNER_PASSWORD for auth "login" (a made-up test value)
+ * @param {string} [o.ownerUsername]  OWNER_USERNAME (default: wrangler.toml's)
  * @param {Record<string,string>} [o.vars]  extra worker vars, e.g. { TIMING_SCALE: "0.05" }
  * @param {boolean} [o.register] register the mock as the Colab target (default true)
  * @param {(line: string) => void} [o.log] receives wrangler's output lines
  */
-export async function startStack({ port, mockPort, state, auth = "open", vars = {}, register = true, log } = {}) {
+export async function startStack({ port, mockPort, state, auth = "open", ownerPassword, ownerUsername, vars = {}, register = true, log } = {}) {
   if (!port || !mockPort || !state) throw new Error("startStack needs port, mockPort and state");
   const stateDir = path.resolve(WORKER_DIR, state);
   fs.mkdirSync(stateDir, { recursive: true });
@@ -63,7 +69,12 @@ export async function startStack({ port, mockPort, state, auth = "open", vars = 
   try {
     await runWrangler(["d1", "migrations", "apply", "qwen-chats", "--local", "--persist-to", stateDir], stateDir, output);
 
-    const workerVars = { RELAY_KEY, TARGET_PATTERN, AUTH_MODE: auth, COLAB_URL: "https://colab.research.google.com/drive/EXAMPLE_NOTEBOOK_ID", ...vars };
+    const workerVars = {
+      RELAY_KEY, TARGET_PATTERN, AUTH_MODE: auth, COLAB_URL: "https://colab.research.google.com/drive/EXAMPLE_NOTEBOOK_ID",
+      ...(ownerPassword != null ? { OWNER_PASSWORD: ownerPassword } : {}),
+      ...(ownerUsername != null ? { OWNER_USERNAME: ownerUsername } : {}),
+      ...vars,
+    };
     devServer = spawnWrangler(
       [
         "dev",
@@ -252,12 +263,14 @@ async function main() {
       "mock-port": { type: "string", default: "11500" },
       state: { type: "string", default: ".test-state/dev" },
       auth: { type: "string", default: "open" },
+      "owner-password": { type: "string" },
+      "owner-username": { type: "string" },
       var: { type: "string", multiple: true, default: [] },
       "no-register": { type: "boolean", default: false },
       "parent-pid": { type: "string" },
     },
   });
-  if (!["open", "key"].includes(values.auth)) throw new Error('--auth must be "open" or "key"');
+  if (!["open", "key", "login"].includes(values.auth)) throw new Error('--auth must be "open", "key" or "login"');
   const vars = Object.fromEntries(
     values.var.map((pair) => {
       const at = pair.indexOf(":");
@@ -271,6 +284,8 @@ async function main() {
     mockPort: Number(values["mock-port"]),
     state: values.state,
     auth: values.auth,
+    ownerPassword: values["owner-password"],
+    ownerUsername: values["owner-username"],
     vars,
     register: !values["no-register"],
   });
