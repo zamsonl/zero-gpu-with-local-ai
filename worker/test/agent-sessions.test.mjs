@@ -239,7 +239,7 @@ functions={node.name:node for node in tree.body if isinstance(node,(ast.Function
 shared=[node for node in tree.body if isinstance(node,ast.Assign) and any(getattr(target,'id',None) in ('STOP_REASONS','REPLACED_AFTER_401S','TUNNEL_GIVE_UP_S','CURRENT_TARGET','SIGNED_OFF') for target in node.targets)]
 logs=[]
 def forbidden(): raise AssertionError('Cancelled notebook reached model/runtime setup')
-namespace={'RUNTIME_HOST':'kaggle','RELAY_HEADER':'x-launch-token','NotebookLogReporter':lambda *a,**k:object(),'RELAY':'owned','LAUNCH_TOKEN':'owned','WEB_KEY':'k'*43,'WEB_ROUTES':False,'time':time,'AGENT_ONLY':True,'log':logs.append,'relay':lambda *a,**k:{'shutdown':True},'models_dir':forbidden}
+namespace={'RUNTIME_HOST':'kaggle','RELAY_HEADER':'x-launch-token','NotebookLogReporter':lambda *a,**k:object(),'RELAY':'owned','LAUNCH_TOKEN':'owned','WEB_KEY':'k'*43,'WEB_ROUTES':False,'watch_memory':lambda:None,'time':time,'AGENT_ONLY':True,'log':logs.append,'relay':lambda *a,**k:{'shutdown':True},'models_dir':forbidden}
 exec(compile(ast.Module(body=[functions['main']],type_ignores=[]),'personal-main-fixture','exec'),namespace)
 namespace['main']()
 assert any('cancelled before startup' in line for line in logs)

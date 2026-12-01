@@ -73,5 +73,31 @@ class DownloadReleaseTest(unittest.TestCase):
         self.assertGreater(len(released), len(DATA) // (1024 * 1024))
 
 
+class ModelsDirTest(unittest.TestCase):
+    """The model and Ollama go on a real disk, not a RAM disk that counts against the session's memory."""
+
+    def pick(self, kinds, free):
+        import types
+        nodes = [n for n in TREE.body if (isinstance(n, ast.FunctionDef) and n.name == "models_dir")
+                 or (isinstance(n, ast.Assign) and any(getattr(t, "id", None) == "RAM_FILESYSTEMS" for t in n.targets))]
+        logs = []
+        fake_os = types.SimpleNamespace(path=types.SimpleNamespace(isdir=lambda d: d in kinds, join=os.path.join), makedirs=lambda *a, **k: None)
+        fake_shutil = types.SimpleNamespace(disk_usage=lambda d: types.SimpleNamespace(free=free[d], total=free[d]))
+        ns = {"os": fake_os, "shutil": fake_shutil, "filesystem_type": lambda d: kinds[d], "log": logs.append}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "models_dir", "exec"), ns)
+        path, room = ns["models_dir"]()
+        return path, room, logs
+
+    def test_a_ram_disk_is_skipped_when_a_real_disk_exists(self):
+        path, room, logs = self.pick({"/tmp": "tmpfs", "/root": "overlay"}, {"/tmp": 900e9, "/root": 60e9})
+        self.assertTrue(path.startswith("/root"), path)
+        self.assertEqual(room, 60e9)
+        self.assertTrue(any("/tmp: tmpfs" in line for line in logs), logs)
+
+    def test_the_largest_real_disk_wins_and_a_ram_disk_is_the_last_resort(self):
+        self.assertTrue(self.pick({"/tmp": "ext4", "/root": "overlay"}, {"/tmp": 2000e9, "/root": 60e9})[0].startswith("/tmp"))
+        self.assertTrue(self.pick({"/tmp": "tmpfs"}, {"/tmp": 30e9})[0].startswith("/tmp"))
+
+
 if __name__ == "__main__":
     unittest.main()

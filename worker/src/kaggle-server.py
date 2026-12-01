@@ -231,10 +231,66 @@ def install(cache=None, runtime_root="/tmp/heretic-runtime"):
         )
 
 
+def filesystem_type(path):
+    """The filesystem `path` lives on, from /proc/mounts (longest matching mount point)."""
+    best, kind = "", "unknown"
+    try:
+        real = os.path.realpath(path)
+        with open("/proc/mounts") as mounts:
+            for line in mounts:
+                parts = line.split()
+                if len(parts) >= 3 and (real == parts[1] or real.startswith(parts[1].rstrip("/") + "/")) and len(parts[1]) >= len(best):
+                    best, kind = parts[1], parts[2]
+    except OSError:
+        pass
+    return kind
+
+
+def memory_limit_bytes():
+    """The session's memory limit (cgroup v2 or v1), or None."""
+    for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            value = open(path).read().strip()
+            return None if value == "max" else int(value)
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def memory_used_bytes():
+    for path in ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes"):
+        try:
+            return int(open(path).read().strip())
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def watch_memory(seconds=25 * 60, every=15):
+    """Logs the session's memory while it starts, so a memory kill (exit code 137) shows what filled it."""
+    def run():
+        end = time.time() + seconds
+        while time.time() < end:
+            used, limit = memory_used_bytes(), memory_limit_bytes()
+            if used is None:
+                return
+            log(f"memory {used / 1e9:.1f}" + (f" of {limit / 1e9:.1f} GB" if limit else " GB"))
+            time.sleep(every)
+    threading.Thread(target=run, daemon=True).start()
+
+
+# A RAM disk counts against the session's memory: the 20 GB model and Ollama written there got the
+# session killed (exit code 137, Kaggle 2026-12-01). It is only used when no real disk is available.
+RAM_FILESYSTEMS = ("tmpfs", "ramfs")
+
+
 def models_dir():
-    """Ollama's store on the disk with the most room (never /kaggle/working, which Kaggle saves)."""
-    roots = [d for d in ("/kaggle/tmp", "/tmp") if os.path.isdir(d)]
-    root = max(roots, key=lambda d: shutil.disk_usage(d).free)
+    """Ollama's store on the real disk with the most room (never /kaggle/working, which Kaggle saves)."""
+    roots = [d for d in ("/kaggle/tmp", "/tmp", "/var/tmp", "/root") if os.path.isdir(d)]
+    disks = [d for d in roots if filesystem_type(d) not in RAM_FILESYSTEMS] or roots
+    root = max(disks, key=lambda d: shutil.disk_usage(d).free)
+    for d in roots:
+        log(f"storage {d}: {filesystem_type(d)}, {shutil.disk_usage(d).free / 1e9:.0f} GB free{' (chosen)' if d == root else ''}")
     path = os.path.join(root, "ollama-models")
     os.makedirs(os.path.join(path, "blobs"), exist_ok=True)
     return path, shutil.disk_usage(root).free
@@ -1163,6 +1219,7 @@ def main():
     OPLOG = NotebookLogReporter(RELAY, RUNTIME_HOST, headers={RELAY_HEADER: LAUNCH_TOKEN}, secrets=(LAUNCH_TOKEN, WEB_KEY))
     started = time.time()
     log("Heretic Qwen server starting on " + ("Colab" if RUNTIME_HOST == "colab" else "Kaggle"))
+    watch_memory()
     if AGENT_ONLY:
         # The helper may have been closed while this notebook was still queued. Stop before
         # installing/downloading/loading anything if its isolated session requested shutdown.
