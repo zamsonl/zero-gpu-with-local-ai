@@ -58,6 +58,7 @@ export function openSettings({ account = null } = {}) {
     const error = h("p", { class: "settings-error", role: "alert", hidden: true });
     const model = modelSection();
     const server = serverSection();
+    const kaggleToken = kaggleTokenSection();
     const device = deviceSection();
     const accountPart = account ? accountSection(account) : null;
     const cancel = h("button", { class: "button", type: "button", text: "Cancel" });
@@ -66,7 +67,7 @@ export function openSettings({ account = null } = {}) {
 
     form.append(
       h("header", { class: "settings-head" }, h("span", { class: "sheet-grabber", "aria-hidden": "true" }), h("h2", { class: "dialog-title", id: "settings-title", text: "Settings" })),
-      h("div", { class: "settings-body" }, model.el, server.el, device.el, accountPart),
+      h("div", { class: "settings-body" }, model.el, server.el, kaggleToken, device.el, accountPart),
       error,
       h("footer", { class: "settings-foot" }, reset, h("span", { class: "settings-spacer" }), cancel, save),
     );
@@ -304,6 +305,88 @@ function deviceSection() {
       return { textSize: size.value(), width: width.value(), sendKey: send.value(), reasoningOpen: reasoning.checked };
     },
   };
+}
+
+/**
+ * Settings > Kaggle API token: which token the site uses for Kaggle (never shown, only its last 4
+ * characters), Remove (turns Kaggle off, the server secret included) and Save a new one. These act
+ * at once; they are not part of the Save button below.
+ */
+function kaggleTokenSection() {
+  const status = h("p", { class: "settings-hint", text: "Checking…" });
+  const inputId = uid("kaggle-token");
+  const input = h("input", { class: "settings-input", id: inputId, type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Paste a new Kaggle API token" });
+  const saveToken = h("button", { class: "button", type: "button", text: "Save token" });
+  const remove = h("button", { class: "button", type: "button", text: "Remove token", hidden: true });
+  const error = h("p", { class: "settings-note is-error", role: "alert", hidden: true });
+  const date = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "");
+  const show = (info) => {
+    const ending = info.last4 ? ` ending ${info.last4}` : "";
+    const account = info.username ? ` (Kaggle account ${info.username})` : "";
+    status.textContent =
+      info.source === "site" ? `Using the token saved here${ending}${account}, saved ${date(info.saved_at)}.`
+        : info.source === "secret" ? `Using the token from the server's secret settings${ending}${account}.`
+          : info.source === "removed" ? `No Kaggle token: removed ${date(info.saved_at)}. Starting on Kaggle and the GPU meter are off until you save one.`
+            : "No Kaggle token. Starting on Kaggle and the GPU meter are off until you save one.";
+    remove.hidden = info.source !== "site" && info.source !== "secret";
+  };
+  const run = async (action, done) => {
+    saveToken.disabled = remove.disabled = input.disabled = true;
+    error.hidden = true;
+    try {
+      show(await action());
+      done?.();
+    } catch (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+    } finally {
+      saveToken.disabled = remove.disabled = input.disabled = false;
+    }
+  };
+  saveToken.addEventListener("click", () => {
+    if (!input.value.trim()) {
+      error.textContent = "Paste a token first.";
+      error.hidden = false;
+      input.focus();
+      return;
+    }
+    run(() => api.saveKaggleToken(input.value), () => {
+      input.value = "";
+      toast("Kaggle token saved", { tone: "ok" });
+    });
+  });
+  // Enter in the token box saves the token, not the whole Settings form.
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      saveToken.click();
+    }
+  });
+  remove.addEventListener("click", async () => {
+    const ok = await confirmDialog({
+      title: "Remove the Kaggle token?",
+      message: "The site stops starting Kaggle notebooks and reading your GPU quota until you save a token again. A server that is already running keeps running.",
+      confirmLabel: "Remove token",
+      danger: true,
+    });
+    if (ok) run(() => api.removeKaggleToken(), () => toast("Kaggle token removed", { tone: "ok" }));
+  });
+  const el = section(
+    "Kaggle API token",
+    "Used to start the server on Kaggle and read your GPU quota. Saved encrypted on the server and never shown again.",
+    h(
+      "div",
+      { class: "settings-fields" },
+      h("div", { class: "settings-field" }, status, h("div", { class: "settings-actions" }, remove)),
+      field(inputId, "New token", "Make one at kaggle.com, Settings, API, Create New Token. Saving replaces the current one once Kaggle confirms it.", input),
+      h("div", { class: "settings-field" }, h("div", { class: "settings-actions" }, saveToken)),
+      error,
+    ),
+  );
+  api.kaggleToken().then(show, () => {
+    el.hidden = true;
+  });
+  return el;
 }
 
 function accountSection(account) {

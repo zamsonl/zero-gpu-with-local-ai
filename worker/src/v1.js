@@ -10,6 +10,7 @@ import { requestStop } from "./lock.js";
 import { getSettings, putSettings } from "./preferences.js";
 import { requestShutdown } from "./server-control.js";
 import { cancelStart, startServer } from "./kaggle.js";
+import { deleteKaggleToken, getKaggleToken, putKaggleToken } from "./kaggle-token.js";
 import { serverLog } from "./server-log.js";
 import { getConfig, getStatus } from "./status.js";
 import { turn } from "./turn.js";
@@ -53,6 +54,9 @@ const ROUTES = [
   ["DELETE", IMAGE, deleteImage],
   ["GET", `${IMAGE}/file`, imageFile],
   ["GET", "/v1/settings", getSettings],
+  ["GET", "/v1/kaggle-token", getKaggleToken],
+  ["PUT", "/v1/kaggle-token", putKaggleToken],
+  ["DELETE", "/v1/kaggle-token", deleteKaggleToken],
   ["PUT", "/v1/settings", putSettings],
   ["GET", "/v1/chats", chats.listChats],
   ["POST", "/v1/chats", chats.createChat],

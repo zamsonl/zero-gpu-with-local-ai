@@ -92,6 +92,9 @@ export const api = {
   /** Starts the server on Kaggle (needs the Kaggle API token on the server). Resolves to `{ url }`. */
   startServer: () => request("/v1/server/start", { method: "POST" }).then(json),
   cancelStart: () => request("/v1/server/cancel-start", { method: "POST" }).then(json),
+  kaggleToken: () => request("/v1/kaggle-token").then(json),
+  saveKaggleToken: (token) => request("/v1/kaggle-token", { method: "PUT", body: { token } }).then(json),
+  removeKaggleToken: () => request("/v1/kaggle-token", { method: "DELETE" }).then(json),
 
   /** Operational logs for the selected notebook host; omitted host follows the active server. */
   serverLog: (host, signal) => request(`/v1/server/log${host ? `?host=${encodeURIComponent(host)}` : ""}`, { signal }).then(json),

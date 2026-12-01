@@ -1117,6 +1117,49 @@ describe("open stack", () => {
     });
   });
 
+  describe("Kaggle API token in Settings", () => {
+    afterEach(async () => {
+      await open.sql("DELETE FROM state WHERE k IN ('kaggle_token', 'kaggle_quota', 'kaggle_quota_due')");
+      await delay(800); // the Worker re-reads the saved token after 10 s (0.5 s at this test speed)
+    });
+
+    test("shows which token is used but never the token; a saved one replaces the secret; Remove turns Kaggle off", async () => {
+      const secret = (await call(open, "GET", "/v1/kaggle-token")).json;
+      assert.deepEqual([secret.source, secret.last4], ["secret", KAGGLE_TOKEN.slice(-4)]);
+
+      assertApiError(await call(open, "PUT", "/v1/kaggle-token", { body: { token: "short" } }), 400, "bad_request");
+      assertApiError(await call(open, "PUT", "/v1/kaggle-token", { body: { token: "has spaces in the middle" } }), 400, "bad_request");
+      // Kaggle refuses this one: nothing is saved.
+      const refused = await call(open, "PUT", "/v1/kaggle-token", { body: { token: "x".repeat(32) } });
+      assert.equal(refused.status, 502, refused.text);
+      assert.match(refused.json.error.message, /Kaggle refused the API token/);
+      assert.equal((await call(open, "GET", "/v1/kaggle-token")).json.source, "secret");
+
+      const saved = await call(open, "PUT", "/v1/kaggle-token", { body: { token: ` ${KAGGLE_TOKEN} ` } });
+      assert.equal(saved.status, 200, saved.text);
+      assert.deepEqual([saved.json.source, saved.json.last4, saved.json.username], ["site", KAGGLE_TOKEN.slice(-4), "tester"]);
+      assert(!saved.text.includes(KAGGLE_TOKEN), "the token is never sent back");
+      const stored = JSON.stringify(await open.sql("SELECT v FROM state WHERE k = 'kaggle_token'"));
+      assert(stored.includes('\\"ct\\"') || stored.includes('"ct"'), stored.slice(0, 200));
+      assert(!stored.includes(KAGGLE_TOKEN), "stored encrypted");
+
+      const removed = await call(open, "DELETE", "/v1/kaggle-token");
+      assert.equal(removed.status, 200, removed.text);
+      assert.equal(removed.json.source, "removed");
+      // The server secret still exists, but the site no longer uses any Kaggle token.
+      await delay(600);
+      const status = (await call(open, "GET", "/v1/status")).json;
+      assert.equal(status.kaggle_quota, null);
+      open.mock.setDown(true);
+      try {
+        assertApiError(await call(open, "POST", "/v1/server/start"), 409, "not_configured");
+      } finally {
+        open.mock.setDown(false);
+      }
+      assert.equal((await call(open, "GET", "/v1/kaggle-token")).json.source, "removed");
+    });
+  });
+
   describe("start from the page (Kaggle)", () => {
     const start = () => call(open, "POST", "/v1/server/start");
     const pushedToken = () => /LAUNCH_TOKEN = "([A-Za-z0-9_-]+)"/.exec(open.mock.kagglePushes().at(-1).text)[1];

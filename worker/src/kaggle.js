@@ -296,12 +296,16 @@ export async function startServer({ env, request }) {
   }
 
   const user = await kaggleUser(env);
+  // The model cache is a private dataset of the account that built it: a token for another account
+  // (Settings > Kaggle API token) starts without it and downloads the model instead.
+  const cacheOwner = String(env.KAGGLE_CACHE_DATASET || "").split("/")[0].toLowerCase();
+  const ownCache = !cacheOwner || cacheOwner === String(user).toLowerCase();
   const token = randomToken();
   const quant = env.KAGGLE_QUANT || DEFAULT_QUANT;
   const saved = await kaggle(env, "kernels.KernelsApiService", "SaveKernel", {
     slug: `${user}/${KERNEL_SLUG}`,
     newTitle: KERNEL_TITLE,
-    text: serverScript({ relay: new URL(request.url).origin, token, quant, cacheId: env.KAGGLE_CACHE_ID || "", numBatch: kaggleBatch(env), profileId: kaggleProfile(env, quant), ...(await knownFit(db, env, quant)) }),
+    text: serverScript({ relay: new URL(request.url).origin, token, quant, cacheId: ownCache ? env.KAGGLE_CACHE_ID || "" : "", numBatch: kaggleBatch(env), profileId: kaggleProfile(env, quant), ...(await knownFit(db, env, quant)) }),
     language: "python",
     kernelType: "script",
     isPrivate: true,
@@ -309,7 +313,7 @@ export async function startServer({ env, request }) {
     enableInternet: true,
     machineShape: "NvidiaTeslaT4", // GPU T4 x2
     kernelExecutionType: "SAVE_AND_RUN_ALL",
-    datasetDataSources,
+    datasetDataSources: ownCache ? datasetDataSources : [],
     kernelDataSources: [],
     competitionDataSources: [],
     modelDataSources: [],
