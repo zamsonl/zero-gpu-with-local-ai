@@ -70,6 +70,22 @@ STRICT_PROFILE = False  # Colab parity opts in: never lower precision/context or
 BUSY_GPU_PERCENT = 20
 DOWNLOAD_WORKERS = 16
 CHUNK_BYTES = 128 * 1024 * 1024
+# Written download data stays in memory (page cache) and counts against the session's 32 GB limit:
+# measured on Kaggle 2026-12-02, memory grew ~1.7 GB per GB downloaded and a 20 GB model got the
+# session killed (exit code 137). Each connection flushes what it wrote and drops it every 32 MB.
+RELEASE_BYTES = 32 * 1024 * 1024
+
+
+def release_written(f, offset, length):
+    """Writes `length` bytes at `offset` to disk and drops them from memory (best effort)."""
+    if length <= 0:
+        return
+    try:
+        f.flush()
+        os.fdatasync(f.fileno())
+        os.posix_fadvise(f.fileno(), offset, length, os.POSIX_FADV_DONTNEED)
+    except (AttributeError, OSError):
+        pass
 # Polling: often enough that a switch to pictures starts within seconds, and quickly in image mode.
 CHAT_POLL_S = 10
 IMAGE_POLL_S = 2
@@ -319,10 +335,14 @@ def download(files, dest_for, repo=REPO, on_progress=boot_progress, workers=DOWN
                             request = urllib.request.Request(url[0], headers={"range": f"bytes={start}-{end}", "user-agent": USER_AGENT})
                             with urllib.request.urlopen(request, timeout=120) as response, open(partial, "r+b") as f:
                                 f.seek(start)
-                                written = 0
+                                written = released = 0
                                 while chunk := response.read(1 << 20):
                                     f.write(chunk)
                                     written += len(chunk)
+                                    if written - released >= RELEASE_BYTES:
+                                        release_written(f, start + released, written - released)
+                                        released = written
+                                release_written(f, start + released, written - released)
                             if written != end - start + 1:
                                 raise IOError(f"short read ({written} of {end - start + 1} bytes)")
                             with lock:
