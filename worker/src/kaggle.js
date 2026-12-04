@@ -27,8 +27,10 @@ import { clearStop, currentBoot, freshCheckin, refreshQuotaSoon, writeBoot } fro
 import { readTarget } from "./target.js";
 import { nowIso } from "./util.js";
 
-export const KERNEL_SLUG = "heretic-qwen-server";
-const KERNEL_TITLE = "Heretic Qwen Server";
+export const KERNEL_SLUG = "qwen-web";
+const KERNEL_TITLE = "Qwen Web";
+// The notebook's name before 2026-12-02: a saved Open Kaggle link to it is moved to the new one.
+const OLD_KERNEL_PAGE = /\/code\/[^/]+\/(?:heretic-qwen-server|qwen-server)(?:[/?#]|$)/;
 const DEFAULT_QUANT = "Q5_K_P";
 // Memory sizes the script tries, largest first, until the model fits entirely on the two GPUs.
 export const CONTEXTS = [131072, 98304, 81920, 65536, 49152, 32768, 24576];
@@ -338,7 +340,8 @@ export async function startServer({ env, request }) {
   await writeBoot(db, { host: "kaggle", stage: "queued", detail: "Waiting for Kaggle to assign two GPUs", percent: null, since: nowIso() });
   await refreshQuotaSoon(db, 60_000);
   // The Open Kaggle button goes to this notebook's page (its runs and logs) unless another link was set.
-  if (!(await readPreferences(db, env)).kaggle_url) await writePreference(db, env, "kaggle_url", page);
+  const link = (await readPreferences(db, env)).kaggle_url;
+  if (!link || OLD_KERNEL_PAGE.test(link)) await writePreference(db, env, "kaggle_url", page);
   return json({ ok: true, url: page, version: saved.versionNumber ?? null });
 }
 

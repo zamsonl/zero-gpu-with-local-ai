@@ -224,7 +224,7 @@ function serverSection() {
     inputmode: "url",
     autocomplete: "off",
     spellcheck: "false",
-    placeholder: "https://www.kaggle.com/code/your-name/heretic-qwen-server",
+    placeholder: "https://www.kaggle.com/code/your-name/qwen-web",
   });
   const idleId = uid("idle");
   const idle = select(idleId, IDLE);

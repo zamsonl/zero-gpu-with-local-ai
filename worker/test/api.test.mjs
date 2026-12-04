@@ -1178,14 +1178,16 @@ describe("open stack", () => {
     });
 
     test("pushes the server script as a private GPU T4 x2 run with a launch token, then shows it queued", async () => {
+      // A saved link to the notebook's old name is moved to the new one.
+      assert.equal((await call(open, "PUT", "/v1/settings", { body: { kaggle_url: "https://www.kaggle.com/code/tester/heretic-qwen-server" } })).status, 200);
       open.mock.setDown(true);
       const started = await start();
       assert.equal(started.status, 200, started.text);
-      assert.equal(started.json.url, "https://www.kaggle.com/code/tester/heretic-qwen-server");
+      assert.equal(started.json.url, "https://www.kaggle.com/code/tester/qwen-web");
       const { text, ...push } = open.mock.kagglePushes().at(-1);
       assert.deepEqual(push, {
-        slug: "tester/heretic-qwen-server",
-        newTitle: "Heretic Qwen Server",
+        slug: "tester/qwen-web",
+        newTitle: "Qwen Web",
         language: "python",
         kernelType: "script",
         isPrivate: true,
@@ -1206,7 +1208,7 @@ describe("open stack", () => {
 
       const status = (await call(open, "GET", "/v1/status")).json;
       assert.equal(status.boot.stage, "queued");
-      assert.equal(status.kaggle_url, "https://www.kaggle.com/code/tester/heretic-qwen-server");
+      assert.equal(status.kaggle_url, "https://www.kaggle.com/code/tester/qwen-web");
       assertApiError(await start(), 409, "starting");
     });
 
@@ -1218,7 +1220,7 @@ describe("open stack", () => {
       assert.ok(Date.parse(queued.since) > Date.now() - 60_000, "the page can show how long it has waited");
       const cancelled = await call(open, "POST", "/v1/server/cancel-start");
       assert.equal(cancelled.status, 200, cancelled.text);
-      assert.deepEqual(open.mock.kaggleDeletes(), [{ userName: "tester", kernelSlug: "heretic-qwen-server" }]);
+      assert.deepEqual(open.mock.kaggleDeletes(), [{ userName: "tester", kernelSlug: "qwen-web" }]);
       const boot = (await call(open, "GET", "/v1/status")).json.boot;
       assert.equal(boot.stage, "failed");
       assert.equal(boot.detail, "Start cancelled. Press Start to try again.");
@@ -1346,7 +1348,7 @@ describe("open stack", () => {
       );
       const finished = (await call(open, "GET", "/v1/server/log")).json;
       assert.equal(finished.log, "05:41:57 Heretic Qwen server starting on Kaggle\n05:47:36 READY at [tunnel address hidden]: 64K context");
-      assert.deepEqual([finished.status, finished.truncated, finished.url], ["COMPLETE", false, "https://www.kaggle.com/code/tester/heretic-qwen-server"]);
+      assert.deepEqual([finished.status, finished.truncated, finished.url], ["COMPLETE", false, "https://www.kaggle.com/code/tester/qwen-web"]);
 
       const cached = (await call(open, "GET", "/v1/server/log?host=kaggle")).json;
       assert.equal(cached.log, finished.log);
