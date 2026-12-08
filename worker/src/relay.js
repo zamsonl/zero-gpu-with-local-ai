@@ -1,21 +1,18 @@
-// The key-protected relay surface the notebooks and raw Ollama clients use. Its contract predates
-// the chat API and must not change: plain-text errors, and register answers {"ok":true,…}.
+// The key-protected relay surface the Colab notebook and raw Ollama clients use. Its contract
+// keeps plain-text errors and register answers {"ok":true,…}.
 //
-//   POST /_relay/register    { target, host?, num_ctx?, vision?, quant?, control? }
-//   POST /_relay/unregister  { target, reason?, detail?, uptime_s?, idle_minutes? }   the notebook is
-//                            shutting down, and why (reason: idle, requested, replaced, runtime_limit,
-//                            tunnel_failed, crashed or terminated); older notebooks send only target
-//   POST /_relay/progress    { host, stage, detail?, percent? }   start-up progress for the page
-//   GET  /_relay/command?target=…&idle=…&tunnel=…   → { shutdown, reason, registered, idle_minutes, mode?, job? }
-//                            (polled; idle, and tunnel=reconnecting, are the notebook's check-in)
-//   POST /_relay/mode        { target, mode, state, detail?, percent? }   switching chat <-> pictures
+//   POST /_relay/register    { target, host?, model_size?, num_ctx?, vision?, quant?, control?, control_key?, web_key?, ... }
+//   POST /_relay/unregister  { target, reason?, detail?, uptime_s?, idle_minutes? }
+//   POST /_relay/progress    { host, stage, detail?, percent? }
+//   POST /_relay/log         bounded operational log batches
+//   GET  /_relay/command?target=…&idle=…&tunnel=…&active_generation=…&profile_id=…
+//   POST /_relay/mode        { target, mode, state, detail?, percent? }
 //   POST /_relay/image-progress  { id, step }  → { ok, cancel }
-//   POST /_relay/image-result?id=…&kind=thumb|full|error   a finished picture (see images.js)
+//   POST /_relay/image-result?id=…&kind=thumb|full|error
 //   GET  /_relay/status      → the registered server
 //   *    /api/*              → streamed through to the registered Ollama server
 
 import { hasRelayKey } from "./auth.js";
-import { hasLaunchToken, rememberFit } from "./kaggle.js";
 import { settings } from "./config.js";
 import { HttpError, readJsonObject, text } from "./http.js";
 import {
@@ -27,39 +24,37 @@ import {
   endBoot,
   readState,
   recordIdle,
-  refreshQuotaSoon,
+  rememberColabFit,
   writeBoot,
+  writeState,
   writeStop,
 } from "./server-control.js";
-import { HOSTS, clearTarget, readTarget, validBatch, validProfileId, validModelSize, validInferenceTransport, validJobLegSeconds, validWebKey, writeTarget } from "./target.js";
+import {
+  HOSTS,
+  clearTarget,
+  readTarget,
+  validBatch,
+  validControlKey,
+  validInferenceTransport,
+  validJobLegSeconds,
+  validModelSize,
+  validProfileId,
+  validWebKey,
+  writeTarget,
+} from "./target.js";
 import { rawBatchDefault } from "./raw-options.js";
 import { eligibleJobPayload, jobResponse } from "./jobs-transport.js";
 import { reportImageProgress, reportImageResult, reportMode, resetForNewServer } from "./images.js";
-import { writeState } from "./server-control.js";
 import { reportNotebookLog } from "./notebook-log.js";
 
 const QUANT = /^[A-Za-z0-9_.-]{1,40}$/;
 const MAX_DETAIL_CHARS = 200;
-
-// What a notebook started from the page may call with its launch token instead of the relay key.
-const NOTEBOOK_PATHS = [
-  "/_relay/register",
-  "/_relay/unregister",
-  "/_relay/progress",
-  "/_relay/log",
-  "/_relay/command",
-  "/_relay/mode",
-  "/_relay/image-progress",
-  "/_relay/image-result",
-];
+const GEN_OWNER = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 
 /** Handles /_relay/* and /api/*. */
 export async function handleRelay(request, env, url, ctx = null) {
   const config = settings(env);
-  const allowed =
-    (await hasRelayKey(request, config.relayKey)) ||
-    (NOTEBOOK_PATHS.includes(url.pathname) && (await hasLaunchToken(request, env.DB)));
-  if (!allowed) return text("unauthorized\n", 401);
+  if (!(await hasRelayKey(request, config.relayKey))) return text("unauthorized\n", 401);
 
   const post = (handler) => (request.method === "POST" ? handler(request, env, config) : text("method not allowed\n", 405));
   switch (url.pathname) {
@@ -79,11 +74,21 @@ export async function handleRelay(request, env, url, ctx = null) {
       return request.method === "POST" ? reportImageResult(request, env, url) : text("method not allowed\n", 405);
     case "/_relay/command": {
       const target = url.searchParams.get("target");
-      // The notebook says how long nobody has used it, for the page's idle countdown.
       const idle = Number(url.searchParams.get("idle"));
       const tunnel = url.searchParams.get("tunnel") === "reconnecting" ? "reconnecting" : null;
       if (target && url.searchParams.has("idle") && Number.isInteger(idle) && idle >= 0) await recordIdle(env.DB, target, idle, tunnel);
-      return Response.json(await commandFor(env.DB, env, target));
+      const activeGenerations = url.searchParams.getAll("active_generation").filter((id) => GEN_OWNER.test(id)).slice(0, 8);
+      const profileId = url.searchParams.get("profile_id");
+      const quant = url.searchParams.get("quant");
+      const numBatchRaw = Number(url.searchParams.get("num_batch"));
+      return Response.json(
+        await commandFor(env.DB, env, target, {
+          profileId: validProfileId(profileId) ? profileId : null,
+          quant: typeof quant === "string" && QUANT.test(quant) ? quant : null,
+          numBatch: validBatch(numBatchRaw) ? numBatchRaw : null,
+          activeGenerations,
+        }),
+      );
     }
     case "/_relay/status":
       return Response.json((await readTarget(env.DB)) ?? {});
@@ -102,15 +107,26 @@ async function body(request) {
   }
 }
 
-/**
- * `host` ("colab" | "kaggle"), `num_ctx` (the context the server loaded the model with), `vision`
- * (the model accepts images), `quant` (which quantization it runs) and `control` (it polls
- * /_relay/command) are optional; older notebooks send only `target`.
- */
 async function register(request, env, config) {
   const fields = await body(request);
   if (!fields) return text("bad target\n", 400);
-  const { target, host, num_ctx, vision, quant, control, mode, num_batch, profile_id, inference_transport, job_max_leg_seconds, model_size, web_key } = fields;
+  const {
+    target,
+    host,
+    num_ctx,
+    vision,
+    quant,
+    control,
+    mode,
+    num_batch,
+    profile_id,
+    inference_transport,
+    job_max_leg_seconds,
+    job_control,
+    control_key,
+    model_size,
+    web_key,
+  } = fields;
   if (typeof target !== "string" || !config.targetPattern.test(target)) return text("bad target\n", 400);
   if (host != null && !HOSTS.includes(host)) return text("bad host\n", 400);
   if (num_ctx != null && !(Number.isInteger(num_ctx) && num_ctx >= 2048 && num_ctx <= 262_144)) {
@@ -125,23 +141,36 @@ async function register(request, env, config) {
   if (profile_id != null && !validProfileId(profile_id)) return text("bad profile_id\n", 400);
   if (inference_transport != null && !validInferenceTransport(inference_transport)) return text("bad inference_transport\n", 400);
   if (job_max_leg_seconds != null && !validJobLegSeconds(job_max_leg_seconds)) return text("bad job_max_leg_seconds\n", 400);
+  if (job_control != null && typeof job_control !== "boolean") return text("bad job_control\n", 400);
+  if (control_key != null && !validControlKey(control_key)) return text("bad control_key\n", 400);
   if (web_key != null && !validWebKey(web_key)) return text("bad web_key\n", 400);
-  await writeTarget(env.DB, { target, host, num_ctx, vision, quant, control, num_batch, profile_id, inference_transport, job_max_leg_seconds, model_size, web_key });
-  // A notebook in image mode that registers again (its tunnel moved) carries on making pictures;
-  // any other registration is a server starting afresh in chat mode.
+  await writeTarget(env.DB, {
+    target,
+    host: "colab",
+    num_ctx,
+    vision,
+    quant,
+    control,
+    num_batch,
+    profile_id,
+    inference_transport,
+    job_max_leg_seconds,
+    job_control,
+    control_key,
+    model_size,
+    web_key,
+  });
   if (mode === "images") {
     await writeState(env.DB, "server_mode", { target, mode: "images", state: "ready", detail: null, percent: null });
     await writeState(env.DB, "mode_request", { target, mode: "images" });
   } else {
     await resetForNewServer(env.DB);
   }
-  // A running server has no "last stop" to explain.
-  await Promise.all([clearShutdown(env.DB, target), endBoot(env.DB, host ?? "colab"), clearStop(env.DB)]);
-  if (host === "kaggle") await rememberFit(env.DB, { num_ctx, quant, vision, num_batch, profile_id });
+  await Promise.all([clearShutdown(env.DB, target), endBoot(env.DB, "colab"), clearStop(env.DB)]);
+  if (profile_id) await rememberColabFit(env.DB, { profile_id, num_ctx, quant, vision, num_batch });
   return Response.json({ ok: true, target });
 }
 
-/** Free text from a notebook, made safe to show: one line, at most MAX_DETAIL_CHARS. */
 function cleanDetail(detail) {
   return detail?.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_DETAIL_CHARS) || null;
 }
@@ -156,20 +185,16 @@ async function unregister(request, env) {
   if (idle_minutes != null && !(Number.isInteger(idle_minutes) && idle_minutes > 0 && idle_minutes <= 24 * 60)) return text("bad idle_minutes\n", 400);
   const current = await readTarget(env.DB);
   const removed = await clearTarget(env.DB, fields.target);
-  // The notebook's own failure report (if any) stays on the page until the next start.
-  if (removed) await endBoot(env.DB, current.host ?? "colab", { keepFailed: true });
-  // Why it stopped, for the page: from the server it was showing (or when none was registered),
-  // never from an older one signing off after another took over.
+  if (removed) await endBoot(env.DB, "colab", { keepFailed: true });
   if (reason && (removed || !current)) {
     await writeStop(env.DB, {
       reason,
       detail: cleanDetail(detail),
       uptime_s: uptime_s == null ? null : Math.round(uptime_s),
       idle_minutes: reason === "idle" ? idle_minutes ?? null : null,
-      host: current?.host ?? null,
+      host: "colab",
     });
   }
-  if (removed && current.host === "kaggle") await refreshQuotaSoon(env.DB);
   return Response.json({ ok: true, removed });
 }
 
@@ -182,15 +207,12 @@ async function progress(request, env) {
   if (detail != null && typeof detail !== "string") return text("bad detail\n", 400);
   if (percent != null && !(Number.isInteger(percent) && percent >= 0 && percent <= 100)) return text("bad percent\n", 400);
   const clean = detail?.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, MAX_DETAIL_CHARS) || null;
-  await writeBoot(env.DB, { host, stage, detail: clean, percent: percent ?? null });
+  await writeBoot(env.DB, { host: "colab", stage, detail: clean, percent: percent ?? null });
   if (stage === "failed") {
-    // A failed start-up is also why the server stopped, unless the notebook signed off with its own
-    // reason moments ago (a crash while serving reports both: the sign-off says more).
     const stop = await readState(env.DB, "server_stop");
     if (!(stop && stop.reason !== "start_failed" && Date.now() - Date.parse(stop.at) < 2 * 60_000)) {
-      await writeStop(env.DB, { reason: "start_failed", detail: clean, uptime_s: null, idle_minutes: null, host });
+      await writeStop(env.DB, { reason: "start_failed", detail: clean, uptime_s: null, idle_minutes: null, host: "colab" });
     }
-    if (host === "kaggle") await refreshQuotaSoon(env.DB);
   }
   return Response.json({ ok: true });
 }
@@ -208,12 +230,20 @@ async function proxy(request, env, url, ctx) {
     const outgoing = await rawBatchDefault(request, registered.num_batch, undefined, { bufferWithoutBatch: validInferenceTransport(registered.inference_transport) });
     if (outgoing.changed) headers.delete("content-length");
     const jobPayload = validInferenceTransport(registered.inference_transport) ? eligibleJobPayload(request, outgoing.body) : null;
-    if (jobPayload) return await jobResponse({ target: registered.target, path: url.pathname, payload: jobPayload, signal: request.signal, reloadTarget: async () => (await readTarget(env.DB))?.target ?? null, waitUntil: ctx ? (promise) => ctx.waitUntil(promise) : null });
+    if (jobPayload) {
+      return await jobResponse({
+        target: registered.target,
+        path: url.pathname,
+        payload: jobPayload,
+        signal: request.signal,
+        reloadTarget: async () => (await readTarget(env.DB))?.target ?? null,
+        waitUntil: ctx ? (promise) => ctx.waitUntil(promise) : null,
+      });
+    }
     upstream = await fetch(registered.target + url.pathname + url.search, {
       method: request.method,
       headers,
       body: ["GET", "HEAD"].includes(request.method) ? undefined : outgoing.body,
-      // A client that goes away (the terminal's Ctrl+C) stops the model too.
       signal: request.signal,
     });
   } catch {

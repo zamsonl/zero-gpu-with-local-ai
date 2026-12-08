@@ -68,21 +68,21 @@ test("search falls back to Bing, then Wikipedia, when DuckDuckGo and Bing fail o
   for (const bing of [new Response("busy", { status: 503 }), new Response("<rss><channel></channel></rss>", { headers: { "content-type": "text/xml" } }), new TypeError("network")]) {
     const seen = [];
     let spent = 0;
-    const found = await webSearch("Kaggle GPU quota", {
-      fetchImpl: fakeFetch((url) => (url.startsWith("https://www.bing.com/search?format=rss&q=Kaggle%20GPU%20quota") ? bing : Response.json({ query: { search: [{ title: "Kaggle", snippet: "data science" }] } })), seen),
+    const found = await webSearch("Colab GPU quota", {
+      fetchImpl: fakeFetch((url) => (url.startsWith("https://www.bing.com/search?format=rss&q=Colab%20GPU%20quota") ? bing : Response.json({ query: { search: [{ title: "Colab", snippet: "cloud notebook" }] } })), seen),
       spend: () => spent++,
     });
     assert.equal(found.source, "wikipedia");
-    assert.deepEqual(found.results, [{ title: "Kaggle", url: "https://en.wikipedia.org/wiki/Kaggle", snippet: "data science" }]);
+    assert.deepEqual(found.results, [{ title: "Colab", url: "https://en.wikipedia.org/wiki/Colab", snippet: "cloud notebook" }]);
     // DuckDuckGo (its page, its lite page, both again), Bing as is, Bing with the market fixed, then Wikipedia.
     assert.equal(seen.length, 7);
     assert.equal(spent, 7);
     assert.deepEqual(seen.slice(0, 4).map(({ url }) => url), ["https://html.duckduckgo.com/html/", "https://lite.duckduckgo.com/lite/", "https://html.duckduckgo.com/html/", "https://lite.duckduckgo.com/lite/"]);
     assert.equal(seen[0].init.method, "POST");
-    assert.equal(seen[0].init.body, "q=Kaggle%20GPU%20quota&b=&kl=wt-wt");
+    assert.equal(seen[0].init.body, "q=Colab%20GPU%20quota&b=&kl=wt-wt");
     assert.equal(seen[0].init.headers["content-type"], "application/x-www-form-urlencoded");
-    assert.equal(seen[5].url, "https://www.bing.com/search?format=rss&q=Kaggle%20GPU%20quota&setlang=en-US&cc=US&mkt=en-US");
-    assert(seen[6].url.startsWith("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch=Kaggle%20GPU%20quota"));
+    assert.equal(seen[5].url, "https://www.bing.com/search?format=rss&q=Colab%20GPU%20quota&setlang=en-US&cc=US&mkt=en-US");
+    assert(seen[6].url.startsWith("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch=Colab%20GPU%20quota"));
     for (const { init } of seen) {
       assert.match(init.headers["user-agent"], /^Mozilla\/5\.0 .*Chrome\//);
       assert(!Object.keys(init.headers).some((name) => /cookie|authorization/i.test(name)), "No cookies or keys are ever sent");
@@ -225,13 +225,13 @@ test("continuation notes: sources and short extracts, capped; nothing when nothi
 });
 
 test("relevance: query terms skip short words and stopwords; half of them must appear", () => {
-  assert.deepEqual(queryTerms("What is the Kaggle GPU quota per week in 2026? Qwen3 / 27B"), ["kaggle", "gpu", "quota", "week", "2026", "qwen3", "27b"]);
+  assert.deepEqual(queryTerms("What is the Colab GPU quota per week in 2026? Qwen3 / 27B"), ["colab", "gpu", "quota", "week", "2026", "qwen3", "27b"]);
   const results = [
-    { title: "Kaggle GPU quota explained", url: "https://a.example/", snippet: "" },
-    { title: "Weekly hours", url: "https://b.example/kaggle", snippet: "about the gpu" },
+    { title: "Colab GPU quota explained", url: "https://a.example/", snippet: "" },
+    { title: "Weekly hours", url: "https://b.example/colab", snippet: "about the gpu" },
     { title: "My week", url: "https://c.example/", snippet: "nothing related" },
   ];
-  assert.deepEqual(relevantResults(results, "Kaggle GPU quota per week").map((result) => result.url), ["https://a.example/", "https://b.example/kaggle"]);
+  assert.deepEqual(relevantResults(results, "Colab GPU quota per week").map((result) => result.url), ["https://a.example/", "https://b.example/colab"]);
   assert.deepEqual(relevantResults(results, "a an of"), results, "A query of only short words filters nothing");
 });
 

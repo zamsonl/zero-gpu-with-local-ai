@@ -1,11 +1,22 @@
 const $=id=>document.getElementById(id);
-const phaseLabels={idle:'Not started',checking:'Checking local tools',installing:'Installing local tools',cache:'Preparing private cache',launching:'Starting Kaggle',queued:'Waiting for Kaggle',downloading:'Downloading on Kaggle',loading:'Loading Qwen',connecting:'Connecting',ready:'Qwen is ready',running:'OpenCode is open',stopping:'Stopping',stopped:'Stopped',error:'Needs attention'};
-const activePhases=new Set(['checking','installing','cache','queued','downloading','loading','connecting','ready','starting','launching','stopping','cancelling']);
+const phaseLabels={
+  idle:'Not started',
+  checking:'Checking local tools',
+  installing:'Installing local tools',
+  connecting:'Connecting to Colab',
+  downloading:'Preparing model files',
+  loading:'Loading Qwen on Colab',
+  ready:'Qwen is ready',
+  running:'OpenCode is open',
+  stopping:'Closing',
+  stopped:'Closed',
+  error:'Needs attention',
+};
+const activePhases=new Set(['checking','installing','connecting','downloading','loading','ready','stopping']);
 const terminalPhases=new Set(['idle','stopped','error']);
-let state={phase:'idle',title:'Ready when you are',detail:'Choose your project and connect your Kaggle account.',events:[],rememberedToken:false,secureStorageAvailable:true,canRetry:true};
+let state={phase:'idle',title:'Ready when you are',detail:'Choose your project folder, start your Google Colab notebook, then open OpenCode.',events:[],rememberedKey:false,secureStorageAvailable:true,canRetry:true};
 let actionError='',initialized=false,folderEdited=false,tokenChanged=false,submitting=false,eventSignature='',eventStream=null,reconnectTimer=null,reconnectAttempt=0,streamStopped=false,serverStartedAt=null,activityTouched=false,wasActive=false;
 const storageKey='heretic-qwen-setup-capability';
-$('confirm-deleted-notebooks').checked=false;
 const fragment=location.hash.slice(1),params=new URLSearchParams(fragment);
 let capability=params.get('cap')||params.get('capability')||params.get('token')||fragment;
 if(!/^[A-Za-z0-9_-]{32,200}$/.test(capability||'')){try{capability=sessionStorage.getItem(storageKey)||'';}catch{capability='';}}
@@ -13,7 +24,7 @@ if(/^[A-Za-z0-9_-]{32,200}$/.test(capability||'')){try{sessionStorage.setItem(st
 
 function busy(){return activePhases.has(state.phase)||submitting;}
 function setError(element,message){element.textContent=message||'';element.hidden=!message;}
-function clearErrors(){actionError='';for(const name of ['folder-error','token-error','model-error','form-error'])setError($(name),'');$('folder').removeAttribute('aria-invalid');$('token').removeAttribute('aria-invalid');}
+function clearErrors(){actionError='';for(const name of ['folder-error','token-error','form-error'])setError($(name),'');$('folder').removeAttribute('aria-invalid');$('token').removeAttribute('aria-invalid');}
 function messageOf(error){return typeof error?.message==='string'?error.message:'The local setup request could not be completed.';}
 function connectionNotice(message,{retry=false}={}){$('connection-message').textContent=message||'';$('connection-notice').hidden=!message;$('reconnect').hidden=!retry;}
 function accessError(){$('workspace').hidden=true;$('access-error').hidden=false;$('local-connection').textContent='Local connection unavailable';}
@@ -51,61 +62,57 @@ function renderEvents(events){
   else{const next=[...list.children].find(row=>row.dataset.eventId===anchorId);list.scrollTop=next?next.offsetTop-offset:oldTop;$('latest').hidden=false;}
 }
 
+function validColab(value){try{const url=new URL(value);return url.protocol==='https:'&&url.hostname==='colab.research.google.com'?url.href:null;}catch{return null;}}
+
 function render(next){
   if(!next||typeof next!=='object')return;
   state={...state,...(next.state&&typeof next.state==='object'?next.state:next)};
   const phase=typeof state.phase==='string'?state.phase:'idle',isBusy=busy(),running=phase==='running';
   document.body.dataset.phase=phase;
-  $('status-label').textContent=phase==='installing'&&state.source==='notebook'?'Preparing cloud runtime':state.modelUrl&&phase==='loading'?'Loading selected model':state.modelUrl&&phase==='ready'?'Model is ready':phaseLabels[phase]||'In progress';
+  $('status-label').textContent=phase==='installing'&&state.source==='notebook'?'Preparing Colab runtime':phaseLabels[phase]||'In progress';
   $('status-heading').textContent=state.title||phaseLabels[phase]||'Setup in progress';
   $('status-detail').textContent=state.detail||'';
   $('setup-fields').disabled=isBusy||running;
   $('busy-mark').hidden=!isBusy||running||phase==='stopping';
   $('stop-actions').hidden=!(isBusy||running);
-  $('cancel').textContent=running?'Stop notebook':phase==='stopping'?'Stopping…':'Cancel setup';
+  $('cancel').textContent=running?'Close OpenCode':phase==='stopping'?'Closing…':'Cancel setup';
   $('cancel').disabled=phase==='stopping';
-  $('close-help').textContent=running?'You can close this setup window. Exit OpenCode to stop your notebook.':'Closing setup during startup requests cancellation after a short reconnect grace period.';
-  $('start').textContent=running?'OpenCode is running':isBusy?'Starting Qwen…':state.retrySameLaunch?'Check same launch':phase==='error'&&state.canRetry?'Try again':'Start Qwen';
+  $('shutdown-colab').hidden=!running;
+  $('close-help').textContent=running?'You can close this setup window. Your Colab notebook stays running until you stop it in Colab.':'Open your Colab notebook and run all cells; this page connects automatically.';
+  $('start').textContent=running?'OpenCode is running':isBusy?'Connecting…':phase==='error'&&state.canRetry?'Try again':'Start Qwen';
   if(!isBusy&&!running){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 20 20');svg.setAttribute('aria-hidden','true');const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','M4 10h12m-5-5 5 5-5 5');svg.append(path);$('start').append(svg);}
   $('start').disabled=isBusy||running||(phase==='error'&&state.canRetry===false);
-  $('start-help').textContent=state.retrySameLaunch?'Rechecks the saved launch reference without submitting another notebook.':phase==='error'&&state.canRetry===false?'Check your Kaggle notebook before starting another session.':running?'OpenCode owns this notebook now.':'OpenCode opens when your model is ready.';
-  if(!initialized){if(state.folder){$('folder').value=state.folder;folderEdited=true;}if(typeof state.browser==='boolean')$('browser').checked=state.browser;if(typeof state.resume==='boolean')$('resume').checked=state.resume;if(state.modelUrl)$('model-url').value=state.modelUrl;initialized=true;}
+  $('start-help').textContent=running?'OpenCode is connected to your Colab server.':'OpenCode opens as soon as your Colab server is ready.';
+  if(!initialized){if(state.folder){$('folder').value=state.folder;folderEdited=true;}if(typeof state.browser==='boolean')$('browser').checked=state.browser;if(typeof state.resume==='boolean')$('resume').checked=state.resume;initialized=true;}
   if(state.folder&&!folderEdited&&document.activeElement!==$('folder'))$('folder').value=state.folder;
-  const saved=!!state.rememberedToken;
+  const saved=!!state.rememberedKey;
   $('saved-token').hidden=!saved||tokenChanged;$('token-entry').hidden=saved&&!tokenChanged;$('saved-token-actions').hidden=!saved;
   $('remember-token').disabled=isBusy||running||state.secureStorageAvailable===false;
   const rememberHelp=$('remember-token').nextElementSibling?.querySelector('.help');
-  if(rememberHelp)rememberHelp.textContent=state.secureStorageAvailable===false?'Secure storage is unavailable. The token is used for this launch only.':'Protected with your Windows account encryption.';
+  if(rememberHelp)rememberHelp.textContent=state.secureStorageAvailable===false?'Secure storage is unavailable. The key is used for this launch only.':'Protected with your Windows account encryption.';
   if(state.secureStorageAvailable===false)$('remember-token').checked=false;
   if(state.error){const message=typeof state.error==='string'?state.error:state.error.message;setError($('form-error'),message||'Setup could not finish. Check the activity log.');}
   else if(actionError)setError($('form-error'),actionError);else if(phase!=='error')setError($('form-error'),'');
-  const recoveryUrl=state.error?.code==='personal_notebook_inaccessible'&&state.error.canConfirmDeleted===true?validRecoveryNotebook(state.error.notebookUrl):null;
-  $('deleted-notebook-recovery').hidden=!recoveryUrl||isBusy||running;
-  $('confirm-deleted-notebooks').disabled=!recoveryUrl||isBusy||running;
-  if(!recoveryUrl||isBusy||running)$('confirm-deleted-notebooks').checked=false;
-  if(recoveryUrl)$('deleted-notebook-link').href=recoveryUrl;
-  const notebook=validNotebook(state.notebookUrl||state.url),hasIdentity=!!(notebook||state.owner);
-  $('runtime-links').hidden=!hasIdentity;$('account-name').textContent=state.owner||'—';$('notebook-link').hidden=!notebook;if(notebook)$('notebook-link').href=notebook;
-  const journey=['tools','cache','notebook','runtime','model','terminal'];
+  const notebook=validColab(state.notebookUrl)||'https://colab.research.google.com/';
+  $('notebook-link').href=notebook;
+  const journey=['tools','connect','model','terminal'];
   const reported=['error','stopping','stopped'].includes(phase)?state.lastStage:phase;
-  const step=['checking','folder','browser','token','consent'].includes(reported)?0:reported==='cache'?1:reported==='installing'?(state.source==='notebook'?3:0):['queued','launching'].includes(reported)?2:reported==='downloading'?3:reported==='loading'?4:['connecting','ready','running'].includes(reported)?5:-1;
+  const step=['checking','folder','browser'].includes(reported)?0:reported==='installing'?(state.source==='notebook'?2:0):reported==='connecting'?1:['downloading','loading'].includes(reported)?2:['ready','running'].includes(reported)?3:-1;
   for(const [index,name] of journey.entries()){const row=document.querySelector('[data-step="'+name+'"]');if(!row)continue;const status=running||index<step?'complete':index===step?(phase==='error'?'error':['stopping','stopped'].includes(phase)?'stopped':'active'):'pending';row.dataset.state=status;row.querySelector('small').textContent={complete:'Done',active:'In progress',error:'Needs attention',stopped:'Stopped',pending:'Pending'}[status];}
   renderEvents(state.events);
   if(!terminalPhases.has(phase)&&!running&&!wasActive){if(!serverStartedAt)serverStartedAt=Date.now();if(!activityTouched)$('activity').open=true;}
-  if(phase==='idle'&&!state.startedAt&&!state.started_at)serverStartedAt=null;
-  if(state.startedAt||state.started_at){const value=new Date(state.startedAt||state.started_at).getTime();if(Number.isFinite(value))serverStartedAt=value;}
+  if(phase==='idle'&&!state.startedAt)serverStartedAt=null;
+  if(state.startedAt){const value=new Date(state.startedAt).getTime();if(Number.isFinite(value))serverStartedAt=value;}
   wasActive=isBusy;
-  $('troubleshoot-forget').disabled=isBusy||running||!state.rememberedToken;
-  $('model-summary').textContent=$('model-url').value.trim()?'Model · Custom Hugging Face GGUF':'Model · Default Qwen 27B';
-  $('launch-model').textContent=state.modelUrl?'Custom GGUF · your account':'Qwen 27B · your account';
-  const loadLabel=document.querySelector('[data-step="model"] span');if(loadLabel)loadLabel.textContent=state.modelUrl?'Load selected model':'Load Qwen 27B';
-  $('selected-model-name').textContent=state.modelProfile?.label||(state.modelUrl?'Custom GGUF':'Qwen 27B');
-  $('selected-context').textContent=state.modelProfile?state.modelProfile.context.toLocaleString()+' tokens':state.modelUrl?'Up to 32,768 · checked on GPU':'98,304 tokens';
+  $('troubleshoot-forget').disabled=isBusy||running||!state.rememberedKey;
+  if(state.modelInfo){
+    $('selected-model-name').textContent=[state.modelInfo.size?'Qwen '+state.modelInfo.size:'Qwen',state.modelInfo.quant].filter(Boolean).join(' · ');
+    $('selected-context').textContent=state.modelInfo.num_ctx?state.modelInfo.num_ctx.toLocaleString()+' tokens':'Detected from Colab';
+    $('launch-model').textContent=$('selected-model-name').textContent;
+  }
   if(phase==='error')$('troubleshooting').open=true;
-  $('local-connection').textContent=state.connection==='retrying'?'Local setup connected · retrying the notebook connection':state.connection==='queue_unavailable'?'Kaggle status check unavailable · startup logs remain visible':'Connected to local setup';
+  $('local-connection').textContent=state.connection==='retrying'?'Local setup connected · retrying the Colab relay':'Connected to local setup';
 }
-function validNotebook(value){try{const url=new URL(value);return url.protocol==='https:'&&url.hostname==='www.kaggle.com'&&url.pathname.startsWith('/code/')?url.href:null;}catch{return null;}}
-function validRecoveryNotebook(value){try{const url=new URL(value);return url.origin==='https://www.kaggle.com'&&!url.username&&!url.password&&!url.search&&!url.hash&&/^\/code\/[A-Za-z0-9_-]{1,64}\/qwen-agent-[A-Za-z0-9_-]{1,160}\/?$/.test(url.pathname)?url.href:null;}catch{return null;}}
 
 async function refresh(){const next=await api('/api/state');render(next);return next;}
 function applyActionState(value){if(value?.phase||value?.state)render(value);}
@@ -127,50 +134,31 @@ async function connectEvents(){
 $('folder').addEventListener('input',()=>{folderEdited=true;$('folder').removeAttribute('aria-invalid');setError($('folder-error'),'');});
 $('browse').addEventListener('click',async()=>{
   clearErrors();const button=$('browse');button.disabled=true;button.setAttribute('aria-busy','true');
-  try{const result=await api('/api/folder',{}, {timeout:300000});if(result.folder){$('folder').value=result.folder;folderEdited=true;}if(result.cancelled)$('folder').focus();applyActionState(result);}
+  try{const result=await api('/api/folder',{},{timeout:300000});if(result.folder){$('folder').value=result.folder;folderEdited=true;}if(result.cancelled)$('folder').focus();applyActionState(result);}
   catch(error){setError($('folder-error'),messageOf(error));}
   finally{button.disabled=busy()||state.phase==='running';button.removeAttribute('aria-busy');}
 });
-$('open-kaggle').addEventListener('click',async()=>{try{await api('/api/open-kaggle',{});}catch(error){actionError=messageOf(error);setError($('form-error'),actionError);}});
-$('troubleshoot-forget').addEventListener('click',()=>{$('forget-dialog').showModal();});
-$('model-url').addEventListener('input',()=>{setError($('model-error'),'');$('model-summary').textContent=$('model-url').value.trim()?'Model · Custom Hugging Face GGUF':'Model · Default Qwen 27B';});
+$('open-colab').addEventListener('click',async()=>{try{await api('/api/open-colab',{});}catch(error){actionError=messageOf(error);setError($('form-error'),actionError);}});
+$('troubleshoot-forget').addEventListener('click',()=>{$('forget-dialog').returnValue='';$('forget-dialog').showModal();});
 $('change-token').addEventListener('click',()=>{tokenChanged=true;render(state);$('token').focus();});
-$('reveal-token').addEventListener('click',()=>{const show=$('token').type==='password';$('token').type=show?'text':'password';$('reveal-token').setAttribute('aria-label',show?'Hide token':'Show token');$('reveal-token').title=show?'Hide token':'Show token';});
-$('forget-token').addEventListener('click',()=>{$('forget-dialog').showModal();});
-$('forget-dialog').addEventListener('close',async()=>{if($('forget-dialog').returnValue!=='forget')return;try{const result=await api('/api/forget-token',{});tokenChanged=false;state.rememberedToken=false;render(result?.phase||result?.state?result:state);$('token').focus();}catch(error){actionError=messageOf(error);setError($('form-error'),actionError);}});
-const cleanNote=text=>{$('clean-result').textContent=text;$('clean-result').hidden=!text;};
-$('clean-notebooks').addEventListener('click',async()=>{
-  $('clean-notebooks').disabled=true;cleanNote('Checking your Kaggle notebooks…');
-  try{
-    const found=(await api('/api/old-notebooks',{remove:false},{timeout:120000}))?.oldNotebooks;
-    if(!found?.count){cleanNote('Nothing to remove: no finished qwen-agent notebooks older than one day.');return;}
-    cleanNote('');$('clean-summary').textContent='Found '+found.count+' finished notebook'+(found.count===1?'':'s')+' named qwen-agent-… that last ran more than a day ago.';
-    // A dialog keeps its last answer, so clear it: closing with Escape must never count as a yes.
-    $('clean-dialog').returnValue='';$('clean-dialog').showModal();
-  }catch(error){cleanNote(messageOf(error));}finally{$('clean-notebooks').disabled=false;}
-});
-$('clean-dialog').addEventListener('close',async()=>{
-  if($('clean-dialog').returnValue!=='remove')return;
-  $('clean-dialog').returnValue='';$('clean-notebooks').disabled=true;cleanNote('Removing old notebooks…');
-  try{
-    const result=await api('/api/old-notebooks',{remove:true},{timeout:300000}),done=result?.oldNotebooks||{};
-    render(result?.phase||result?.state?result:state);
-    cleanNote(done.removed?'Removed '+done.removed+' old notebook'+(done.removed===1?'':'s')+(done.failed?'; '+done.failed+' could not be removed.':'.'):done.failed?'Kaggle did not remove them. Try again later.':'Nothing to remove.');
-  }catch(error){cleanNote(messageOf(error));}finally{$('clean-notebooks').disabled=false;}
+$('reveal-token').addEventListener('click',()=>{const show=$('token').type==='password';$('token').type=show?'text':'password';$('reveal-token').setAttribute('aria-label',show?'Hide key':'Show key');$('reveal-token').title=show?'Hide key':'Show key';});
+$('forget-token').addEventListener('click',()=>{$('forget-dialog').returnValue='';$('forget-dialog').showModal();});
+$('forget-dialog').addEventListener('close',async()=>{if($('forget-dialog').returnValue!=='forget')return;$('forget-dialog').returnValue='';try{const result=await api('/api/forget-key',{});tokenChanged=false;state.rememberedKey=false;render(result?.phase||result?.state?result:state);$('token').focus();}catch(error){actionError=messageOf(error);setError($('form-error'),actionError);}});
+$('shutdown-colab').addEventListener('click',async()=>{
+  $('shutdown-colab').disabled=true;
+  try{await api('/api/shutdown-colab',{});}
+  catch(error){actionError=messageOf(error);setError($('form-error'),actionError);}
+  finally{$('shutdown-colab').disabled=false;}
 });
 $('setup-form').addEventListener('submit',async event=>{
   event.preventDefault();if(busy()||state.phase==='running'||state.canRetry===false&&state.phase==='error')return;clearErrors();
-  const folder=$('folder').value.trim(),token=$('token').value.trim(),modelUrl=$('model-url').value.trim();
-  if(modelUrl){let valid=false;try{const u=new URL(modelUrl);valid=u.protocol==='https:'&&u.hostname==='huggingface.co'&&!u.port&&!u.username&&!u.password&&!u.hash&&[...u.searchParams].every(([k,v])=>k==='download'&&v==='true');}catch{}if(!valid){$('model-options').open=true;setError($('model-error'),'Hugging Face GGUF only. Paste a public https://huggingface.co/… model link without credentials.');$('model-url').focus();return;}}
+  const folder=$('folder').value.trim(),relayKey=$('token').value.trim();
   if(!folder){setError($('folder-error'),'Choose the project folder you want Qwen to work in.');$('folder').setAttribute('aria-invalid','true');$('folder').focus();return;}
-  if((!state.rememberedToken||tokenChanged)&&!/^KGAT_[A-Za-z0-9_-]{16,251}$/.test(token)){setError($('token-error'),'Paste the complete modern API token beginning with KGAT_.');$('token').setAttribute('aria-invalid','true');$('token').focus();return;}
-  if(!$('gpu-consent').checked){setError($('form-error'),'Confirm using your own Kaggle GPU allowance before starting.');$('gpu-consent').focus();return;}
-  const confirmDeletedNotebooks=!$('deleted-notebook-recovery').hidden&&$('confirm-deleted-notebooks').checked;
-  const payload={folder,modelUrl,token:(!state.rememberedToken||tokenChanged)?token:'',rememberToken:state.rememberedToken&&!tokenChanged?true:$('remember-token').checked&&state.secureStorageAvailable!==false,browser:$('browser').checked,resume:$('resume').checked,installConsent:$('install-consent').checked,gpuConsent:true,...(confirmDeletedNotebooks?{confirmDeletedNotebooks:true}:{})};
-  $('confirm-deleted-notebooks').checked=false;
+  if((!state.rememberedKey||tokenChanged)&&!/^\S{16,4096}$/.test(relayKey)){setError($('token-error'),'Paste your QWEN_RELAY_KEY (at least 16 characters, no spaces).');$('token').setAttribute('aria-invalid','true');$('token').focus();return;}
+  const payload={folder,relayKey:(!state.rememberedKey||tokenChanged)?relayKey:'',rememberKey:state.rememberedKey&&!tokenChanged?true:$('remember-token').checked&&state.secureStorageAvailable!==false,browser:$('browser').checked,resume:$('resume').checked,installConsent:$('install-consent').checked};
   submitting=true;serverStartedAt=Date.now();render(state);
-  try{const result=await api('/api/start',payload,{timeout:30000});$('token').value='';payload.token='';applyActionState(result);if(!result?.phase&&!result?.state)await refresh();}
-  catch(error){payload.token='';$('token').value='';actionError=messageOf(error);setError($('form-error'),actionError);try{await refresh();}catch{};}
+  try{const result=await api('/api/start',payload,{timeout:30000});$('token').value='';payload.relayKey='';applyActionState(result);if(!result?.phase&&!result?.state)await refresh();}
+  catch(error){payload.relayKey='';$('token').value='';actionError=messageOf(error);setError($('form-error'),actionError);try{await refresh();}catch{};}
   finally{submitting=false;render(state);}
 });
 $('cancel').addEventListener('click',async()=>{if(state.phase==='stopping')return;$('cancel').disabled=true;try{const result=await api('/api/cancel',{});applyActionState(result);if(!result?.phase&&!result?.state)await refresh();}catch(error){actionError=messageOf(error);setError($('form-error'),actionError);$('cancel').disabled=false;}});

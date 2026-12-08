@@ -17,7 +17,7 @@ POST /_web/fetch   Authorization: Bearer <web_key the notebook sent in /_relay/r
 Rules here: http(s) only, ports 80 and 443 only, the host must resolve to public addresses only
 and the connection goes to the address that was checked (no DNS rebinding), at most 3 redirects
 when `follow` (each checked the same way), 9 s for the whole request, no cookies and only the headers the
-Worker names. This module is bundled after kaggle-jobs.py in the notebook namespace.
+Worker names. This module is bundled after colab-jobs.py in the notebook namespace.
 """
 
 import hmac as _web_hmac

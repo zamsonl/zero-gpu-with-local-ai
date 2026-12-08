@@ -1,7 +1,9 @@
-// OpenCode owns tools, permissions and transcript/compaction. This private adapter
-// only translates Chat Completions to the authenticated personal notebook's chat job.
+// OpenCode owns tools, permissions and transcript/compaction. This adapter
+// translates Chat Completions to the connected Colab notebook's resumable job transport.
 import { HttpError, errorJson, json, readJsonObject } from './http.js';
+import { picturesHaveGpu, readMode } from './images.js';
 import { GenerationLock } from './lock.js';
+import { shutdownRequested } from './server-control.js';
 import { readTarget } from './target.js';
 import { JobsTransportError, createJobBudget, streamJobRecords } from './jobs-transport.js';
 import { sleep } from './util.js';
@@ -34,7 +36,7 @@ const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)
 const invalid=message=>new HttpError(400,'invalid_request_error',message);
 // A spent request budget is terminal. OpenCode retries HTTP 504 automatically,
 // which would restart a nonstream title/summary with a fresh two-hour budget.
-const requestTimeout=()=>new HttpError(400,'model_timeout','Your personal Qwen request reached the two-hour time limit.');
+const requestTimeout=()=>new HttpError(400,'model_timeout','Your Qwen request reached the two-hour time limit.');
 
 function textContent(content,optional=false){
   if(content==null&&optional)return '';
@@ -68,7 +70,7 @@ function thinkingEffort(body){
 
 /** Strict, bounded conversion. No arbitrary caller option/path reaches Ollama. */
 export function parseOpenCodeRequest(body){
-  if(body.model!==OPENCODE_MODEL)throw new HttpError(404,'model_not_found','Only '+OPENCODE_MODEL+' is available in this personal session.');
+  if(body.model!==OPENCODE_MODEL)throw new HttpError(404,'model_not_found','Only '+OPENCODE_MODEL+' is available on this Colab relay.');
   if(body.stream!==undefined&&typeof body.stream!=='boolean')throw invalid('stream must be a boolean.');
   if(body.n!==undefined&&body.n!==1)throw invalid('Only one completion is supported.');
   if(body.response_format!==undefined&&body.response_format?.type!=='text')throw invalid('Structured response formats are unsupported; use native function tools.');
@@ -145,7 +147,7 @@ export function parseOpenCodeRequest(body){
 }
 
 export function openCodeModels(){
-  return json({object:'list',data:[{id:OPENCODE_MODEL,object:'model',created:0,owned_by:'personal-kaggle'}]});
+  return json({object:'list',data:[{id:OPENCODE_MODEL,object:'model',created:0,owned_by:'colab'}]});
 }
 
 // SSE comments are ignored by standard parsers. Padding every two seconds keeps
@@ -273,11 +275,10 @@ async function recordOverflow(db){
 }
 async function clearOverflow(db){await db.prepare('DELETE FROM state WHERE k = ?1').bind(OVERFLOW_KEY).run();}
 
-function requireProfile(target,profile){
-  if(!target)throw new HttpError(503,'offline','Your personal Kaggle notebook is not connected yet.');
-  const matches=profile?target.quant===profile.quant&&[32768,24576,16384,8192].includes(target.num_ctx)&&target.num_ctx<=profile.context&&target.num_batch===128&&target.profile_id===profile.profile_id:target.quant==='Q5_K_P'&&target.num_ctx===OPENCODE_CONTEXT&&target.num_batch===256;
-  if(!matches||target.host!=='kaggle'||target.vision===true||target.inference_transport!=='jobs-v1')throw new HttpError(409,'personal_profile','This session requires its Q5_K_P / 96K / batch256 chat-only notebook.');
-  if(target.job_max_leg_seconds<OPENCODE_JOB_LEG_SECONDS||!Number.isInteger(target.job_max_leg_seconds)||target.job_control!==true)throw new HttpError(409,'personal_profile','Restart your personal Kaggle notebook using the updated connector to enable two-hour requests.');
+function requireProfile(target){
+  if(!target)throw new HttpError(503,'offline','Your Colab notebook is not connected yet. Open Colab and press Runtime → Run all.');
+  if(target.host!=='colab'||target.inference_transport!=='jobs-v1')throw new HttpError(409,'colab_profile','Restart your Colab notebook with the updated notebook to use OpenCode.');
+  if(target.job_max_leg_seconds<OPENCODE_JOB_LEG_SECONDS||!Number.isInteger(target.job_max_leg_seconds)||target.job_control!==true||!/^[a-f0-9]{64}$/.test(target.control_key||''))throw new HttpError(409,'colab_profile','Restart your Colab notebook with the updated notebook to enable two-hour OpenCode requests.');
   return target.target;
 }
 
@@ -317,7 +318,7 @@ export async function waitOpenCodeIdle({target,controlKey,signal,deadline,reques
       failures=0;
     }catch(error){
       signal.throwIfAborted();if(Date.now()>=deadline)throw requestTimeout();
-      if(++failures>=3)throw new HttpError(502,'queue_unreachable','The personal model queue could not be reached reliably. Check your Kaggle notebook and retry.');
+      if(++failures>=3)throw new HttpError(502,'queue_unreachable','The model queue could not be reached reliably. Check your Colab notebook and retry.');
       await sleep(1000,signal);
     }finally{clearTimeout(timer);await reader?.cancel().catch(()=>{});reader?.releaseLock();}
   }
@@ -383,7 +384,6 @@ class Completion {
 }
 
 export async function openCodeChat({request,env,ctx,ensureActive=async()=>{}}){
-  if(env.AGENT_SESSION!==true)throw new HttpError(403,'own_kaggle_required','Connect your own personal Kaggle session to use OpenCode.');
   let body;
   try{body=await readJsonObject(request,MAX_BODY);}
   catch(error){
@@ -395,10 +395,21 @@ export async function openCodeChat({request,env,ctx,ensureActive=async()=>{}}){
   const parsed=parseOpenCodeRequest(body);
   if(parsed.tools.length)parsed.body.messages=withToolGuidance(parsed.body.messages);
   const mainRequest=parsed.tools.length>0||parsed.body.think!==false;
-  const selected=env.AGENT_MODEL_PROFILE;
-  const configurePayload=registered=>{if(!selected)return;requireProfile(registered,selected);parsed.body.options.num_ctx=registered.num_ctx;parsed.body.options.num_batch=128;parsed.body.options.num_predict=Math.min(parsed.body.options.num_predict,Math.max(1024,Math.min(4096,Math.floor(registered.num_ctx/4))));if(registered.thinking!==true)delete parsed.body.think;};
-  let registered=await readTarget(env.DB),target=requireProfile(registered,selected);configurePayload(registered);
-  if(!/^[a-f0-9]{64}$/.test(env.AGENT_CONTROL_KEY||''))throw new HttpError(409,'personal_profile','Restart the updated connector to enable personal job control.');
+  const configurePayload=registered=>{
+    requireProfile(registered);
+    const numCtx=registered.num_ctx||OPENCODE_CONTEXT;
+    const numBatch=registered.num_batch||128;
+    const maxOutput=numCtx>=49_152?OPENCODE_OUTPUT:Math.max(4096,Math.min(OPENCODE_OUTPUT,Math.floor(numCtx/2)));
+    parsed.body.options.num_ctx=numCtx;
+    parsed.body.options.num_batch=numBatch;
+    parsed.body.options.num_predict=Math.min(parsed.body.options.num_predict,maxOutput);
+    if(registered.thinking===false)delete parsed.body.think;
+  };
+  let registered=await readTarget(env.DB),target=requireProfile(registered);
+  if(await shutdownRequested(env.DB,registered.target))throw new HttpError(409,'shutting_down','The Colab server is shutting down.');
+  if(picturesHaveGpu(await readMode(env.DB,registered)))throw new HttpError(409,'image_mode','Switch the Colab server back to chat before using OpenCode.');
+  configurePayload(registered);
+  let controlKey=registered.control_key;
   const abort=new AbortController();let events,lock;
   const disconnect=()=>abort.abort(new HttpError(499,'cancelled','The OpenCode request was cancelled.'));
   request.signal.addEventListener('abort',disconnect,{once:true});if(request.signal.aborted)disconnect();
@@ -422,7 +433,7 @@ export async function openCodeChat({request,env,ctx,ensureActive=async()=>{}}){
         const acquired=await GenerationLock.acquire(env.DB,'opencode',{operation:'opencode'});
         if(acquired.lock)lock=acquired.lock;
         else{
-          await waitOpenCodeIdle({target,controlKey:env.AGENT_CONTROL_KEY,signal:abort.signal,deadline,requestBudget});
+          await waitOpenCodeIdle({target,controlKey,signal:abort.signal,deadline,requestBudget});
           await sleep(1000,abort.signal);
         }
       }};
@@ -433,10 +444,13 @@ export async function openCodeChat({request,env,ctx,ensureActive=async()=>{}}){
       // and cancel matching jobs. Long invocations keep no D1 polling timers.
       // A queued request must not revive a session that expired or was stopped.
       await ensureActive();abort.signal.throwIfAborted();
-      registered=await readTarget(env.DB);target=requireProfile(registered,selected);configurePayload(registered);
+      registered=await readTarget(env.DB);target=requireProfile(registered);
+      if(await shutdownRequested(env.DB,registered.target))throw new HttpError(409,'shutting_down','The Colab server is shutting down.');
+      if(picturesHaveGpu(await readMode(env.DB,registered)))throw new HttpError(409,'image_mode','Switch the Colab server back to chat before using OpenCode.');
+      configurePayload(registered);controlKey=registered.control_key;
       modelStarted=true;
       let payload=parsed.body,targetReloads=0,finished=false,recovered=false,toolRetries=0,completedOutput=0,completedReasoning=0;
-      const reloadTarget=async()=>{if(targetReloads++<3)target=requireProfile(await readTarget(env.DB),env.AGENT_MODEL_PROFILE);return target;};
+      const reloadTarget=async()=>{if(targetReloads++<3){const fresh=await readTarget(env.DB);target=requireProfile(fresh);controlKey=fresh.control_key;}return target;};
       for(let pass=0;pass<5;pass++){
         abort.signal.throwIfAborted();
         const generationContentStart=result.content.length;
@@ -498,15 +512,15 @@ export async function openCodeChat({request,env,ctx,ensureActive=async()=>{}}){
             :'The preceding model generation failed before any tool calls were released. Continue from the unfinished notes and answer text above without repeating text already written. Do not reason further. Produce the next answer or one valid native tool call. Never assume a planned tool action has run; only preceding real tool results prove execution.';
           payload={...parsed.body,think:false,options:{...parsed.body.options,temperature:0,num_predict:toolFailure?parsed.body.options.num_predict:Math.min(4096,parsed.body.options.num_predict)},messages:[...parsed.body.messages,workingCheckpoint(result),
             {role:'user',content:instruction}]};
-          if(selected&&registered.thinking!==true)delete payload.think;
+          if(registered.thinking===false)delete payload.think;
           const prior=result;result=new Completion(parsed.tools,parsed.parallel);result.reasoning=prior.reasoning;result.content=prior.content;result.addSize(prior.reasoning+prior.content);
           // A fresh generation lock gives recovery its own authenticated job
           // identity while remaining compatible with existing notebook leases.
           // Queue/recovery share the original deadline and external-call budget.
           await lock.release();lock=null;await acquire();await ensureActive();abort.signal.throwIfAborted();
-          registered=await readTarget(env.DB);target=requireProfile(registered,selected);configurePayload(registered);
+          registered=await readTarget(env.DB);target=requireProfile(registered);configurePayload(registered);controlKey=registered.control_key;
           payload.options={...payload.options,num_ctx:parsed.body.options.num_ctx,num_batch:parsed.body.options.num_batch,num_predict:Math.min(payload.options.num_predict,parsed.body.options.num_predict)};
-          if(selected&&registered.thinking!==true)delete payload.think;
+          if(registered.thinking===false)delete payload.think;
         }
       }
       if(main)await clearOverflow(env.DB);

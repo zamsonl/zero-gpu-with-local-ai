@@ -59,8 +59,8 @@ def main():
         "num_ctx": args.context,
         "vision": "vision" in mock_ollama.Mock.capabilities,
         "thinking": "thinking" in mock_ollama.Mock.capabilities,
-        "platform": "kaggle",
-        "gpus": ["Tesla T4", "Tesla T4"],
+        "platform": "colab",
+        "gpus": ["NVIDIA L4"],
         "idle_minutes": args.idle,
     }
     gate = server.serve_gatekeeper()

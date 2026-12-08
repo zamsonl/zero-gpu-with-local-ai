@@ -1,5 +1,5 @@
 // The Settings dialog. "Model" and "Server" settings are saved on the server and apply on every
-// device (custom instructions, creativity, reply length, conversation memory; the Kaggle notebook
+// device (custom instructions, creativity, reply length, conversation memory; the Colab notebook
 // link and when an idle server shuts down); "This device" settings are kept in this browser (text
 // size, line width, reasoning, which key sends). "Account" (only when signed in with AUTH_MODE
 // "login") signs this browser or every device out.
@@ -27,30 +27,18 @@ const MEMORY = [
   { value: "150000", label: "Long: up to 150,000 characters" },
 ];
 
-const QUEUE = [
-  { value: "", label: "After 30 minutes (recommended)" },
-  { value: "15", label: "After 15 minutes" },
-  { value: "60", label: "After 1 hour" },
-  { value: "120", label: "After 2 hours" },
-  { value: "0", label: "Never: wait as long as Kaggle takes" },
-];
-
 const IDLE = [
   { value: "", label: "After 45 minutes (recommended)" },
   { value: "15", label: "After 15 minutes" },
   { value: "30", label: "After 30 minutes" },
   { value: "60", label: "After 1 hour" },
   { value: "120", label: "After 2 hours" },
-  { value: "0", label: "Never: run until the 12-hour limit" },
+  { value: "0", label: "Never: run until Colab's session limit" },
 ];
 
 let nextId = 0;
 const uid = (name) => `settings-${name}-${++nextId}`;
 
-/**
- * Opens the dialog; resolves when it closes. `account`: `{ username, passwordShort, signOut,
- * signOutEverywhere }` for a signed-in owner, else null (no Account section).
- */
 export function openSettings({ account = null } = {}) {
   return new Promise((resolve) => {
     const dialog = h("dialog", { class: "dialog settings-dialog", "aria-labelledby": "settings-title" });
@@ -58,7 +46,6 @@ export function openSettings({ account = null } = {}) {
     const error = h("p", { class: "settings-error", role: "alert", hidden: true });
     const model = modelSection();
     const server = serverSection();
-    const kaggleToken = kaggleTokenSection();
     const device = deviceSection();
     const accountPart = account ? accountSection(account) : null;
     const cancel = h("button", { class: "button", type: "button", text: "Cancel" });
@@ -67,7 +54,7 @@ export function openSettings({ account = null } = {}) {
 
     form.append(
       h("header", { class: "settings-head" }, h("span", { class: "sheet-grabber", "aria-hidden": "true" }), h("h2", { class: "dialog-title", id: "settings-title", text: "Settings" })),
-      h("div", { class: "settings-body" }, model.el, server.el, kaggleToken, device.el, accountPart),
+      h("div", { class: "settings-body" }, model.el, server.el, device.el, accountPart),
       error,
       h("footer", { class: "settings-foot" }, reset, h("span", { class: "settings-spacer" }), cancel, save),
     );
@@ -93,7 +80,6 @@ export function openSettings({ account = null } = {}) {
 
     cancel.addEventListener("click", () => dismiss(dialog));
     animateDialogDismissal(dialog);
-    // On phones Settings is a bottom sheet: drag its header down to put it away.
     dragToDismiss(dialog, {
       handle: form.querySelector(".settings-head"),
       axis: "y",
@@ -216,7 +202,7 @@ function modelSection() {
 }
 
 function serverSection() {
-  const linkId = uid("kaggle");
+  const linkId = uid("colab");
   const link = h("input", {
     class: "settings-input",
     id: linkId,
@@ -224,34 +210,30 @@ function serverSection() {
     inputmode: "url",
     autocomplete: "off",
     spellcheck: "false",
-    placeholder: "https://www.kaggle.com/code/your-name/qwen-web",
+    placeholder: "https://colab.research.google.com/drive/...",
   });
   const idleId = uid("idle");
   const idle = select(idleId, IDLE);
-  const queueId = uid("queue");
-  const queue = select(queueId, QUEUE);
   const fields = h(
     "div",
     { class: "settings-fields" },
-    field(linkId, "Kaggle notebook", "Filled in the first time you press Start. To use a notebook of your own, paste its link instead.", link),
-    field(idleId, "Shut down when idle", "The notebook stops its model server after this much inactivity. In Colab, also disconnect the runtime to release its GPU allocation.", idle),
-    field(queueId, "Give up waiting for a GPU", "When Kaggle keeps a start waiting for a machine this long, the page cancels it. The banner's Cancel start does it at once.", queue),
+    field(linkId, "Colab notebook", "Link opened by Open Colab. Paste your uploaded Google Drive Colab notebook URL here (leave blank for the default).", link),
+    field(idleId, "Shut down when idle", "The Colab notebook stops its model server after this much inactivity. Also disconnect the runtime in Colab to release its GPU allocation.", idle),
   );
   fields.hidden = true;
   const el = section("Server", "Saved on the server. Applies on every device.", fields);
   return {
     el,
     fill(values) {
-      link.value = values.kaggle_url ?? "";
+      link.value = values.colab_url ?? "";
       setSelect(idle, values.idle_minutes == null ? "" : String(values.idle_minutes), (v) => `After ${v} minutes`);
-      setSelect(queue, values.queue_timeout_minutes == null ? "" : String(values.queue_timeout_minutes), (v) => `After ${v} minutes`);
       fields.hidden = false;
     },
     unavailable() {
       el.hidden = true;
     },
     read() {
-      return { kaggle_url: link.value.trim(), idle_minutes: idle.value === "" ? null : Number(idle.value), queue_timeout_minutes: queue.value === "" ? null : Number(queue.value) };
+      return { colab_url: link.value.trim(), idle_minutes: idle.value === "" ? null : Number(idle.value) };
     },
   };
 }
@@ -272,7 +254,6 @@ function deviceSection() {
   const reasoningId = uid("reasoning");
   const reasoning = h("input", { type: "checkbox", id: reasoningId, checked: current.reasoningOpen });
 
-  // Text size and width preview live; Cancel puts them back.
   const before = { textSize: current.textSize, width: current.width };
   let saved = false;
   const preview = () => prefs.set({ textSize: size.value(), width: width.value() });
@@ -291,7 +272,6 @@ function deviceSection() {
       h("div", { class: "settings-field" }, h("label", { class: "settings-check", for: reasoningId }, reasoning, "Keep the model's reasoning open under each reply")),
     ),
   );
-  // Restore the previewed size and width if the dialog closes without saving.
   queueMicrotask(() =>
     el.closest("dialog")?.addEventListener("close", () => {
       if (!saved) prefs.set(before);
@@ -305,88 +285,6 @@ function deviceSection() {
       return { textSize: size.value(), width: width.value(), sendKey: send.value(), reasoningOpen: reasoning.checked };
     },
   };
-}
-
-/**
- * Settings > Kaggle API token: which token the site uses for Kaggle (never shown, only its last 4
- * characters), Remove (turns Kaggle off, the server secret included) and Save a new one. These act
- * at once; they are not part of the Save button below.
- */
-function kaggleTokenSection() {
-  const status = h("p", { class: "settings-hint", text: "Checking…" });
-  const inputId = uid("kaggle-token");
-  const input = h("input", { class: "settings-input", id: inputId, type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Paste a new Kaggle API token" });
-  const saveToken = h("button", { class: "button", type: "button", text: "Save token" });
-  const remove = h("button", { class: "button", type: "button", text: "Remove token", hidden: true });
-  const error = h("p", { class: "settings-note is-error", role: "alert", hidden: true });
-  const date = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "");
-  const show = (info) => {
-    const ending = info.last4 ? ` ending ${info.last4}` : "";
-    const account = info.username ? ` (Kaggle account ${info.username})` : "";
-    status.textContent =
-      info.source === "site" ? `Using the token saved here${ending}${account}, saved ${date(info.saved_at)}.`
-        : info.source === "secret" ? `Using the token from the server's secret settings${ending}${account}.`
-          : info.source === "removed" ? `No Kaggle token: removed ${date(info.saved_at)}. Starting on Kaggle and the GPU meter are off until you save one.`
-            : "No Kaggle token. Starting on Kaggle and the GPU meter are off until you save one.";
-    remove.hidden = info.source !== "site" && info.source !== "secret";
-  };
-  const run = async (action, done) => {
-    saveToken.disabled = remove.disabled = input.disabled = true;
-    error.hidden = true;
-    try {
-      show(await action());
-      done?.();
-    } catch (err) {
-      error.textContent = err.message;
-      error.hidden = false;
-    } finally {
-      saveToken.disabled = remove.disabled = input.disabled = false;
-    }
-  };
-  saveToken.addEventListener("click", () => {
-    if (!input.value.trim()) {
-      error.textContent = "Paste a token first.";
-      error.hidden = false;
-      input.focus();
-      return;
-    }
-    run(() => api.saveKaggleToken(input.value), () => {
-      input.value = "";
-      toast("Kaggle token saved", { tone: "ok" });
-    });
-  });
-  // Enter in the token box saves the token, not the whole Settings form.
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      saveToken.click();
-    }
-  });
-  remove.addEventListener("click", async () => {
-    const ok = await confirmDialog({
-      title: "Remove the Kaggle token?",
-      message: "The site stops starting Kaggle notebooks and reading your GPU quota until you save a token again. A server that is already running keeps running.",
-      confirmLabel: "Remove token",
-      danger: true,
-    });
-    if (ok) run(() => api.removeKaggleToken(), () => toast("Kaggle token removed", { tone: "ok" }));
-  });
-  const el = section(
-    "Kaggle API token",
-    "Used to start the server on Kaggle and read your GPU quota. Saved encrypted on the server and never shown again.",
-    h(
-      "div",
-      { class: "settings-fields" },
-      h("div", { class: "settings-field" }, status, h("div", { class: "settings-actions" }, remove)),
-      field(inputId, "New token", "Make one at kaggle.com, Settings, API, Create New Token. Saving replaces the current one once Kaggle confirms it.", input),
-      h("div", { class: "settings-field" }, h("div", { class: "settings-actions" }, saveToken)),
-      error,
-    ),
-  );
-  api.kaggleToken().then(show, () => {
-    el.hidden = true;
-  });
-  return el;
 }
 
 function accountSection(account) {
@@ -450,7 +348,6 @@ function select(id, options) {
   return h("select", { class: "settings-select", id }, options.map((o) => h("option", { value: o.value, text: o.label })));
 }
 
-/** Selects `value`, adding a "Custom" option for a value the presets don't cover. */
 function setSelect(el, value, customLabel) {
   if (![...el.options].some((o) => o.value === value)) el.append(h("option", { value, text: customLabel(value) }));
   el.value = value;

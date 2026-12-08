@@ -28,7 +28,7 @@ class Element {
 const original = { fetch: globalThis.fetch, document: globalThis.document, localStorage: globalThis.localStorage, setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
 let clock, timers, serial, calls, reply, feeds;
 const flush = () => new Promise(resolve => setImmediate(resolve));
-const result = (log = "runtime ready", extra = {}) => ({ host: "kaggle", source: "reported", started_at: new Date().toISOString(), updated_at: new Date().toISOString(), log, ...extra });
+const result = (log = "runtime ready", extra = {}) => ({ host: "colab", source: "reported", started_at: new Date().toISOString(), updated_at: new Date().toISOString(), log, ...extra });
 const response = value => new Response(JSON.stringify(value), { headers: { "content-type": "application/json" } });
 function deferred() { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 async function advance(ms) {
@@ -40,7 +40,7 @@ async function advance(ms) {
   }
   clock = end; await flush();
 }
-function feed(host, callback = () => {}) { const instance = new ServerLogFeed(host, callback); feeds.push(instance); return instance; }
+function feed(host = "colab", callback = () => {}) { const instance = new ServerLogFeed(host, callback); feeds.push(instance); return instance; }
 
 beforeEach(() => {
   clock = 0; timers = new Map(); serial = 0; calls = []; feeds = [];
@@ -56,10 +56,10 @@ afterEach(() => {
   Object.assign(globalThis, original);
 });
 
-test("requests the selected host, bypasses cache, and polls again after five seconds", async () => {
+test("requests the Colab log endpoint, bypasses cache, and polls again after five seconds", async () => {
   const updates = []; const instance = feed("colab", value => updates.push(value));
   await instance.start();
-  assert.equal(calls[0].url, "/v1/server/log?host=colab");
+  assert.equal(calls[0].url, "/v1/server/log");
   assert.equal(calls[0].options.cache, "no-store");
   assert(calls[0].options.signal instanceof AbortSignal);
   await advance(4999); assert.equal(calls.length, 1);
@@ -67,7 +67,7 @@ test("requests the selected host, bypasses cache, and polls again after five sec
 });
 
 test("transient failures retain the last log and retry rather than ending the feed", async () => {
-  const updates = []; const instance = feed("kaggle", value => updates.push(value));
+  const updates = []; const instance = feed("colab", value => updates.push(value));
   await instance.start();
   reply = async () => { throw new Error("temporary disconnect"); };
   await advance(5000);
@@ -85,16 +85,16 @@ test("hidden tabs pause requests and resume when visible", async () => {
   await flush(); assert.equal(calls.length, 2);
 });
 
-test("a stopped host cannot publish a late response over the next host's log", async () => {
+test("a stopped feed cannot publish a late response over the next feed's log", async () => {
   const pending = deferred(); const updates = [];
   reply = () => pending.promise;
-  const previous = feed("kaggle", value => updates.push(["kaggle", value]));
+  const previous = feed("colab", value => updates.push(["old", value]));
   const starting = previous.start(); previous.stop();
   assert.equal(calls[0].options.signal.aborted, true);
   reply = async () => response(result("Colab ready", { host: "colab" }));
-  await feed("colab", value => updates.push(["colab", value])).start();
-  pending.resolve(response(result("old Kaggle session"))); await starting;
-  assert.deepEqual(updates.map(([host]) => host), ["colab"]);
+  await feed("colab", value => updates.push(["new", value])).start();
+  pending.resolve(response(result("old Colab session"))); await starting;
+  assert.deepEqual(updates.map(([tag]) => tag), ["new"]);
   assert.equal(updates[0][1].result.log, "Colab ready");
 });
 
@@ -109,7 +109,7 @@ test("stopping cancels polling even after a request rejects", async () => {
 test("inline log shows the newest eight lines as literal text and respects scroll position", async () => {
   const malicious = '<img src=x onerror="throw Error(1)">';
   reply = async () => response(result(Array.from({length: 11}, (_,i) => `line ${i}`).concat(malicious).join("\n")));
-  const panel = createStartupLog("kaggle"); feeds.push(panel); await flush();
+  const panel = createStartupLog("colab"); feeds.push(panel); await flush();
   const body = panel.element.querySelector("pre");
   assert.equal(body.textContent.split("\n").length, 8);
   assert(body.textContent.startsWith("line 4\n")); assert(body.textContent.endsWith(malicious));

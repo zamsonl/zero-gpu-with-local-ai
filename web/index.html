@@ -659,28 +659,16 @@ const REPO = "https://github.com/zamsonl/zero-gpu-with-local-ai";
 const NOTEBOOK = (name) => `${REPO}/blob/main/notebooks/${name}`;
 /** Where to run the server: how to open the notebook on each, and what to do there. */
 const HOSTS = {
-  kaggle: {
-    name: "Kaggle",
-    meta: "2 × T4 GPUs · uses your Kaggle allowance",
-    open: `https://www.kaggle.com/kernels/welcome?src=${NOTEBOOK("kaggle.ipynb")}`,
-    steps: [
-      ["Sign in and verify your phone number", " in Kaggle's settings. Without it, notebooks get no GPU and no internet. If the code never arrives, don't keep retrying: ask Kaggle to verify you through its help form at kaggle.com/contact."],
-      ["Open the notebook", " with the button below and let Kaggle import it."],
-      ["In the side panel, Settings → Accelerator → GPU T4 x2,", " and turn Internet on."],
-      ["Run All.", " Wait for READY and its private connection link."],
-    ],
-    note: "The recommended one. To keep it running with the tab closed, use Save Version → Save & Run All instead, and take the link from that run's log.",
-  },
   colab: {
-    name: "Colab",
-    meta: "1 × T4 GPU · about 24K tokens",
+    name: "Google Colab",
+    meta: "Free T4 (16 GB) · Google AI Pro L4 (24 GB) / A100 (40–80 GB)",
     open: `https://colab.research.google.com/github/${REPO.replace("https://github.com/", "")}/blob/main/notebooks/colab.ipynb`,
     steps: [
-      ["Open the notebook", " with the button below."],
-      ["Runtime → Change runtime type → T4 GPU."],
+      ["Open the notebook", " in Google Colab with the button below."],
+      ["Runtime → Change runtime type", " and pick T4 GPU (free) or L4 / A100 GPU (Google AI Pro / Colab Pro)."],
       ["Runtime → Run all,", " and keep the tab open. Wait for READY and its private connection link."],
     ],
-    note: "Colab's free tier restricts using a web page instead of the notebook, so a session may be cut off. Kaggle is the safer choice.",
+    note: "Tip: Google AI Pro offers student pricing (~RM 24/month in Malaysia; varies by region) for faster L4/A100 GPUs, more compute units, and extra Google Drive storage for caching models in Advanced Setup.",
   },
 };
 
@@ -1213,7 +1201,7 @@ function gpuLabel(info) {
   const same = names.every((n) => n === names[0]);
   return same ? `${names.length > 1 ? names.length + "× " : ""}${names[0]}` : names.join(" + ");
 }
-const platformName = (p) => ({ kaggle: "Kaggle", colab: "Colab" })[p] || "Server";
+const platformName = (p) => ({ colab: "Colab" })[p] || "Server";
 
 function modelName() {
   const label = server.info?.label || store.get("info", null)?.label || "";
@@ -1728,8 +1716,8 @@ function connectScreen() {
   return el("section", { class: "start connect" },
     el("div", { class: "eyebrow off", text: unauthorized ? "The key didn't work" : "Not connected" }),
     el("h1", { text: unauthorized ? "Open the newest link" : "Start your server" }),
-    el("p", { class: "start-lede", text: "Run the notebook on Kaggle or Colab. When it's ready it prints a link: open it and this page connects by itself. Your chats stay in this browser; the notebook keeps nothing." }),
-    el("p", {class:"quick-caution"}, "Quick Start has no compaction, model/runtime caching or local coding agent. For these features, use ",el("a",{href:REPO+"/blob/main/docs/SETUP.md",target:"_blank",rel:"noopener noreferrer"},"Advanced Setup"),"."),
+    el("p", { class: "start-lede", text: "Run the notebook on Google Colab. When it's ready it prints a link: open it and this page connects by itself. Your chats stay in this browser; the notebook keeps nothing." }),
+    el("p", {class:"quick-caution"}, "Quick Start has no compaction, persistent Google Drive caching, image generation or local coding agent. For those features, use ",el("a",{href:REPO+"/blob/main/docs/SETUP.md",target:"_blank",rel:"noopener noreferrer"},"Advanced Setup"),"."),
     unauthorized ? null : hostChooser(),
     el("div", { class: "section-label", text: unauthorized ? "Paste the newest link" : "Already running? Paste its link" }),
     connectForm());
@@ -1739,14 +1727,15 @@ function step(n, title, ...rest) {
   return el("li", null, el("span", { class: "n", text: String(n).padStart(2, "0") }), el("span", null, el("strong", { text: title }), ...rest));
 }
 
-/** Kaggle or Colab: the choice, then that one's steps and a button that opens its notebook. */
+/** Google Colab setup steps and open-in-Colab button. */
 function hostChooser() {
-  let chosen = HOSTS[store.get("host", "kaggle")] ? store.get("host", "kaggle") : "kaggle";
+  let chosen = HOSTS[store.get("host", "colab")] ? store.get("host", "colab") : "colab";
   const body = el("div", { class: "host-body" });
-  const tabs = Object.entries(HOSTS).map(([id, host]) => el("button", {
+  const entries = Object.entries(HOSTS);
+  const tabs = entries.map(([id, host]) => el("button", {
     class: "host-tab", type: "button", role: "radio", "data-host": id,
     onclick: () => { chosen = id; store.set("host", id); render(); },
-  }, el("span", { class: "host-tab-name", text: host.name }, id === "kaggle" ? el("span", { class: "host-tab-badge", text: "Recommended" }) : null), el("span", { class: "host-tab-meta", text: host.meta })));
+  }, el("span", { class: "host-tab-name", text: host.name }, id === "colab" ? el("span", { class: "host-tab-badge", text: "Colab" }) : null), el("span", { class: "host-tab-meta", text: host.meta })));
   const render = () => {
     for (const tab of tabs) tab.setAttribute("aria-checked", String(tab.dataset.host === chosen));
     const host = HOSTS[chosen];
@@ -1757,7 +1746,7 @@ function hostChooser() {
         el("span", { class: "host-note", text: host.note })));
   };
   render();
-  return el("div", { class: "host-chooser" }, el("div", { class: "host-tabs", role: "radiogroup", "aria-label": "Where to run the server" }, tabs), body);
+  return el("div", { class: "host-chooser" }, entries.length > 1 ? el("div", { class: "host-tabs", role: "radiogroup", "aria-label": "Where to run the server" }, tabs) : null, body);
 }
 
 let connectError = ""; // the last failed attempt's message, kept across re-renders
@@ -2043,7 +2032,7 @@ function wire() {
   $("menu-delete").addEventListener("click", () => currentId && deleteChat(currentId));
   $("menu-connect").addEventListener("click", () => openConnectDialog());
   $("menu-shutdown").addEventListener("click", async () => {
-    if (!(await confirmDialog("Shut the server down?", "The notebook stops and the GPU is freed, so it stops counting against your weekly hours. To chat again, run the notebook again.", "Shut down"))) return;
+    if (!(await confirmDialog("Shut the server down?", "The Colab runtime stops and the GPU is freed, so it stops using compute units. To chat again, run the notebook again.", "Shut down"))) return;
     try {
       const res = await call("/shutdown", { method: "POST" });
       if (!res.ok) throw new Error(await res.text());

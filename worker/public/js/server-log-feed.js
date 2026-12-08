@@ -77,7 +77,7 @@ export function createStartupLog(host, { notBefore = null } = {}) {
     const next = text ? text.split("\n").slice(-8).join("\n") : result.message || "Waiting for the notebook's first log update…";
     if (body.textContent !== next) body.textContent = next;
     meta.textContent = result.updated_at
-      ? `${result.source === "kaggle" ? "Fetched" : "Updated"} ${timeAgo(result.updated_at)}`
+      ? `Updated ${timeAgo(result.updated_at)}`
       : "Waiting";
     if (follow) body.scrollTop = body.scrollHeight;
   });

@@ -106,7 +106,7 @@ const composer = new Composer({
   onError: (message) => toast(message, { tone: "err" }),
   onChange: () => { contextView?.refresh(); longInputView?.render(); sessionRail?.refresh(); },
   inputBudget: () => contextView?.context?.input_budget_tokens,
-  // Pictures need a server whose model can see them (the Kaggle one).
+  // Pictures need a Colab server whose model can see them.
   canSeePictures: () => Boolean(status.status?.vision ?? state.config.vision),
 });
 contextView = new ContextView({
@@ -144,8 +144,6 @@ settingsButton.prepend(icon("settings"));
 settingsButton.addEventListener("click", () => showSettings());
 statusView.onStop = () => stopElsewhere();
 statusView.onShutDown = () => shutDownServer();
-statusView.onStart = () => startServer();
-statusView.onCancelStart = () => cancelStart();
 statusView.onShowBanner = () => sessionRail.close({ restoreFocus: false });
 for (const kbd of document.querySelectorAll("kbd[data-keys]")) kbd.textContent = shortcutLabel(kbd.dataset.keys);
 els.topbarNew.append(icon("newChat"));
@@ -265,7 +263,7 @@ async function start() {
   } catch {
     // The defaults above keep the page usable; /v1/status will show the connection problem.
   }
-  statusView.setLaunchUrls({ colab: state.config.colab_url, kaggle: state.config.kaggle_url });
+  statusView.setLaunchUrls({ colab: state.config.colab_url });
   statusView.modelLabel = modelLabel();
   try {
     sidebar.setChats(await api.listChats());
@@ -620,7 +618,7 @@ async function processLongInput(resumeSource = null) {
   longInputView.render();
   let generation = null;
   try {
-    const approved = await confirmLongInput({ host: status.status?.host ?? "kaggle", totalChars: resumeSource?.total_chars ?? plan.totalChars,
+    const approved = await confirmLongInput({ host: "colab", totalChars: resumeSource?.total_chars ?? plan.totalChars,
       totalChunks: resumeSource?.total_chunks ?? null, processedChunks: resumeSource?.processed_chunks ?? 0 });
     if (!approved || !sameLocation()) return;
     if (state.generation || state.compaction || status.busyElsewhere || isImagesRoute()) return;
@@ -1392,46 +1390,23 @@ function setUpFileDrop() {
 async function showSettings() {
   sidebar.closeDrawer();
   await openSettings({ account: accountSettings() });
-  // The Kaggle notebook link may have changed; the Open buttons follow it.
+  // The Colab notebook link may have changed; Open Colab follows it.
   await status.refresh();
   contextView.refresh({ immediate: true, force: true });
 }
 
-/** Starts the server on Kaggle; the banner then follows its start-up. */
-async function startServer() {
-  try {
-    await api.startServer();
-    toast("Starting on Kaggle. The banner will show its progress.", { tone: "ok" });
-  } catch (err) {
-    toast(err.message, { tone: "err" });
-  }
-  await status.refresh();
-}
-
-/** Gives up on a start still waiting in Kaggle's GPU queue; Start then tries again. */
-async function cancelStart() {
-  try {
-    await api.cancelStart();
-    toast("Start cancelled. Press Start to try again.", { tone: "ok" });
-  } catch (err) {
-    toast(err.message, { tone: "err" });
-  }
-  await status.refresh();
-}
-
-/** Asks the running notebook to shut down (it checks about once a minute), after a confirmation. */
+/** Asks the running Colab notebook to shut down, after a confirmation. */
 async function shutDownServer() {
-  const host = status.status?.host === "kaggle" ? "Kaggle" : "the";
   const ok = await confirmDialog({
     title: "Shut down the server?",
-    message: `The ${host} notebook stops within a minute and its GPU time stops counting. Starting it again takes a few minutes.`,
+    message: "The Colab notebook stops its model server within a minute. Also disconnect the runtime in Colab to release its GPU allocation.",
     confirmLabel: "Shut down",
     danger: true,
   });
   if (!ok) return;
   try {
     await api.shutdownServer();
-    toast("Shutting down. The notebook stops within a minute.", { tone: "ok" });
+    toast("Shutting down. The Colab notebook stops within a minute.", { tone: "ok" });
   } catch (err) {
     showNotice(`Couldn't shut the server down: ${err.message}`);
   }

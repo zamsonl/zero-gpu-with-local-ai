@@ -7,7 +7,6 @@ form.addEventListener('submit',async event=>{
   event.preventDefault();if(busy)return;
   let key=input.value.trim();
   if(!key){status.textContent='Enter the workspace key from your Advanced Setup.';input.focus();return;}
-  if(key.startsWith('KGAT_')){status.textContent='This page needs your workspace RELAY_KEY, not a Kaggle API token.';return;}
   busy=true;button.disabled=true;status.textContent='Checking your workspace key…';
   try{
     const response=await fetch('/v1/config',{headers:{'x-relay-key':key},cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(15000)});

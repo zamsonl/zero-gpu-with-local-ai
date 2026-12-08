@@ -8,9 +8,9 @@ const started = "2026-10-01T00:00:00.000Z";
 const batch = (extra = {}) => logBatch({ host: "colab", run_id: "colab-run-0001", started_at: started, seq: 0, lines: ["runtime cache hit"], ...extra });
 
 test("operational log strips terminal controls, tunnel URLs, credentials and exact scoped secrets", () => {
-  const cleaned = cleanLogLine('\x1b[31mREADY https://private-name.trycloudflare.com\x1b[0m x-launch-token: secret-token KGAT_abcd1234 Bearer oauth-token envkey-123\n', ["secret-token", "envkey-123"]);
+  const cleaned = cleanLogLine('\x1b[31mREADY https://private-name.trycloudflare.com\x1b[0m x-relay-key: secret-token api_key=abcd1234 Bearer oauth-token envkey-123\n', ["secret-token", "envkey-123"]);
   assert.match(cleaned, /READY \[tunnel address hidden\]/);
-  for (const secret of ["secret-token", "KGAT_abcd1234", "oauth-token", "envkey-123", "\x1b", "\n"]) assert(!cleaned.includes(secret), secret);
+  for (const secret of ["secret-token", "abcd1234", "oauth-token", "envkey-123", "\x1b", "\n"]) assert(!cleaned.includes(secret), secret);
 });
 
 test("log batches reject malformed, excessive and future-dated inputs", () => {
@@ -48,7 +48,7 @@ test("late RUNNING batches cannot reopen a terminal run", () => {
 });
 
 let stack;
-before(async()=>{stack=await startStack({port:8828,mockPort:11528,state:".test-state/notebook-logs",vars:{KAGGLE_CACHE_DATASET:"",KAGGLE_CACHE_ID:""}});});
+before(async()=>{stack=await startStack({port:8828,mockPort:11528,state:".test-state/notebook-logs"});});
 after(async()=>{await stack?.stop();});
 async function call(method,path,body,headers={}) {
   const response=await fetch(stack.url+path,{method,headers:{"content-type":"application/json",...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -58,33 +58,18 @@ async function call(method,path,body,headers={}) {
 const withKey={"x-relay-key":RELAY_KEY};
 const fields=(extra={})=>({host:"colab",run_id:"colab-integration-0001",started_at:new Date().toISOString(),seq:0,lines:["Preparing runtime"],...extra});
 
-test("Colab logs need notebook authentication but no Kaggle API token; default legacy host is Colab",async()=>{
+test("Colab logs require relay-key authentication, sanitize secrets, and reject unknown hosts",async()=>{
   await stack.sql("DELETE FROM state WHERE k LIKE 'server_log:%' OR k IN ('boot','launch')");
-  const empty=await call("GET","/v1/server/log?host=colab");assert.equal(empty.status,200);assert.equal(empty.body.source,"unavailable");assert.equal(empty.body.host,"colab");assert.match(empty.body.message,/updated startup cell/);
+  const empty=await call("GET","/v1/server/log?host=colab");assert.equal(empty.status,200);assert.equal(empty.body.source,"unavailable");assert.equal(empty.body.host,"colab");assert.match(empty.body.message,/Colab notebook/);
   assert.equal((await call("GET","/v1/server/log")).body.host,"colab");
-  const first=fields();
+  const first=fields({lines:[`Preparing runtime ${RELAY_KEY} https://secret-tunnel.trycloudflare.com`]});
   assert.equal((await call("POST","/_relay/log",first)).status,401);
   assert.equal((await call("POST","/_relay/log",first,withKey)).status,200);
   assert.equal((await call("POST","/_relay/log",first,withKey)).body.duplicate,true);
-  const read=await call("GET","/v1/server/log?host=colab");assert.equal(read.body.source,"reported");assert.equal(read.body.log,"Preparing runtime");assert.equal(read.body.run_id,first.run_id);
+  const read=await call("GET","/v1/server/log");assert.equal(read.body.source,"reported");assert(read.body.log.includes("Preparing runtime"));assert(!read.body.log.includes(RELAY_KEY));assert(!read.body.log.includes("secret-tunnel"));assert.equal(read.body.run_id,first.run_id);
   assert.equal((await call("GET","/v1/server/log?host=other")).status,400);
   const newer=fields({run_id:"colab-integration-0002",started_at:new Date(Date.parse(first.started_at)+1000).toISOString(),lines:["New Colab session"]});
   assert.equal((await call("POST","/_relay/log",newer,withKey)).status,200);
   assert.equal((await call("POST","/_relay/log",{...first,seq:1},withKey)).status,409);
-  assert.equal((await call("GET","/v1/server/log?host=colab")).body.log,"New Colab session");
-});
-
-test("a valid scoped launch token can report sanitized Kaggle logs but cannot access raw model routes",async()=>{
-  const token="scoped-test-launch-token",at=new Date().toISOString();
-  const launch={token_sha256:createHash("sha256").update(token).digest("hex"),at,expires_at:new Date(Date.now()+3600000).toISOString(),user:"tester",slug:"heretic-qwen-server"};
-  await stack.sql(`INSERT INTO state(k,v,updated_at) VALUES('launch','${JSON.stringify(launch)}','${at}') ON CONFLICT(k) DO UPDATE SET v=excluded.v,updated_at=excluded.updated_at`);
-  const headers={"x-launch-token":token};
-  const posted=fields({host:"kaggle",run_id:"kaggle-integration-001",started_at:at,lines:[`runtime ready ${token} ${RELAY_KEY} https://secret-tunnel.trycloudflare.com`]});
-  assert.equal((await call("POST","/_relay/log",posted,headers)).status,200);
-  assert.equal((await call("POST","/_relay/log",{...posted,host:"colab"},headers)).status,403);
-  const got=(await call("GET","/v1/server/log?host=kaggle")).body;
-  assert.equal(got.host,"kaggle");assert.equal(got.source,"reported");assert(got.log.includes("runtime ready"));assert(!got.log.includes(token));assert(!got.log.includes(RELAY_KEY));assert(!got.log.includes("secret-tunnel"));
-  assert.equal((await call("GET","/api/tags",undefined,headers)).status,401);
-  assert.equal((await call("POST","/_relay/log",{...posted,seq:1},{"x-launch-token":token+"wrong"})).status,401);
-  assert.equal((await call("GET","/v1/server/log?host=colab")).body.log,"New Colab session","host tails do not mix");
+  assert.equal((await call("GET","/v1/server/log")).body.log,"New Colab session");
 });

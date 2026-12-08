@@ -1,6 +1,6 @@
 """Reconnectable Ollama jobs for the loopback stream proxy.
 
-This module is bundled after kaggle-stream-proxy.py in the notebook namespace.
+This module is bundled after colab-stream-proxy.py in the notebook namespace.
 Call install_async_job_routes(server) to extend that proxy explicitly.
 
 POST /_jobs {"target":"/api/chat", "body":{...}} -> 202 {id, token, cursor:0}.

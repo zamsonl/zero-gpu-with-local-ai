@@ -2,42 +2,56 @@
 
 ![Your AI. No local GPU.](docs/media/hero.svg)
 
-Run Qwen on your Kaggle or Colab GPU and chat in your browser. **The chat app is already provided.** Start with the small Quick Start download; choose Advanced Setup when you need the full workspace and coding tools.
+Run Qwen on a **Google Colab GPU** and chat in your browser — with **persistent Google Drive caching** in Advanced Setup so fresh VMs skip redownloading models and Ollama. **The chat app is already provided.** Start with the small Quick Start download; choose Advanced Setup when you need persistent Drive caching, compaction, image generation, and local coding tools.
+
+> **Google AI Pro tip (student price ~RM 24/month):** Free Google Colab (T4 16 GB) works out of the box, and if you want **better GPUs** (**L4 24 GB** for Qwen 27B Q4_K_P up to 65K context, or **A100 40–80 GB** for Qwen 27B Q5_K_P up to 98K–131K context), more compute units, and extra Google Drive storage for caching the larger 27B models, **Google AI Pro** is available at around **RM 24/month with student pricing** (Malaysia pricing; regional pricing and student eligibility vary).
 
 ## Quick Start — recommended for beginners
 
 **[Download Quick Start.zip](https://github.com/zamsonl/zero-gpu-with-local-ai/raw/main/Quick%20Start.zip)** · [Three-step guide](docs/QUICKSTART.md)
 
-> **Caution:** Quick Start has **no compaction, no model/runtime caching, and no local coding agent**. For these features, use **[Advanced Setup](docs/SETUP.md)** and the **[DOWNLOAD ME.zip](https://github.com/zamsonl/zero-gpu-with-local-ai/raw/main/DOWNLOAD%20ME.zip)** download.
+> **Caution:** Quick Start has **no compaction, no persistent Google Drive caching, no image generation, and no local coding agent**. For these features, use **[Advanced Setup](docs/SETUP.md)** and the **[DOWNLOAD ME.zip](https://github.com/zamsonl/zero-gpu-with-local-ai/raw/main/DOWNLOAD%20ME.zip)** download.
 
-1. Extract the ZIP and double-click **START HERE.html**. Open its Kaggle notebook button.
-2. In Kaggle, choose **GPU T4 x2**, turn **Internet on**, keep the notebook private, and select **Run All**.
+1. Extract the ZIP and double-click **START HERE.html**. Click its Google Colab notebook button.
+2. In Colab, choose **Runtime → Change runtime type → T4 GPU** (free tier) or **L4 / A100 GPU** (Google AI Pro / Colab Pro), then choose **Runtime → Run all** and keep the tab open.
 3. Wait for **READY**, then click **Open the chat**. The supplied app connects automatically.
 
-**No website to create. No Cloudflare account. No local model installation.** Quick Start uses your own cloud GPU account and allowance. You do not need a Kaggle API token; the notebook supplies a private connection key.
+**No website to create. No Cloudflare account. No local model installation.** Quick Start runs on your own Google Colab GPU and generates a private per-session connection key automatically.
 
-[Open the Kaggle notebook directly](https://www.kaggle.com/kernels/welcome?src=https://github.com/zamsonl/zero-gpu-with-local-ai/blob/main/notebooks/kaggle.ipynb) · [Colab notebook](https://colab.research.google.com/github/zamsonl/zero-gpu-with-local-ai/blob/main/notebooks/colab.ipynb) · [Open the supplied chat app](https://zamsonl.github.io/zero-gpu-with-local-ai/web/)
+[Open the Colab notebook directly](https://colab.research.google.com/github/zamsonl/zero-gpu-with-local-ai/blob/main/notebooks/colab.ipynb) · [Open the supplied chat app](https://zamsonl.github.io/zero-gpu-with-local-ai/web/)
 
 ![Quick Start chat app with example conversation data](docs/media/quick-start.png)
 
 *Actual Quick Start interface with example data. If the supplied page cannot load, open the included `web/index.html` and paste the whole connection link from your notebook.*
 
-Chat, stream thinking, attach documents and pictures when the model supports vision, and export/import chats. History stays in that browser. Quick Start leaves older messages out of the active prompt when needed; it does not summarize them. Fresh sessions download the runtime/model again.
+Chat, stream thinking, attach documents and pictures when the model supports vision, and export/import chats. History stays in that browser. Quick Start leaves older messages out of the active prompt when needed; it does not summarize them. Fresh Colab sessions download the runtime and model again.
 
-## Advanced Setup — full workspace and local coding
+## Google Colab GPU profiles & Google AI Pro
+
+Both Quick Start and Advanced Setup auto-detect your Colab GPU VRAM and pick a matching Qwen build:
+
+| Colab GPU | Plan | Advanced Setup (`PROFILE="auto"`) | Context |
+| --- | --- | --- | --- |
+| **T4 (16 GB)** | Free tier | Qwen3.5 9B Q6_K | Up to 32K |
+| **L4 (24 GB)** | Google AI Pro / Colab Pro | Qwen3.8 27B Q4_K_P | Up to 65K |
+| **A100 / H100 (40–80 GB)** | Google AI Pro / Colab Pro | Qwen3.8 27B Q5_K_P | Up to 98K–131K |
+
+If you are a student, **Google AI Pro** (~**RM 24/month** student price in Malaysia; check local pricing and eligibility) is a strong upgrade over free T4: you get L4 and A100 GPUs for the full 27B model, more Colab compute units, and extra Google Drive space to keep multiple models and Qwen-Image 2.1 cached persistently.
+
+## Advanced Setup — full workspace, Drive cache & local coding
 
 **[Download Advanced Setup — DOWNLOAD ME.zip](https://github.com/zamsonl/zero-gpu-with-local-ai/raw/main/DOWNLOAD%20ME.zip)** · **[Follow the Advanced Setup guide](docs/SETUP.md)**
 
-Use this optional path for compaction, private model/runtime caching, Qwen-Image generation, and the local OpenCode agent with project files, terminal commands and Playwright browser tools. It requires your own Cloudflare Worker/D1/R2 setup; follow the linked guide one section at a time.
+Use this optional path for **persistent Google Drive caching** (build once on a free CPU Colab runtime so every future GPU VM skips Hugging Face and Ollama downloads), automatic/manual compaction, **Qwen-Image 2.1** generation, live server logs, web search, and the local **OpenCode** coding agent with project files, terminal commands, and Playwright browser tools. It requires your own Cloudflare Worker/D1/R2 setup; follow the linked guide one section at a time.
 
 | What you need | Quick Start.zip | DOWNLOAD ME.zip — Advanced |
 | --- | --- | --- |
 | Browser chat, streaming thinking, attachments | Yes | Yes |
 | Where chats are saved | This browser | Your D1/R2 workspace; local coding history stays on your PC |
 | Manual/automatic compaction | No | Yes, using your hosted model |
-| Private model/runtime Dataset caching | No | Yes, in the local-agent setup |
+| Persistent Google Drive model & runtime cache | No | Yes (built once on a free CPU Colab runtime) |
 | Local coding agent, terminal and browser tools | No | Yes, through OpenCode |
-| Qwen-Image generation | No | Yes |
+| Qwen-Image 2.1 generation & web search | No | Yes |
 | Website deployment required | No | Yes; setup guide included |
 
 <details>
@@ -49,9 +63,9 @@ Use this optional path for compaction, private model/runtime caching, Qwen-Image
   <img src="docs/media/chat.png" alt="Advanced workspace with context controls, reasoning and readable code; example data">
 </picture>
 
-![Advanced local coding setup with an empty token field and example project](docs/media/local-setup.png)
+![Advanced local coding setup with example project](docs/media/local-setup.png)
 
-These are actual advanced interfaces with example data. Each coding-agent user uses their own Kaggle account. First setup builds a private cache on CPU before starting the GPU. Later compatible sessions reuse it; queueing and model loading still apply.
+These are actual advanced interfaces with example data. Run the included `colab-cache.ipynb` notebook once on a free CPU Colab runtime to store verified Ollama, `cloudflared`, and model files in your Google Drive (`/content/drive/MyDrive/heretic-qwen-cache`). Every later GPU run mounts Drive and copies cached weights directly onto local Colab SSD instead of redownloading.
 
 Compaction retains useful working notes and full history, but summaries can lose details and model context remains finite. Recovery is bounded. The connector uses OpenCode 1.19.5 CLI; the separate Desktop GUI is not configured.
 
@@ -59,16 +73,16 @@ Compaction retains useful working notes and full history, but summaries can lose
 
 ## Before you start
 
-- Use an eligible GPU account and keep your notebook **private**. The connection link contains a session key: do not share it or publish notebook output.
-- GPU availability, queues, quotas and session lifetimes depend on the provider. Free Colab managed runtimes restrict primarily interacting through a web UI; read its [official FAQ](https://research.google.com/colaboratory/faq.html). Kaggle is the recommended Quick Start path.
-- When finished, choose **Shut the server down** in the chat, then confirm the notebook session stopped. Closing the chat tab alone does not prove GPU shutdown.
-- Back up browser chats with **Settings → Your chats → Export all**. Browser data does not automatically follow you to another device.
+- Keep your Colab notebooks **private**. Never share your connection link, `RELAY_KEY`, or populated notebook outputs.
+- GPU availability, compute units, quotas and session lifetimes depend on Google Colab. Check Colab's [official FAQ](https://research.google.com/colaboratory/faq.html) for current runtime limits and permitted uses.
+- When finished, choose **Shut the server down** in the chat (or stop and disconnect the Colab runtime) so it stops using compute units. Closing the chat tab alone does not prove GPU shutdown.
+- In Quick Start, back up browser chats with **Settings → Your chats → Export all**. Browser data does not automatically follow you to another device.
 
 ## How it works
 
-**Quick Start:** your browser connects directly to your notebook through its authenticated tunnel. The supplied chat page is static and does not use a maintainer model, private service or GPU account.
+**Quick Start:** your browser connects directly to your Google Colab notebook through its authenticated tunnel. The supplied chat page is static and does not use a maintainer model, private service or GPU account.
 
-**Advanced Setup:** your interface and local coding agent connect through your own Cloudflare relay. D1/R2 store website history and files; the local-agent cache belongs to your Kaggle account.
+**Advanced Setup:** your web workspace and local OpenCode coding agent connect through your own Cloudflare Worker relay to your private Google Colab GPU notebook. D1/R2 store website history and generated images; Google Drive stores your persistent model and runtime cache.
 
 ![Advanced architecture: computer, relay and cloud GPU](docs/media/how-it-works.svg)
 

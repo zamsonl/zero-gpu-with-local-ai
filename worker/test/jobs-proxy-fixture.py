@@ -10,7 +10,7 @@ import urllib.request
 
 namespace = {"__name__": "jobs_route_fixture"}
 root = pathlib.Path(__file__).resolve().parents[1]
-for name in ("kaggle-stream-proxy.py", "kaggle-jobs.py"):
+for name in ("colab-stream-proxy.py", "colab-jobs.py"):
     exec(compile((root / "src" / name).read_text(encoding="utf-8"), name, "exec"), namespace)
 server = namespace["start_stream_proxy"](sys.argv[1], port=0, heartbeat_seconds=0.05, heartbeat_padding_bytes=0)
 personal = len(sys.argv) > 2
@@ -45,12 +45,12 @@ class FixtureHandler(handler):
 
 server.RequestHandlerClass = FixtureHandler
 
-# FIXTURE_WEB_KEY: also the notebook's web route (kaggle-web.py), as the owner's notebook installs
+# FIXTURE_WEB_KEY: also the notebook's web route (colab-web.py), as the Colab notebook installs
 # it. The fake web is the mock on 127.0.0.1, so requests go there directly; the address rules of the
-# real web_fetch are covered by kaggle-web-test.py.
+# real web_fetch are covered by colab-web-test.py.
 web_key = os.environ.get("FIXTURE_WEB_KEY")
 if web_key:
-    exec(compile((root / "src" / "kaggle-web.py").read_text(encoding="utf-8"), "kaggle-web.py", "exec"), namespace)
+    exec(compile((root / "src" / "colab-web.py").read_text(encoding="utf-8"), "colab-web.py", "exec"), namespace)
     stats["web"] = 0
 
     class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -82,7 +82,8 @@ def monitor():
     while not closed.wait(0.1):
         try:
             query = [("target", proxy_url)] + [("active_generation", owner) for owner in manager.active_generations()]
-            request = urllib.request.Request(sys.argv[3] + "?" + urllib.parse.urlencode(query), headers={"x-launch-token": sys.argv[2]})
+            relay_key = os.environ.get("FIXTURE_RELAY_KEY") or sys.argv[2]
+            request = urllib.request.Request(sys.argv[3] + "?" + urllib.parse.urlencode(query), headers={"x-relay-key": relay_key})
             with urllib.request.urlopen(request, timeout=2) as response:
                 command = json.load(response)
             manager.cancel_generations(command.get("stop_generations"))

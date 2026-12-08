@@ -21,16 +21,16 @@ test("preserves a large draft for the choice while rejecting unsupported picture
   assert.match(longInputPlan({ draft: "a", attachments: [{ reading: true }] }).reason, /finish reading/);
 });
 
-test("warning names the active GPU provider, substantial allowance use, hosted Qwen and estimated work", () => {
-  const kaggle = longInputWarning({ totalChars: 120001 });
-  assert.match(kaggle, /substantial amount of your Kaggle GPU allowance/);
-  assert.match(kaggle, /same hosted Qwen/);
-  assert.match(kaggle, /About 6 reading sections, then one answer/);
-  assert.match(kaggle, /count is an estimate/);
-  const colab = longInputWarning({ host: "colab", totalChunks: 8, processedChunks: 3 });
-  assert.match(colab, /Colab GPU allowance/);
-  assert.match(colab, /5 reading sections, then one answer/);
-  assert(!colab.includes("Kaggle"));
+test("warning names Colab GPU allowance, substantial allowance use, hosted Qwen and estimated work", () => {
+  const estimated = longInputWarning({ totalChars: 120001 });
+  assert.match(estimated, /substantial amount of your Colab GPU allowance/);
+  assert.match(estimated, /same hosted Qwen/);
+  assert.match(estimated, /About 6 reading sections, then one answer/);
+  assert.match(estimated, /count is an estimate/);
+  const exact = longInputWarning({ host: "colab", totalChunks: 8, processedChunks: 3 });
+  assert.match(exact, /Colab GPU allowance/);
+  assert.match(exact, /5 reading sections, then one answer/);
+  assert(!exact.includes("Kaggle"));
   assert.match(longInputWarning({ totalChunks: 8, processedChunks: 8 }), /0 reading sections, then one answer/);
 });
 

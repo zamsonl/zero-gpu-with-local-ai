@@ -1,10 +1,10 @@
-# Advanced Setup — full workspace and local coding agent
+# Advanced Setup — full workspace, Drive cache & local coding agent
 
-For simple browser chat, use [Quick Start](QUICKSTART.md). It needs no website deployment. This optional advanced setup adds compaction, model/runtime caching, the full image-generation workflow and OpenCode integration. Download **DOWNLOAD ME.zip**, extract it, then follow the steps below.
+For simple browser chat, use [Quick Start](QUICKSTART.md). It needs no website deployment. This optional advanced setup adds **persistent Google Drive model & runtime caching**, automatic/manual compaction, **Qwen-Image 2.1** generation, web search, live server logs, and **OpenCode** local coding agent integration. Download **DOWNLOAD ME.zip**, extract it, then follow the steps below.
 
-**You will need:** a Cloudflare account, your own eligible Kaggle account, and a computer where you can run the commands below. Model inference still runs on the cloud GPU. Follow one section at a time; keep credentials private.
+**You will need:** a Cloudflare account (Workers, D1, R2), your own Google account with Google Colab & Google Drive, and a computer with Node.js 20+ (plus Python 3.11+ if rebuilding packages or running tests). Model inference runs on your Google Colab GPU. Follow one section at a time and keep credentials private.
 
-Requirements: Node.js 20+ with npm, Python 3.11+ for packaging/tests, a Cloudflare account with Workers/D1/R2 access, and your own eligible Kaggle or Colab account. Follow provider rules and current plan limits.
+> **Tip — Google AI Pro (student pricing ~RM 24/month):** Free Google Colab (T4 16 GB) works cleanly with the automatic **Qwen3.5 9B Q6_K** profile (fits inside a free 15 GB Google Drive along with the cached runtime). If you want **better GPUs** (**L4 24 GB** for Qwen3.8 27B Q4_K_P up to 65K context, or **A100 40–80 GB** for Qwen3.8 27B Q5_K_P up to 98K–131K context), more compute units, and ample Google Drive storage for caching the larger 27B and image models, **Google AI Pro** is available around **RM 24/month with student pricing** in Malaysia (pricing and student eligibility vary by region).
 
 ## 1. Create Cloudflare resources
 
@@ -24,9 +24,9 @@ npx wrangler d1 migrations apply qwen-chats --remote
 npx wrangler secret put RELAY_KEY
 ```
 
-Generate your own long random workspace key and enter it at Wrangler's hidden prompt. Do not put it in source, a command argument, a screenshot or Git. `AUTH_MODE="key"` protects website API access by default. Website users with that workspace key share that deployment's website history; use separate deployments for separate private workspaces.
+Generate your own long random workspace key and enter it at Wrangler's hidden prompt. Do not put it in source, a command argument, a screenshot or Git. `AUTH_MODE="key"` protects website API access by default (or switch to `AUTH_MODE="login"` with `OWNER_USERNAME` and `npx wrangler secret put OWNER_PASSWORD`; see `worker/README.md`).
 
-Optional: to start the website owner's Kaggle notebook using the website Start button, create the owner's Kaggle API token and save it using `npx wrangler secret put KAGGLE_API_TOKEN`. The local-agent per-user flow instead asks each user for their own token, transiently authenticates it, and has no owner-credential fallback.
+If you are on a paid Cloudflare Workers plan and want uninterrupted 2-hour streaming replies, uncomment `[limits]` (`cpu_ms = 300000`, `subrequests = 100000`) in `worker/wrangler.toml`.
 
 ## 2. Deploy and configure downloads
 
@@ -41,30 +41,49 @@ npm run configure -- https://YOUR-WORKER.workers.dev
 npx wrangler deploy
 ```
 
-The configure command writes ignored `client/agent/deployment.local.json`, rebuilds the configured agent ZIP and Colab download, and leaves the public `deployment.json` template blank. The second deploy publishes those configured assets. Source ZIPs in this repository stay unconfigured; a visitor should download the configured connector from their own deployed website.
+The configure command writes ignored `client/agent/deployment.local.json`, rebuilds the configured agent ZIP and Colab notebooks (`heretic-qwen-colab.ipynb` and `heretic-qwen-colab-cache.ipynb`), and leaves the public `deployment.json` template blank. The second deploy publishes those configured assets. Source ZIPs in this repository stay unconfigured; download configured artifacts from your own deployed website.
 
-For local development, copy `worker/.dev.vars.example` to `worker/.dev.vars` and use only your own development secrets. That file is ignored and should never be committed. Follow the same resource configuration with local migrations when running Wrangler locally.
+For local development, copy `worker/.dev.vars.example` to `worker/.dev.vars` and use only your own development secrets. That file is ignored and should never be committed.
 
 ## Open your advanced workspace
 
-Open `https://YOUR-WORKER.workers.dev/connect.html` on your own deployment. Enter the **RELAY_KEY** you created in section 1. The page checks the key, saves it in this browser and opens your workspace. This is different from the Kaggle API token; do not paste a Kaggle token into that field.
+Open `https://YOUR-WORKER.workers.dev/connect.html` on your own deployment (when using `AUTH_MODE="key"`). Enter the **RELAY_KEY** you created in section 1. The page checks the key, saves it in this browser and opens your workspace.
 
-## 3. Run a website model notebook
+## 3. Build your persistent Google Drive cache (once, free CPU)
 
-Kaggle: use the website Start control with your optional owner API secret, or import `notebooks/advanced/kaggle.ipynb`, provide your deployment origin/relay key, select the required GPU configuration and Internet access, and run it privately. Background committed runs differ from interactive sessions; confirm GPU shutdown in Kaggle when finished.
+To avoid redownloading Ollama, `cloudflared`, and multi-gigabyte model files every time Google Colab gives you a fresh VM:
 
-Colab: download the current configured Colab notebook from your deployment, or upload `notebooks/advanced/colab.ipynb`. Set your relay origin in `COLAB_CONFIG`, provide `QWEN_RELAY_KEY` through Colab Secrets or the hidden prompt, choose an available GPU and keep the runtime connected. Free Colab has usage restrictions; consult its FAQ. A new Colab VM does not mount Kaggle Datasets and may download files again.
+1. Upload `notebooks/advanced/colab-cache.ipynb` (or download it from `/notebooks/heretic-qwen-colab-cache.ipynb` on your deployment) into Google Colab.
+2. Select a **free CPU runtime** (`Runtime → Change runtime type → CPU` — no GPU compute units needed).
+3. In `CACHE_CONFIG`, pick the profile(s) you plan to use:
+   - `"9b-q6"` (+8.3 GB, fits free 15 GB Google Drive with the ~3.5 GB shared runtime) — for free T4 (16 GB)
+   - `"27b-q4"` (+18.9 GB) — for Google AI Pro / Colab Pro L4 (24 GB)
+   - `"27b-q5"` (+21.2 GB) — for Google AI Pro / Colab Pro A100 (40–80 GB)
+   - `"27b-iq3"` (+13.7 GB) — optional manual override on T4/L4
+   - Set `"INCLUDE_IMAGES": True` (+18.2 GB) if you also want to cache official **Qwen-Image 2.1** for Images mode.
+4. Run all cells and authorize Google Drive access. The notebook downloads, SHA256-verifies, and saves everything under `/content/drive/MyDrive/heretic-qwen-cache`. Re-running is safe and skips already-verified files.
 
-`COLAB_URL` may point to **your own** private notebook for the website's Open Colab shortcut. The default template opens Colab's homepage and contains no personal Drive link.
+See `worker/COLAB_CACHE.md` for full cache layout details.
 
-## 4. Set up the local coding agent
+## 4. Run the Google Colab server notebook
 
-Open `/agent/` on your deployed website and download the configured ZIP. Extract it; on Windows double-click `Start Qwen OpenCode.cmd`. Install Node.js if needed, select a project, allow missing reviewed tools, enter your own Kaggle token and confirm cache/GPU use. Other supported systems can run `node opencode.mjs --setup` from the extracted helper.
+1. Download the configured `heretic-qwen-colab.ipynb` from your deployment (or upload `notebooks/advanced/colab.ipynb` and set `RELAY` in `COLAB_CONFIG`).
+2. *(Optional)* Put your private Google Drive link for that Colab notebook in `COLAB_URL` inside `worker/wrangler.toml` and redeploy, so the website's **Start server** / **Open Colab** button jumps straight to your notebook.
+3. Choose a **GPU runtime** (`Runtime → Change runtime type → T4, L4, or A100 GPU`). With `PROFILE = "auto"`, the server automatically picks the right model and context cap for your GPU VRAM.
+4. In Colab **Secrets** (the key icon in the left sidebar), add **`QWEN_RELAY_KEY`** with your `RELAY_KEY` and enable **Notebook access** (otherwise the notebook prompts in a hidden input).
+5. Choose **Runtime → Run all** (`Ctrl+F9`) and keep the tab open. When Drive cache is present (`USE_DRIVE_CACHE = True`), it copies verified weights directly onto local Colab SSD and starts serving within minutes without redownloading.
+6. When finished, click **Shut down** from the website or disconnect the Colab runtime to stop using compute units.
 
-The first setup prepares your private cache using a CPU notebook. The GPU session starts after the Dataset is ready. Later starts reuse that Dataset. Private/gated or unsupported model sources are rejected; optional links support public Hugging Face complete GGUF files only. Your notebook and Dataset links appear in setup activity.
+## 5. Set up the local OpenCode coding agent
 
-Read the bundled `README.md` and `OPENCODE.md` for approvals, history, browser isolation, continuing sessions, token replacement and shutdown.
+Open `/agent/` on your deployed website and download the configured `qwen-local-agent.zip`. Extract it; on Windows double-click `Start Qwen OpenCode.cmd` (on macOS/Linux run `node opencode.mjs --setup` inside `app/`).
+
+1. Install Node.js if needed, select a project folder, and allow missing reviewed tools (OpenCode CLI and optional Playwright browser tools).
+2. Enter your deployment's **workspace relay key** (saved securely with Windows DPAPI CurrentUser if you choose to remember it).
+3. Make sure your Colab server notebook is running and registered with your relay — the helper checks your live Colab server status and launches OpenCode connected directly through your relay.
+
+Read the bundled `README.md` and `OPENCODE.md` for approvals, history, browser isolation, continuing sessions, and shutdown.
 
 ## If you are unsure which download to use
 
-Start with [Quick Start](QUICKSTART.md) to try browser chat. Return here when you want compaction, caching or the local coding agent. Quick Start notebooks connect directly to the supplied chat app; the `notebooks/advanced/` files instead connect to the Worker you configure above. They are different paths, so use the notebook from the guide you are following.
+Start with [Quick Start](QUICKSTART.md) to try browser chat immediately. Return here when you want persistent Google Drive caching, compaction, image generation, or the local coding agent. Quick Start notebooks connect directly to the supplied chat app; the `notebooks/advanced/` files connect to the Cloudflare Worker you deploy above.

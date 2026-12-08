@@ -422,7 +422,7 @@ export class ImagesView {
       text = "The server is off. Start it from Session (top right) → Start, then make pictures.";
     } else if (!status.can_shut_down) {
       tone = "warn";
-      text = "Pictures need the updated Kaggle or Colab runtime, which can switch its GPUs between chat and pictures.";
+      text = "Pictures need the updated Colab runtime, which can switch its GPU between chat and pictures.";
     } else if (mode?.state === "failed" && mode.current !== "images") {
       tone = "err";
       text = `Couldn't switch to pictures: ${mode.detail || "the notebook gave no reason"}.`;

@@ -19,7 +19,7 @@ function fixture({memory=async()=>({memory:null}),snapshot={}}={}){
   for(const id of ['session-rail','session-content','session-toggle','session-close','session-backdrop','nav-documents','sidebar','main','conversation','dock','topbar'])nodes.set(id,make(id.includes('toggle')||id.includes('close')?'button':'div'));
   doc.body=make('body');doc.body.append(nodes.get('sidebar'),nodes.get('main'),nodes.get('session-backdrop'));nodes.get('main').append(nodes.get('topbar'),nodes.get('conversation'),nodes.get('dock'),nodes.get('session-rail'));nodes.get('session-rail').append(nodes.get('session-close'),nodes.get('session-content'));
   const media={matches:true,addEventListener(){}};
-  const server={server:'ready',num_ctx:98304,host:'kaggle',quant:'Q5_K_P'};
+  const server={server:'ready',num_ctx:98304,host:'colab',model_size:'27B',quant:'Q5_K_P'};
   const state={chatId:'a',messages:[],attachments:[],sources:[],context:{can_compact:true,estimated_input_tokens:24000,input_budget_tokens:71680},...snapshot};
   const status={status:server,busyElsewhere:null,addEventListener(){}};
   const previews=[];
@@ -92,4 +92,4 @@ test('missing memory is honest and a failed load offers a bounded explicit retry
   const retry=f.buttons().find(button=>button.textContent==='Retry');assert(retry&&!retry.disabled);f.rail.refresh();assert.equal(calls,1);retry.fire('click');await tick();assert.equal(calls,2);
 });
 
-test('Colab model size reflects 9B and switches back to the default Kaggle 27B',()=>{const f=fixture();f.status.status={server:'ready',host:'colab',num_ctx:32768,model_size:'9B',quant:'Q6_K'};f.rail.refresh();assert(f.text().includes('9B Qwen'));assert(!f.text().includes('27B Qwen'));f.status.status={server:'ready',host:'kaggle',num_ctx:98304,quant:'Q5_K_P'};f.rail.refresh();assert(f.text().includes('27B Qwen'));});
+test('Colab model size reflects 9B on T4 and 27B on L4/A100',()=>{const f=fixture();f.status.status={server:'ready',host:'colab',num_ctx:32768,model_size:'9B',quant:'Q6_K'};f.rail.refresh();assert(f.text().includes('9B Qwen'));assert(!f.text().includes('27B Qwen'));f.status.status={server:'ready',host:'colab',num_ctx:98304,model_size:'27B',quant:'Q5_K_P'};f.rail.refresh();assert(f.text().includes('27B Qwen'));});

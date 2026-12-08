@@ -1,3 +1,1 @@
 RELAY_KEY="REPLACE_WITH_YOUR_OWN_LONG_RANDOM_DEVELOPMENT_KEY"
-# Optional owner-only website startup:
-# KAGGLE_API_TOKEN=""

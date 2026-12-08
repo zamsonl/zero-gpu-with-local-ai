@@ -4,11 +4,6 @@ compatibility_date = "2026-09-01"
 compatibility_flags = ["enable_request_signal"]
 workers_dev = true
 
-[[rules]]
-type = "Text"
-globs = ["**/*.py"]
-fallthrough = true
-
 [[d1_databases]]
 binding = "DB"
 database_name = "qwen-chats"
@@ -32,10 +27,6 @@ NUM_CTX = "24576"
 HISTORY_CHARS = "42000"
 COLAB_URL = "https://colab.research.google.com/"
 AUTH_MODE = "key"
-KAGGLE_CACHE_DATASET = ""
-KAGGLE_CACHE_ID = ""
-KAGGLE_NUM_BATCH = "256"
-KAGGLE_CONTEXT_MAX = "98304"
 # Optional measured CPU limit: configure only if supported by your Workers plan.
 # A reply may stream for two hours and makes about 2.5 database calls a second, which Cloudflare
 # counts against `subrequests` (10,000 by default on a paid plan): without these lines a long reply

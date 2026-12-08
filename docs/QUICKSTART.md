@@ -1,26 +1,31 @@
-# Quick Start — run a notebook, open the chat
+# Quick Start — run a Colab notebook, open the chat
 
-You do **not** need to create a website, a Cloudflare account, or install the model on your PC. The chat app is already provided. You need a browser and your own eligible Kaggle account. Kaggle runs the model using your allowance.
+You do **not** need to create a website, a Cloudflare account, or install the model on your PC. The chat app is already provided. You only need a browser and a Google account with Google Colab.
 
-> **Caution:** Quick Start has **no compaction, no model/runtime caching, and no local coding agent**. For these features, use [Advanced Setup](https://github.com/zamsonl/zero-gpu-with-local-ai/blob/main/docs/SETUP.md) and **DOWNLOAD ME.zip**. Image generation and advanced recovery also belong to Advanced Setup.
+> **Caution:** Quick Start has **no compaction, no persistent Google Drive caching, no image generation, and no local coding agent**. For persistent Drive caching (so fresh Colab VMs skip redownloading) and the full workspace, use [Advanced Setup](https://github.com/zamsonl/zero-gpu-with-local-ai/blob/main/docs/SETUP.md) and **DOWNLOAD ME.zip**.
 
-## 1. Open the notebook
+> **Tip — Google AI Pro (student price ~RM 24/month):** Free Colab's T4 GPU (16 GB) works for trying it out. If you want **better GPUs** (**L4 24 GB** or **A100 40–80 GB**), longer/more reliable sessions, and extra Google Drive storage for Advanced Setup's persistent model cache, **Google AI Pro** offers student pricing around **RM 24/month** in Malaysia (pricing and student eligibility vary by region).
 
-[Open the Quick Start notebook in Kaggle](https://www.kaggle.com/kernels/welcome?src=https://github.com/zamsonl/zero-gpu-with-local-ai/blob/main/notebooks/kaggle.ipynb).
+## 1. Open the notebook in Google Colab
 
-If that link does not import it: sign in to Kaggle, choose **Create → New Notebook → File → Import Notebook**, and upload `notebooks/kaggle.ipynb` from this ZIP. Keep your notebook **private**.
+[Open the Quick Start notebook in Google Colab](https://colab.research.google.com/github/zamsonl/zero-gpu-with-local-ai/blob/main/notebooks/colab.ipynb).
 
-Kaggle may ask you to verify your account before GPUs and Internet are available. If verification fails repeatedly, contact [Kaggle support](https://www.kaggle.com/contact).
+If that link does not open it: go to [colab.research.google.com](https://colab.research.google.com/), choose **File → Upload notebook**, and upload `notebooks/colab.ipynb` from this ZIP. Keep your notebook **private**.
 
-## 2. Choose the GPU and run
+## 2. Choose your GPU and run
 
-In the notebook's **Settings** panel, select **Accelerator → GPU T4 x2** and turn **Internet on**. Leave the settings cell unchanged for your first run. Select **Run All**.
+Choose **Runtime → Change runtime type** and pick:
+- **T4 GPU (16 GB)** on the free tier (`auto` picks Qwen 27B `IQ3_M` up to 32K context)
+- **L4 GPU (24 GB)** on Google AI Pro / Colab Pro (`auto` picks Qwen 27B `Q4_K_P` up to 65K context)
+- **A100 GPU (40–80 GB)** on Google AI Pro / Colab Pro (`auto` picks Qwen 27B `Q5_K_P` up to 98K context)
 
-Wait for **READY**. Installation, downloads and GPU loading can take several minutes. A fresh session downloads the model again because Quick Start has no persistent model cache.
+Leave the settings cell unchanged for your first run, then choose **Runtime → Run all** and keep the Colab tab open.
+
+Wait for **READY**. Installation, downloads and GPU loading take a few minutes. A fresh Quick Start session downloads the model again because Quick Start does not mount a persistent Google Drive cache.
 
 ## 3. Click “Open the chat”
 
-Click **Open the chat** in the notebook output. The supplied browser app connects automatically. No website deployment or Kaggle API-token setup is required.
+Click **Open the chat** in the notebook output. The supplied browser app connects automatically. No website deployment is required.
 
 If the supplied page is unavailable, double-click `web/index.html` in this ZIP. On its connection screen, paste the **whole link** printed by your notebook. It contains the server address and connection key, so the separate Key field can stay empty.
 
@@ -28,9 +33,7 @@ Keep that link private. Anyone with it can use your running model. Do not publis
 
 ## When you finish
 
-In the chat's **⋯** menu, choose **Shut the server down**. Also check Kaggle and stop the notebook session so its GPU allocation ends. Closing the chat tab alone does not prove that the GPU stopped.
-
-For background use, **Save Version → Save & Run All (Commit)** produces the same link in that run's log. Keep the notebook private and check its final state when finished.
+In the chat's **⋯** menu, choose **Shut the server down**. Also verify the Colab runtime is disconnected (**Runtime → Disconnect and delete runtime**) so it stops using compute units. Closing the chat tab alone does not prove that the GPU stopped.
 
 ## Chats and longer conversations
 
@@ -38,20 +41,14 @@ Chats are saved in that browser on that device. Use **Settings → Your chats �
 
 Quick Start does not summarize earlier messages. When the input budget is reached it leaves older messages out of the active prompt; they remain in the saved transcript. Start a new chat or use Advanced Setup when you need compaction and longer tasks.
 
-## Colab instead
-
-[Open the Quick Start notebook in Colab](https://colab.research.google.com/github/zamsonl/zero-gpu-with-local-ai/blob/main/notebooks/colab.ipynb), select **Runtime → Change runtime type → T4 GPU**, then **Runtime → Run all** and keep the tab open. It uses a smaller quantization for one T4.
-
-Colab's free managed runtimes restrict primarily using a web UI instead of the notebook. Check its [official FAQ](https://research.google.com/colaboratory/faq.html); availability and limits are controlled by the provider. Kaggle is the recommended Quick Start path.
-
 ## Common fixes
 
 | What you see | What to do |
 | --- | --- |
-| No GPU or no Internet | Check notebook settings and account eligibility. |
-| Offline | Run the notebook, wait for READY and use its newest link. |
-| Wrong key | Paste the whole newest link. This connection key is not a Kaggle API token. |
-| Downloading again | Expected in Quick Start. Use Advanced Setup for the private cache workflow. |
+| No GPU available | Choose **Runtime → Change runtime type** and select T4, L4 or A100 GPU. Free T4s can be temporarily busy; retry later or upgrade to Google AI Pro (~RM 24/month student price). |
+| Offline | Run the notebook, wait for READY and paste its newest link. |
+| Wrong key | Paste the whole newest link printed by the current Colab run. |
+| Downloading again | Expected in Quick Start. Use [Advanced Setup](SETUP.md) for the persistent Google Drive cache workflow. |
 | Older instructions seem forgotten | Quick Start has no compaction. Back up the chat and use Advanced Setup for longer work. |
 
-The GPU and cloud accounts are yours. Provider quotas and permitted uses still apply.
+The Google account and Colab runtime are yours. Check Colab's [official FAQ](https://research.google.com/colaboratory/faq.html) for runtime limits, quotas, and permitted uses.

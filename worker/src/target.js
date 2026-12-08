@@ -1,14 +1,13 @@
-// The model server the notebook registered last (D1 `state` row k='target'): its tunnel URL, and
-// what it said about itself — which host runs it (Colab or Kaggle), its context size, whether the
-// model can see images, which quantization it loaded, and whether it takes remote commands (Kaggle
-// polls for "shut down") — so the relay can follow the server without a redeploy.
+// The Colab model server that registered last (D1 `state` row k='target'): its tunnel URL, and
+// what it reported about itself — context size, model size, vision, quantization, remote controls
+// and per-run web/control keys — so the relay follows the live server without a redeploy.
 
 import { settings } from "./config.js";
 import { nowIso } from "./util.js";
 
 const KEY = "target";
-export const validModelSize = value => typeof value === "string" && /^[1-9][0-9]?B$/.test(value);
-export const HOSTS = ["colab", "kaggle"];
+export const validModelSize = (value) => typeof value === "string" && /^[1-9][0-9]?B$/.test(value);
+export const HOSTS = ["colab"];
 export const validBatch = (value) => Number.isInteger(value) && value >= 32 && value <= 2048;
 export const validProfileId = (value) => typeof value === "string" && /^[A-Za-z0-9_.:-]{1,200}$/.test(value);
 export const validInferenceTransport = (value) => value === "jobs-v1";
@@ -16,18 +15,18 @@ export const validJobLegSeconds = (value) => value === 120 || value === 300;
 
 /**
  * @returns {Promise<{target: string, at: string, host?: string, num_ctx?: number, vision?: boolean,
- *   quant?: string, control?: boolean} | null>}
+ *   quant?: string, control?: boolean, control_key?: string, web_key?: string} | null>}
  */
 export async function readTarget(db) {
   const row = await db.prepare("SELECT v FROM state WHERE k = ?1").bind(KEY).first();
   return row ? JSON.parse(row.v) : null;
 }
 
-export async function writeTarget(db, { target, host, num_ctx, vision, quant, control, num_batch, profile_id, inference_transport, job_max_leg_seconds, job_control, model_size, thinking, web_key }) {
+export async function writeTarget(db, { target, host, num_ctx, vision, quant, control, num_batch, profile_id, inference_transport, job_max_leg_seconds, job_control, control_key, model_size, thinking, web_key }) {
   const value = {
     target,
     at: nowIso(),
-    ...(host ? { host } : {}),
+    host: host || "colab",
     ...(validModelSize(model_size) ? { model_size } : {}),
     ...(num_ctx ? { num_ctx } : {}),
     ...(vision ? { vision: true } : {}),
@@ -38,8 +37,9 @@ export async function writeTarget(db, { target, host, num_ctx, vision, quant, co
     ...(validInferenceTransport(inference_transport) ? { inference_transport } : {}),
     ...(validJobLegSeconds(job_max_leg_seconds) ? { job_max_leg_seconds } : {}),
     ...(job_control === true ? { job_control: true } : {}),
+    ...(validControlKey(control_key) ? { control_key } : {}),
     ...(typeof thinking === "boolean" ? { thinking } : {}),
-    // The notebook's key for its web route (kaggle-web.py). Never sent to a browser.
+    // The notebook's key for its web route (colab-web.py). Never sent to a browser.
     ...(validWebKey(web_key) ? { web_key } : {}),
   };
   await db
@@ -64,7 +64,7 @@ export async function clearTarget(db, target) {
 export function serverInfo(env, registered) {
   const config = settings(env);
   return {
-    host: registered?.host ?? "colab",
+    host: "colab",
     numCtx: registered?.num_ctx ?? config.numCtx,
     vision: registered?.vision === true,
     quant: registered?.quant ?? null,
@@ -78,4 +78,9 @@ export function serverInfo(env, registered) {
 /** A notebook's per-run key for its /_web/fetch route: 43-128 URL-safe characters. */
 export function validWebKey(value) {
   return typeof value === "string" && /^[A-Za-z0-9_-]{43,128}$/.test(value);
+}
+
+/** A notebook's per-run key for its /_jobs/control route (OpenCode queue): 64 hex characters. */
+export function validControlKey(value) {
+  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 }

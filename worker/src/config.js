@@ -14,7 +14,6 @@ export function settings(env) {
       numCtx: positiveInt(env.NUM_CTX, 24576),
       historyChars: positiveInt(env.HISTORY_CHARS, 42000),
       colabUrl: env.COLAB_URL || "",
-      kaggleUrl: env.KAGGLE_URL || "",
       // "open", "login" (owner sign-in, see owner-auth.js) or "key". Anything else fails closed.
       authMode: env.AUTH_MODE === "open" || env.AUTH_MODE === "login" ? env.AUTH_MODE : "key",
       relayKey: env.RELAY_KEY || "",

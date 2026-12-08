@@ -10,16 +10,14 @@ import path from "node:path";
 import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { RELAY_KEY, WORKER_DIR, startStack } from "./dev-stack.mjs";
-import { KAGGLE_TOKEN } from "./mock-ollama.mjs";
 
 const TIMING_SCALE = 0.05;
 const STATUS_EVERY_MS = 10_000 * TIMING_SCALE;
-// The open stack can also start Kaggle runs, against the mock's stand-in for Kaggle's API.
 const OPEN = {
   port: 8800,
   mockPort: 11500,
   state: ".test-state/api-open",
-  vars: { KAGGLE_API_TOKEN: KAGGLE_TOKEN, KAGGLE_API_BASE: "http://127.0.0.1:11500", KAGGLE_CACHE_DATASET: "", KAGGLE_CACHE_ID: "", KAGGLE_NUM_BATCH: "512", KAGGLE_CONTEXT_MAX: "131072" },
+  vars: {},
 };
 const KEYED = { port: 8801, mockPort: 11501, state: ".test-state/api-key", auth: "key", register: false };
 const CSP =
@@ -187,9 +185,9 @@ async function register(stack, target) {
   assert.equal(res.status, 200, res.text);
 }
 
-/** What the Kaggle notebook registers: a bigger context, pictures, its quantization, remote control. */
-async function registerKaggle(stack) {
-  const body = { target: stack.mock.url, host: "kaggle", num_ctx: 65536, vision: true, quant: "Q5_K_P", control: true };
+/** What the Colab notebook registers: a bigger context, pictures, its quantization, remote control. */
+async function registerColab(stack, extra = {}) {
+  const body = { target: stack.mock.url, host: "colab", num_ctx: 65536, vision: true, quant: "Q5_K_P", control: true, ...extra };
   const res = await call(stack, "POST", "/_relay/register", { body, headers: withKey });
   assert.equal(res.status, 200, res.text);
 }
@@ -366,27 +364,28 @@ describe("open stack", () => {
         vision: false,
         quant: null,
         can_shut_down: false,
-        can_start: true,
         colab_url: "https://colab.research.google.com/drive/EXAMPLE_NOTEBOOK_ID",
-        kaggle_url: null,
         auth_mode: "open",
       });
     });
 
-    test("a Kaggle server announces its host and bigger context; turns and status use them", async () => {
-      const bad = await call(open, "POST", "/_relay/register", { body: { target: open.mock.url, host: "aws" }, headers: withKey });
-      assert.equal(bad.text, "bad host\n");
+    test("a Colab server announces its host and bigger context; turns and status use them", async () => {
+      for (const badHost of ["aws", "kaggle"]) {
+        const bad = await call(open, "POST", "/_relay/register", { body: { target: open.mock.url, host: badHost }, headers: withKey });
+        assert.equal(bad.status, 400);
+        assert.equal(bad.text, "bad host\n");
+      }
       const badCtx = await call(open, "POST", "/_relay/register", { body: { target: open.mock.url, num_ctx: 1000 }, headers: withKey });
       assert.equal(badCtx.text, "bad num_ctx\n");
 
-      const reg = await call(open, "POST", "/_relay/register", { body: { target: open.mock.url, host: "kaggle", num_ctx: 65536 }, headers: withKey });
+      const reg = await call(open, "POST", "/_relay/register", { body: { target: open.mock.url, host: "colab", num_ctx: 65536 }, headers: withKey });
       assert.ok(reg.text.includes('"ok":true'), reg.text);
       try {
         const config = (await call(open, "GET", "/v1/config")).json;
-        assert.equal(config.host, "kaggle");
+        assert.equal(config.host, "colab");
         assert.equal(config.num_ctx, 65536);
         const status = (await call(open, "GET", "/v1/status")).json;
-        assert.equal(status.host, "kaggle");
+        assert.equal(status.host, "colab");
         assert.equal(status.num_ctx, 65536);
 
         const chat = await createChat(open);
@@ -407,25 +406,32 @@ describe("open stack", () => {
       } finally {await register(open,open.mock.url);}
     });
 
-    test("Kaggle extras: vision, quant and remote control are reported; bad values are refused", async () => {
+    test("Colab extras: vision, quant, remote control and control_key are validated and control_key stays private", async () => {
       for (const [extra, error] of [
         [{ vision: "yes" }, "bad vision\n"],
         [{ quant: "Q5 K P" }, "bad quant\n"],
         [{ control: 1 }, "bad control\n"],
         [{ model_size: "<script>" }, "bad model_size\n"],
+        [{ control_key: "short" }, "bad control_key\n"],
+        [{ control_key: "G".repeat(64) }, "bad control_key\n"],
       ]) {
         const res = await call(open, "POST", "/_relay/register", { body: { target: open.mock.url, ...extra }, headers: withKey });
         assert.equal(res.status, 400);
         assert.equal(res.text, error);
       }
-      await registerKaggle(open);
+      const controlKey = "a1b2c3d4".repeat(8);
+      await registerColab(open, { control_key: controlKey, job_control: true });
       try {
-        const status = (await call(open, "GET", "/v1/status")).json;
+        const statusRes = await call(open, "GET", "/v1/status");
+        const status = statusRes.json;
         assert.deepEqual(
           { vision: status.vision, quant: status.quant, can_shut_down: status.can_shut_down, shutting_down: status.shutting_down },
           { vision: true, quant: "Q5_K_P", can_shut_down: true, shutting_down: false },
         );
-        assert.equal((await call(open, "GET", "/v1/config")).json.vision, true);
+        assert(!statusRes.text.includes(controlKey), "control_key must never appear in /v1/status");
+        const configRes = await call(open, "GET", "/v1/config");
+        assert.equal(configRes.json.vision, true);
+        assert(!configRes.text.includes(controlKey), "control_key must never appear in /v1/config");
       } finally {
         await register(open, open.mock.url);
       }
@@ -454,15 +460,15 @@ describe("open stack", () => {
 
     test("start-up progress shows until the new server registers", async () => {
       const progress = (body, headers = withKey) => call(open, "POST", "/_relay/progress", { body, headers });
-      assert.equal((await progress({ host: "kaggle", stage: "baking" })).text, "bad stage\n");
+      assert.equal((await progress({ host: "colab", stage: "baking" })).text, "bad stage\n");
       assert.equal((await progress({ host: "aws", stage: "loading" })).text, "bad host\n");
-      assert.equal((await progress({ host: "kaggle", stage: "loading", percent: 101 })).text, "bad percent\n");
-      assert.equal((await progress({ host: "kaggle", stage: "loading" }, {})).status, 401);
+      assert.equal((await progress({ host: "colab", stage: "loading", percent: 101 })).text, "bad percent\n");
+      assert.equal((await progress({ host: "colab", stage: "loading" }, {})).status, 401);
 
-      const ok = await progress({ host: "kaggle", stage: "downloading", detail: " Model 40%\u0007", percent: 40 });
+      const ok = await progress({ host: "colab", stage: "downloading", detail: " Model 40%\u0007", percent: 40 });
       assert.equal(ok.status, 200, ok.text);
       const { at, ...boot } = (await call(open, "GET", "/v1/status")).json.boot;
-      assert.deepEqual(boot, { host: "kaggle", stage: "downloading", detail: "Model 40%", percent: 40 });
+      assert.deepEqual(boot, { host: "colab", stage: "downloading", detail: "Model 40%", percent: 40 });
       assert.ok(!Number.isNaN(Date.parse(at)));
 
       await delay(5);
@@ -470,8 +476,8 @@ describe("open stack", () => {
       assert.equal((await call(open, "GET", "/v1/status")).json.boot, null);
 
       // A server that signs off soon after starting doesn't bring its start-up back with it.
-      await progress({ host: "kaggle", stage: "connecting", detail: "Opening the tunnel to this page" });
-      await call(open, "POST", "/_relay/register", { body: { target: open.mock.url, host: "kaggle" }, headers: withKey });
+      await progress({ host: "colab", stage: "connecting", detail: "Opening the tunnel to this page" });
+      await call(open, "POST", "/_relay/register", { body: { target: open.mock.url, host: "colab" }, headers: withKey });
       await call(open, "POST", "/_relay/unregister", { body: { target: open.mock.url }, headers: withKey });
       const after = (await call(open, "GET", "/v1/status")).json;
       assert.deepEqual([after.server, after.boot], ["unregistered", null]);
@@ -480,11 +486,11 @@ describe("open stack", () => {
 
     test("shut down: only a server that takes commands; it sees the request, then signs off", async () => {
       const command = (target) => call(open, "GET", `/_relay/command?target=${encodeURIComponent(target)}`, { headers: withKey });
-      const refused = await call(open, "POST", "/v1/server/shutdown"); // a Colab server doesn't poll
+      const refused = await call(open, "POST", "/v1/server/shutdown"); // a bare server registration has control=false
       assert.equal(refused.status, 409);
       assert.equal(refused.json.error.code, "unsupported");
 
-      await registerKaggle(open);
+      await registerColab(open);
       try {
         assert.deepEqual((await command(open.mock.url)).json, { shutdown: false, reason: null, registered: true, idle_minutes: 45, mode: "chat" });
         // A server that another one replaced stops too: nothing reaches it any more.
@@ -518,9 +524,8 @@ describe("open stack", () => {
     test("ready when /api/ps lists the model", async () => {
       const res = await call(open, "GET", "/v1/status");
       assert.equal(res.status, 200);
-      const { target_registered_at, kaggle_quota, ...rest } = res.json;
+      const { target_registered_at, ...rest } = res.json;
       assert.ok(!Number.isNaN(Date.parse(target_registered_at)));
-      assert.ok(kaggle_quota === null || kaggle_quota.total_s === 108000, JSON.stringify(kaggle_quota));
       assert.deepEqual(rest, {
         server: "ready",
         model: "qwen3.8-hauhau",
@@ -529,7 +534,6 @@ describe("open stack", () => {
         vision: false,
         quant: null,
         can_shut_down: false,
-        can_start: true,
         loaded_ctx: 24576,
         busy: null,
         boot: null,
@@ -540,7 +544,6 @@ describe("open stack", () => {
         images_waiting: 0,
         last_stop: null,
         colab_url: "https://colab.research.google.com/drive/EXAMPLE_NOTEBOOK_ID",
-        kaggle_url: null,
       });
     });
 
@@ -1117,262 +1120,44 @@ describe("open stack", () => {
     });
   });
 
-  describe("Kaggle API token in Settings", () => {
+  describe("Colab server lifecycle", () => {
     afterEach(async () => {
-      await open.sql("DELETE FROM state WHERE k IN ('kaggle_token', 'kaggle_quota', 'kaggle_quota_due')");
-      await delay(800); // the Worker re-reads the saved token after 10 s (0.5 s at this test speed)
-    });
-
-    test("shows which token is used but never the token; a saved one replaces the secret; Remove turns Kaggle off", async () => {
-      const secret = (await call(open, "GET", "/v1/kaggle-token")).json;
-      assert.deepEqual([secret.source, secret.last4], ["secret", KAGGLE_TOKEN.slice(-4)]);
-
-      assertApiError(await call(open, "PUT", "/v1/kaggle-token", { body: { token: "short" } }), 400, "bad_request");
-      assertApiError(await call(open, "PUT", "/v1/kaggle-token", { body: { token: "has spaces in the middle" } }), 400, "bad_request");
-      // Kaggle refuses this one: nothing is saved.
-      const refused = await call(open, "PUT", "/v1/kaggle-token", { body: { token: "x".repeat(32) } });
-      assert.equal(refused.status, 502, refused.text);
-      assert.match(refused.json.error.message, /Kaggle refused the API token/);
-      assert.equal((await call(open, "GET", "/v1/kaggle-token")).json.source, "secret");
-
-      const saved = await call(open, "PUT", "/v1/kaggle-token", { body: { token: ` ${KAGGLE_TOKEN} ` } });
-      assert.equal(saved.status, 200, saved.text);
-      assert.deepEqual([saved.json.source, saved.json.last4, saved.json.username], ["site", KAGGLE_TOKEN.slice(-4), "tester"]);
-      assert(!saved.text.includes(KAGGLE_TOKEN), "the token is never sent back");
-      const stored = JSON.stringify(await open.sql("SELECT v FROM state WHERE k = 'kaggle_token'"));
-      assert(stored.includes('\\"ct\\"') || stored.includes('"ct"'), stored.slice(0, 200));
-      assert(!stored.includes(KAGGLE_TOKEN), "stored encrypted");
-
-      const removed = await call(open, "DELETE", "/v1/kaggle-token");
-      assert.equal(removed.status, 200, removed.text);
-      assert.equal(removed.json.source, "removed");
-      // The server secret still exists, but the site no longer uses any Kaggle token.
-      await delay(600);
-      const status = (await call(open, "GET", "/v1/status")).json;
-      assert.equal(status.kaggle_quota, null);
-      open.mock.setDown(true);
-      try {
-        assertApiError(await call(open, "POST", "/v1/server/start"), 409, "not_configured");
-      } finally {
-        open.mock.setDown(false);
-      }
-      assert.equal((await call(open, "GET", "/v1/kaggle-token")).json.source, "removed");
-    });
-  });
-
-  describe("start from the page (Kaggle)", () => {
-    const start = () => call(open, "POST", "/v1/server/start");
-    const pushedToken = () => /LAUNCH_TOKEN = "([A-Za-z0-9_-]+)"/.exec(open.mock.kagglePushes().at(-1).text)[1];
-    afterEach(async () => {
-      await open.sql("DELETE FROM state WHERE k IN ('launch', 'launches', 'boot', 'kaggle_fit', 'server_idle', 'server_stop', 'kaggle_run_check', 'kaggle_quota', 'kaggle_quota_due')");
-      open.mock.resetKaggle();
+      await open.sql("DELETE FROM state WHERE k IN ('boot', 'colab_fit', 'server_idle', 'server_stop')");
       open.mock.setDown(false);
       await register(open, open.mock.url);
     });
 
-    test("never while a server is up; needs the Kaggle token set up", async () => {
-      assertApiError(await start(), 409, "running");
-      assert.equal(open.mock.kagglePushes().length, 0);
-      assertApiError(await call(keyed, "POST", "/v1/server/start", { headers: withKey }), 409, "not_configured");
-      assert.equal((await call(keyed, "GET", "/v1/status", { headers: withKey })).json.can_start, false);
-    });
-
-    test("pushes the server script as a private GPU T4 x2 run with a launch token, then shows it queued", async () => {
-      // A saved link to the notebook's old name is moved to the new one.
-      assert.equal((await call(open, "PUT", "/v1/settings", { body: { kaggle_url: "https://www.kaggle.com/code/tester/heretic-qwen-server" } })).status, 200);
-      open.mock.setDown(true);
-      const started = await start();
-      assert.equal(started.status, 200, started.text);
-      assert.equal(started.json.url, "https://www.kaggle.com/code/tester/qwen-web");
-      const { text, ...push } = open.mock.kagglePushes().at(-1);
-      assert.deepEqual(push, {
-        slug: "tester/qwen-web",
-        newTitle: "Qwen Web",
-        language: "python",
-        kernelType: "script",
-        isPrivate: true,
-        enableGpu: true,
-        enableInternet: true,
-        machineShape: "NvidiaTeslaT4",
-        kernelExecutionType: "SAVE_AND_RUN_ALL",
-        datasetDataSources: [],
-        kernelDataSources: [],
-        competitionDataSources: [],
-        modelDataSources: [],
-        categoryIds: [],
-      });
-      assert.match(text, /^RELAY = "http:\/\/(127\.0\.0\.1|localhost):8800"$/m);
-      assert.match(text, /^QUANT = "Q5_K_P"$/m);
-      assert.ok(!/__[A-Z_]+__/.test(text), "every placeholder is filled in");
-      assert.ok(!text.includes(RELAY_KEY), "the relay key never goes to Kaggle");
-
-      const status = (await call(open, "GET", "/v1/status")).json;
-      assert.equal(status.boot.stage, "queued");
-      assert.equal(status.kaggle_url, "https://www.kaggle.com/code/tester/qwen-web");
-      assertApiError(await start(), 409, "starting");
-    });
-
-    test("Cancel start removes the queued run's notebook, shows why, and lets Start try again at once", async () => {
-      open.mock.setDown(true);
-      assert.equal((await start()).status, 200);
-      const queued = (await call(open, "GET", "/v1/status")).json.boot;
-      assert.equal(queued.stage, "queued");
-      assert.ok(Date.parse(queued.since) > Date.now() - 60_000, "the page can show how long it has waited");
-      const cancelled = await call(open, "POST", "/v1/server/cancel-start");
-      assert.equal(cancelled.status, 200, cancelled.text);
-      assert.deepEqual(open.mock.kaggleDeletes(), [{ userName: "tester", kernelSlug: "qwen-web" }]);
-      const boot = (await call(open, "GET", "/v1/status")).json.boot;
-      assert.equal(boot.stage, "failed");
-      assert.equal(boot.detail, "Start cancelled. Press Start to try again.");
-      assertApiError(await call(open, "POST", "/v1/server/cancel-start"), 409, "not_queued");
-      // No "asked moments ago" wait after a cancel: the notebook is saved again and queued.
-      const again = await start();
-      assert.equal(again.status, 200, again.text);
-      assert.equal(open.mock.kagglePushes().length, 2);
-      assert.equal((await call(open, "GET", "/v1/status")).json.boot.stage, "queued");
-    });
-
-    test("a start Kaggle keeps queued past the setting is cancelled; one Kaggle has given a machine is left to start", async () => {
-      assert.equal((await call(open, "PUT", "/v1/settings", { body: { queue_timeout_minutes: 5 } })).status, 200);
-      try {
-        open.mock.setDown(true);
-        assert.equal((await start()).status, 200);
-        // 5 minutes is 15 s at this test speed; Kaggle says QUEUED all along.
-        let boot;
-        for (let i = 0; i < 100; i++) {
-          boot = (await call(open, "GET", "/v1/status")).json.boot;
-          if (boot?.stage !== "queued") break;
-          await delay(250);
-        }
-        assert.equal(boot.stage, "failed", JSON.stringify(boot));
-        assert.match(boot.detail, /^Kaggle didn't give the server a GPU within 5 minutes, so the start was cancelled\./);
-        assert.equal(open.mock.kaggleDeletes().length, 1);
-
-        // Kaggle has given the run a machine: the page waits for it to start, however long.
-        await open.sql("DELETE FROM state WHERE k IN ('launch', 'launches', 'boot')");
-        open.mock.resetKaggle();
-        open.mock.setKaggleStatus("RUNNING");
-        assert.equal((await start()).status, 200);
-        const started = Date.now();
-        while (Date.now() - started < 17_000) {
-          boot = (await call(open, "GET", "/v1/status")).json.boot;
-          await delay(500);
-        }
-        assert.equal(boot.stage, "queued", JSON.stringify(boot));
-        assert.equal(boot.detail, "Kaggle is starting the machine");
-        assert.equal(open.mock.kaggleDeletes().length, 0);
-      } finally {
-        await call(open, "PUT", "/v1/settings", { body: { queue_timeout_minutes: null } });
+    test("retired Kaggle endpoints return 404", async () => {
+      for (const [method, pathname] of [
+        ["POST", "/v1/server/start"],
+        ["POST", "/v1/server/cancel-start"],
+        ["GET", "/v1/kaggle-token"],
+        ["PUT", "/v1/kaggle-token"],
+        ["DELETE", "/v1/kaggle-token"],
+      ]) {
+        assertApiError(await call(open, method, pathname), 404, "not_found");
       }
     });
 
-    test("the launch token covers the notebook's own calls only, until it expires", async () => {
-      open.mock.setDown(true);
-      await start();
-      const as = { "x-launch-token": pushedToken() };
-      const progress = (headers) => call(open, "POST", "/_relay/progress", { body: { host: "kaggle", stage: "downloading", percent: 10 }, headers });
-      assert.equal((await progress(as)).status, 200);
-      assert.equal((await progress({ "x-launch-token": pushedToken() + "x" })).status, 401);
-      assert.equal((await call(open, "GET", "/_relay/status", { headers: as })).status, 401);
-      assert.equal((await call(open, "GET", "/api/tags", { headers: as })).status, 401);
+    test("remembered GPU fit is stored per Colab profile_id and returned on command", async () => {
+      const profile = "colab-27b-q4:Q4_K_P:kv-q8_0:b256:l4";
+      await registerColab(open, { num_ctx: 65536, num_batch: 256, quant: "Q4_K_P", vision: true, profile_id: profile });
+      const matched = await call(open, "GET", `/_relay/command?target=${encodeURIComponent(open.mock.url)}&profile_id=${encodeURIComponent(profile)}&quant=Q4_K_P&num_batch=256`, { headers: withKey });
+      assert.equal(matched.status, 200);
+      assert.deepEqual(matched.json.known_fit, { num_ctx: 65536, vision: true });
 
-      open.mock.setDown(false);
-      const body = { target: open.mock.url, host: "kaggle", num_ctx: 65536, vision: true, quant: "Q5_K_P", control: true };
-      const registered = await call(open, "POST", "/_relay/register", { body, headers: as });
-      assert.equal(registered.status, 200, registered.text);
-      const command = await call(open, "GET", `/_relay/command?target=${encodeURIComponent(open.mock.url)}`, { headers: as });
-      assert.equal(command.json.registered, true);
-      assert.equal((await call(open, "POST", "/_relay/unregister", { body: { target: open.mock.url }, headers: as })).json.removed, true);
-
-      await open.sql("UPDATE state SET v = json_set(v, '$.expires_at', '2000-01-01T00:00:00.000Z') WHERE k = 'launch'");
-      assert.equal((await progress(as)).status, 401);
+      const mismatched = await call(open, "GET", `/_relay/command?target=${encodeURIComponent(open.mock.url)}&profile_id=${encodeURIComponent(profile)}&quant=Q5_K_P&num_batch=256`, { headers: withKey });
+      assert.equal(mismatched.json.known_fit, undefined);
     });
 
-    test("a run Kaggle stops before it starts shows as failed, and can be started again", async () => {
-      open.mock.setDown(true);
-      await start();
-      open.mock.setKaggleStatus("ERROR", "Your notebook has no GPU quota left this week.");
-      await delay(30_000 * TIMING_SCALE + 200); // Kaggle is asked at most every 30 s
-      const { boot } = (await call(open, "GET", "/v1/status")).json;
-      assert.deepEqual([boot.stage, boot.detail], ["failed", "Your notebook has no GPU quota left this week."]);
-      await open.sql("DELETE FROM state WHERE k = 'launches'"); // past the few-minute gap
-      assert.equal((await start()).status, 200);
-    });
-
-    test("later starts begin at the memory size that fitted last time with the same profile", async () => {
-      open.mock.setDown(true);
-      await start();
-      assert.match(open.mock.kagglePushes().at(-1).text, /^CONTEXTS = \[131072,98304,81920,65536,49152,32768,24576\]$/m);
-      assert.match(open.mock.kagglePushes().at(-1).text, /^KNOWN_VISION = None$/m, "first run: checks pictures");
-      const as = { "x-launch-token": pushedToken() };
-      open.mock.setDown(false);
-      const body = { target: open.mock.url, host: "kaggle", num_ctx: 65536, vision: true, quant: "Q5_K_P", control: true, num_batch: 512, profile_id: "unversioned:Q5_K_P:kv-q8_0:b512:t4x2" };
-      assert.equal((await call(open, "POST", "/_relay/register", { body, headers: as })).status, 200);
-      await call(open, "POST", "/_relay/unregister", { body: { target: open.mock.url }, headers: as });
-      open.mock.setDown(true);
-      await open.sql("DELETE FROM state WHERE k IN ('launch', 'launches', 'boot')");
-      assert.equal((await start()).status, 200);
-      assert.match(open.mock.kagglePushes().at(-1).text, /^CONTEXTS = \[65536,49152,32768,24576\]$/m);
-      assert.match(open.mock.kagglePushes().at(-1).text, /^KNOWN_VISION = True$/m, "pictures worked last time: no check");
-    });
-
-    test("a run Kaggle still queues isn't started twice, even when the page lost track of it", async () => {
-      open.mock.setDown(true);
-      await start();
-      await open.sql("DELETE FROM state WHERE k IN ('boot', 'launches')");
-      open.mock.setKaggleStatus("QUEUED");
-      assertApiError(await start(), 409, "starting");
-      assert.equal(open.mock.kagglePushes().length, 1);
-      assert.equal((await call(open, "GET", "/v1/status")).json.boot.stage, "queued");
-    });
-
-    test("the server log: a finished run's stored log, a running one's live stream; tunnel addresses hidden", async () => {
-      const none = await call(open, "GET", "/v1/server/log?host=kaggle");
-      assert.equal(none.status, 200, none.text);
-      const { host, source, run_id, updated_at, ...emptyLog } = none.json;
-      assert.deepEqual(emptyLog, { log: "", truncated: false, status: null, failure: null, url: null, started_at: null });
-      assert.equal(host, "kaggle");
-
-      open.mock.setDown(true);
-      await start();
-      open.mock.setKaggleStatus("COMPLETE");
-      open.mock.setKaggleLog(
-        JSON.stringify([
-          { stream_name: "stdout", time: 1.2, data: "05:41:57 Heretic Qwen server starting on Kaggle\n" },
-          { stream_name: "stdout", time: 340.5, data: "05:47:36 READY at https://abc-def-ghi.trycloudflare.com: 64K context\n" },
-          // What Kaggle appends after the run (rendering it with nbconvert): left out of the log.
-          { stream_name: "stderr", time: 9000, data: "/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n" },
-          { stream_name: "stderr", time: 9000, data: "  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n" },
-          { stream_name: "stderr", time: 9001, data: "[NbConvertApp] Converting notebook __script__.ipynb to html\n" },
-        ]),
-      );
-      const finished = (await call(open, "GET", "/v1/server/log")).json;
-      assert.equal(finished.log, "05:41:57 Heretic Qwen server starting on Kaggle\n05:47:36 READY at [tunnel address hidden]: 64K context");
-      assert.deepEqual([finished.status, finished.truncated, finished.url], ["COMPLETE", false, "https://www.kaggle.com/code/tester/qwen-web"]);
-
-      const cached = (await call(open, "GET", "/v1/server/log?host=kaggle")).json;
-      assert.equal(cached.log, finished.log);
-      assert.equal(cached.source, "kaggle");
-
-      open.mock.setKaggleLog("");
-      open.mock.setKaggleStatus("RUNNING");
-      assert.equal((await call(open, "GET", "/v1/server/log")).json.log, "live line 1\nlive line 2");
-      const again = (await call(open, "GET", "/v1/server/log?host=kaggle")).json;
-      assert.equal(again.log, cached.log, "frequent inline polls reuse the recent fallback fetch");
-      assert.equal(again.updated_at, cached.updated_at, "the timestamp reflects the fetch, not a cached poll");
-      assertApiError(await call(keyed, "GET", "/v1/server/log", { headers: withKey }), 409, "not_configured");
-    });
-
-    test("a notebook that checked in moments ago is reconnecting, not offline, and is never started twice", async () => {
-      await registerKaggle(open);
+    test("a Colab notebook that checked in moments ago is reconnecting, not offline", async () => {
+      await registerColab(open);
       const target = encodeURIComponent(open.mock.url);
       const ago = (ms) => open.sql(`UPDATE state SET v = json_set(v, '$.at', '${new Date(Date.now() - ms).toISOString()}') WHERE k = 'server_idle'`);
       await call(open, "GET", `/_relay/command?target=${target}&idle=30`, { headers: withKey });
       open.mock.setDown(true);
       const status = (await call(open, "GET", "/v1/status")).json;
       assert.deepEqual([status.server, status.last_stop], ["reconnecting", null]);
-      assertApiError(await start(), 409, "running");
-      assert.equal(open.mock.kagglePushes().length, 0, "no second run that would make Kaggle cancel the live one");
       // A check-in older than 90 s no longer counts...
       await ago(120_000);
       assert.equal((await call(open, "GET", "/v1/status")).json.server, "offline");
@@ -1382,11 +1167,10 @@ describe("open stack", () => {
       assert.equal((await call(open, "GET", "/v1/status")).json.server, "reconnecting");
       await ago(360_000);
       assert.equal((await call(open, "GET", "/v1/status")).json.server, "offline");
-      assert.equal((await start()).status, 200, "a notebook that went silent can be started again");
     });
 
     test("the notebook's sign-off says why it stopped, until a server registers again", async () => {
-      await registerKaggle(open);
+      await registerColab(open);
       const off = (body, target = open.mock.url) => call(open, "POST", "/_relay/unregister", { body: { target, ...body }, headers: withKey });
       for (const bad of [{ reason: "bored" }, { reason: 7 }, { reason: "idle", detail: 5 }, { reason: "idle", uptime_s: -1 }, { reason: "idle", uptime_s: "1h" }, { reason: "idle", idle_minutes: 1.5 }]) {
         assert.equal((await off(bad)).status, 400, JSON.stringify(bad));
@@ -1400,10 +1184,8 @@ describe("open stack", () => {
       assert.ok(Math.abs(Date.now() - Date.parse(at)) < 60_000, at);
       assert.deepEqual([stop.reason, stop.idle_minutes, stop.uptime_s], ["idle", 45, 3600]);
       assert.ok(stop.detail.startsWith("Nobody used it for 45 minutes") && stop.detail.length <= 200, stop.detail);
-      const due = JSON.parse((await open.sql("SELECT v FROM state WHERE k = 'kaggle_quota_due'"))[0].v);
-      assert.ok(Date.parse(due.due_at) - Date.now() > 15_000, "Kaggle's quota is read again soon after a stop");
 
-      await registerKaggle(open);
+      await registerColab(open);
       assert.equal((await call(open, "GET", "/v1/status")).json.last_stop, null, "a new server has nothing to explain");
       // An older server signing off after another took over changes nothing.
       assert.deepEqual((await off({ reason: "crashed", detail: "old" }, "https://older.trycloudflare.com")).json, { ok: true, removed: false });
@@ -1413,86 +1195,29 @@ describe("open stack", () => {
       assert.equal((await call(open, "GET", "/v1/status")).json.last_stop, null);
     });
 
-    test("a failed start-up is why the server stopped, and stays on the page until the next start", async () => {
+    test("a failed start-up is why the server stopped, and stays on the page until the next server registers", async () => {
       open.mock.setDown(true);
       await call(open, "POST", "/_relay/unregister", { body: { target: open.mock.url }, headers: withKey });
-      await call(open, "POST", "/_relay/progress", { body: { host: "kaggle", stage: "failed", detail: "Ollama didn't start" }, headers: withKey });
+      await call(open, "POST", "/_relay/progress", { body: { host: "colab", stage: "failed", detail: "Ollama didn't start" }, headers: withKey });
       const old = new Date(Date.now() - 30 * 60_000).toISOString();
       await open.sql(`UPDATE state SET v = json_set(v, '$.at', '${old}') WHERE k IN ('boot', 'server_stop')`);
       const status = (await call(open, "GET", "/v1/status")).json;
       assert.deepEqual([status.boot?.stage, status.boot?.detail], ["failed", "Ollama didn't start"], "still shown after 30 minutes");
       assert.deepEqual([status.last_stop?.reason, status.last_stop?.detail], ["start_failed", "Ollama didn't start"]);
-      assert.equal((await start()).status, 200);
-      const started = (await call(open, "GET", "/v1/status")).json;
-      assert.deepEqual([started.boot.stage, started.last_stop], ["queued", null]);
 
       // A crash while serving: the sign-off's reason wins over the failure report that follows it,
       // and the failure stays on the page.
-      await open.sql("DELETE FROM state WHERE k IN ('boot', 'launch', 'launches')");
-      await registerKaggle(open);
+      await open.sql("DELETE FROM state WHERE k IN ('boot')");
+      open.mock.setDown(false);
+      await registerColab(open);
       await call(open, "POST", "/_relay/unregister", { body: { target: open.mock.url, reason: "crashed", detail: "RuntimeError: CUDA error" }, headers: withKey });
-      await call(open, "POST", "/_relay/progress", { body: { host: "kaggle", stage: "failed", detail: "RuntimeError: CUDA error" }, headers: withKey });
+      await call(open, "POST", "/_relay/progress", { body: { host: "colab", stage: "failed", detail: "RuntimeError: CUDA error" }, headers: withKey });
       const crashed = (await call(open, "GET", "/v1/status")).json;
       assert.deepEqual([crashed.last_stop.reason, crashed.last_stop.detail, crashed.boot?.stage], ["crashed", "RuntimeError: CUDA error", "failed"]);
     });
 
-    test("a Kaggle server that went silent: Kaggle is asked about its run at most once a minute", async () => {
-      open.mock.setDown(true);
-      assert.equal((await start()).status, 200);
-      await registerKaggle(open); // its notebook connected, then went silent without signing off
-      open.mock.setKaggleStatus("CANCEL_ACKNOWLEDGED");
-      const before = open.mock.kaggleStatusCalls();
-      const first = (await call(open, "GET", "/v1/status")).json;
-      assert.equal(first.server, "offline");
-      assert.deepEqual([first.last_stop?.reason, first.last_stop?.status], ["kaggle_ended", "CANCEL_ACKNOWLEDGED"]);
-      for (let i = 0; i < 3; i++) assert.equal((await call(open, "GET", "/v1/status")).json.last_stop?.reason, "kaggle_ended");
-      assert.equal(open.mock.kaggleStatusCalls() - before, 1, "Kaggle is asked at most once a minute");
-      open.mock.setKaggleStatus("RUNNING");
-      await delay(60_000 * TIMING_SCALE + 300);
-      assert.equal((await call(open, "GET", "/v1/status")).json.last_stop, null, "a run Kaggle still runs isn't called ended");
-      assert.equal(open.mock.kaggleStatusCalls() - before, 2);
-    });
-
-    test("Kaggle GPU quota: Kaggle's own count, kept a few minutes, the last good answer kept when Kaggle fails", async () => {
-      open.mock.setKaggleQuota({ used: 80031.2, reserved: 0, total: 108000, refresh: "2026-11-28T00:00:00Z", fail: 0 });
-      const calls = open.mock.kaggleQuotaCalls();
-      const quota = (await call(open, "GET", "/v1/status")).json.kaggle_quota;
-      const { fetched_at, ...rest } = quota;
-      assert.deepEqual(rest, { used_s: 80031, total_s: 108000, reserved_s: 0, remaining_s: 27968, refreshes_at: "2026-11-28T00:00:00.000Z" });
-      assert.ok(Math.abs(Date.now() - Date.parse(fetched_at)) < 60_000);
-      assert.deepEqual((await call(open, "GET", "/v1/status")).json.kaggle_quota, quota, "kept, not asked again");
-      assert.equal(open.mock.kaggleQuotaCalls() - calls, 1);
-      assert.equal((await call(keyed, "GET", "/v1/status", { headers: withKey })).json.kaggle_quota, null, "no Kaggle set up: no meter");
-
-      const expire = () => open.sql("UPDATE state SET v = json_set(v, '$.tried_at', '2000-01-01T00:00:00.000Z') WHERE k = 'kaggle_quota'");
-      open.mock.setKaggleQuota({ fail: 503, used: 90000 });
-      await expire();
-      assert.deepEqual((await call(open, "GET", "/v1/status")).json.kaggle_quota, quota, "answered at once from the kept value");
-      await delay(500);
-      assert.deepEqual((await call(open, "GET", "/v1/status")).json.kaggle_quota, quota, "Kaggle failed: the last good answer stays");
-      assert.equal(open.mock.kaggleQuotaCalls() - calls, 2, "and Kaggle isn't asked on every poll");
-
-      open.mock.setKaggleQuota({ fail: 0, reserved: 1800 });
-      await expire();
-      await call(open, "GET", "/v1/status");
-      await delay(500);
-      const fresh = (await call(open, "GET", "/v1/status")).json.kaggle_quota;
-      // Time Kaggle holds for a running notebook is not time used: only used time is taken off.
-      assert.deepEqual([fresh.used_s, fresh.reserved_s, fresh.remaining_s], [90000, 1800, 18000]);
-
-      // A start or a stop asks for a fresh count soon after, before the few minutes are up.
-      const due = new Date().toISOString(); // due now: after the count read above
-      await open.sql(`INSERT INTO state (k, v, updated_at) VALUES ('kaggle_quota_due', '{"due_at":"${due}"}', '${due}') ON CONFLICT (k) DO UPDATE SET v = excluded.v`);
-      await delay(100);
-      const beforeDue = open.mock.kaggleQuotaCalls();
-      await call(open, "GET", "/v1/status");
-      await delay(300);
-      await call(open, "GET", "/v1/status");
-      assert.equal(open.mock.kaggleQuotaCalls() - beforeDue, 1, "the due refresh happens once");
-    });
-
     test("the idle countdown follows the notebook's own report", async () => {
-      await registerKaggle(open);
+      await registerColab(open);
       try {
         const target = encodeURIComponent(open.mock.url);
         assert.equal((await call(open, "GET", "/v1/status")).json.idle_shutdown_at, null, "nothing reported yet");
@@ -1506,14 +1231,6 @@ describe("open stack", () => {
         await call(open, "PUT", "/v1/settings", { body: { idle_minutes: null } });
         await register(open, open.mock.url);
       }
-    });
-
-    test("at most 8 starts a day", async () => {
-      open.mock.setDown(true);
-      const hourAgo = new Date(Date.now() - 3600_000).toISOString();
-      const launches = JSON.stringify(Array(8).fill(hourAgo));
-      await open.sql(`INSERT INTO state (k, v, updated_at) VALUES ('launches', '${launches}', '${hourAgo}')`);
-      assertApiError(await start(), 429, "too_many");
     });
   });
 
@@ -1563,7 +1280,7 @@ describe("open stack", () => {
       const refused = await callTurn(turn(open, chat.id, { content: "What is this?", think: false, attachments: [picture] }));
       assertApiError(refused, 409, "no_vision");
 
-      await registerKaggle(open);
+      await registerColab(open);
       try {
         const reply = await turn(open, chat.id, {
           content: "What is this?",
@@ -1593,7 +1310,7 @@ describe("open stack", () => {
     });
 
     test("picture validation", async () => {
-      await registerKaggle(open);
+      await registerColab(open);
       try {
         const chat = await createChat(open);
         const send = (attachments) => turn(open, chat.id, { content: "look", think: false, attachments });
@@ -1626,7 +1343,7 @@ describe("open stack", () => {
   describe("settings", () => {
     const reset = () =>
       call(open, "PUT", "/v1/settings", {
-        body: { system_prompt: null, temperature: null, max_reply_tokens: null, history_chars: null, idle_minutes: null, kaggle_url: null },
+        body: { system_prompt: null, temperature: null, max_reply_tokens: null, history_chars: null, idle_minutes: null, colab_url: null },
       });
     afterEach(reset);
 
@@ -1634,7 +1351,7 @@ describe("open stack", () => {
       await reset();
       const initial = await call(open, "GET", "/v1/settings");
       assert.equal(initial.status, 200, initial.text);
-      const defaults = { system_prompt: "", temperature: null, max_reply_tokens: null, history_chars: null, idle_minutes: null, queue_timeout_minutes: null, kaggle_url: "" };
+      const defaults = { system_prompt: "", temperature: null, max_reply_tokens: null, history_chars: null, idle_minutes: null, colab_url: "" };
       assert.deepEqual(initial.json.settings, defaults);
       assert.deepEqual(initial.json.defaults, defaults);
       assert.equal(initial.json.limits.max_reply_tokens.max, 32768);
@@ -1663,23 +1380,24 @@ describe("open stack", () => {
       assertApiError(await call(open, "PUT", "/v1/settings", { body: "[1,2]" }), 400, "bad_request");
     });
 
-    test("the Kaggle link is kept as the notebook page (never the editor); idle shutdown reaches the notebook", async () => {
+    test("the Colab link is validated and used by config/status; idle shutdown reaches the notebook", async () => {
       const put = (body) => call(open, "PUT", "/v1/settings", { body });
-      const set = await put({ kaggle_url: "  https://www.kaggle.com/code/someone/heretic-server/edit/run/123  ", idle_minutes: 0 });
+      const customUrl = "https://colab.research.google.com/drive/1CUSTOM_NOTEBOOK_ID";
+      const set = await put({ colab_url: `  ${customUrl}  `, idle_minutes: 0 });
       assert.equal(set.status, 200, set.text);
-      assert.equal(set.json.settings.kaggle_url, "https://www.kaggle.com/code/someone/heretic-server");
+      assert.equal(set.json.settings.colab_url, customUrl);
       assert.equal(set.json.settings.idle_minutes, 0);
-      assert.equal((await call(open, "GET", "/v1/config")).json.kaggle_url, "https://www.kaggle.com/code/someone/heretic-server");
-      assert.equal((await call(open, "GET", "/v1/status")).json.kaggle_url, "https://www.kaggle.com/code/someone/heretic-server");
+      assert.equal((await call(open, "GET", "/v1/config")).json.colab_url, customUrl);
+      assert.equal((await call(open, "GET", "/v1/status")).json.colab_url, customUrl);
       const command = await call(open, "GET", `/_relay/command?target=${encodeURIComponent(open.mock.url)}`, { headers: withKey });
       assert.equal(command.json.idle_minutes, 0);
 
       assert.equal((await put({ idle_minutes: 120 })).json.settings.idle_minutes, 120);
-      for (const bad of [{ kaggle_url: "kaggle.com/code/x/y" }, { kaggle_url: "https://www.kaggle.com.evil.example/code/x/y" }, { kaggle_url: 7 }, { idle_minutes: 5 }, { idle_minutes: 30.5 }]) {
+      for (const bad of [{ colab_url: "colab.research.google.com/drive/1" }, { colab_url: "https://colab.research.google.com.evil.example/drive/1" }, { colab_url: "http://colab.research.google.com/drive/1" }, { colab_url: 7 }, { idle_minutes: 5 }, { idle_minutes: 30.5 }]) {
         assertApiError(await put(bad), 400, "bad_request");
       }
-      assert.equal((await put({ kaggle_url: "" })).json.settings.kaggle_url, "");
-      assert.equal((await call(open, "GET", "/v1/config")).json.kaggle_url, null);
+      assert.equal((await put({ colab_url: "" })).json.settings.colab_url, "");
+      assert.equal((await call(open, "GET", "/v1/config")).json.colab_url, "https://colab.research.google.com/drive/EXAMPLE_NOTEBOOK_ID");
     });
 
     test("turns use them: system message first, overridden options, smaller history", async () => {
@@ -1914,7 +1632,7 @@ describe("open stack", () => {
         const res = await turn(open, chat.id, body);
         assertApiError({ ...res, text: JSON.stringify(res.json) }, status, code);
       }
-      await registerKaggle(open);
+      await registerColab(open);
       try {
         const max = await turn(open, chat.id, { content: "y".repeat(100_000), think: false });
         assert.equal(kinds(max.events).at(-1), "done", "exactly 100 000 chars is allowed when the model input window can hold it");
@@ -2177,7 +1895,7 @@ describe("open stack", () => {
 
     beforeEach(async () => {
       await open.sql("DELETE FROM images");
-      await registerKaggle(open);
+      await registerColab(open);
     });
     after(async () => {
       await open.sql("DELETE FROM images");
@@ -2303,11 +2021,11 @@ describe("open stack", () => {
       const { image } = (await call(open, "POST", "/v1/images", { body: { prompt: "a red bicycle" } })).json;
       await reportMode("images", "ready");
       await command();
-      const again = { target: target(), host: "kaggle", num_ctx: 65536, control: true, mode: "images" };
+      const again = { target: target(), host: "colab", num_ctx: 65536, control: true, mode: "images" };
       assert.equal((await call(open, "POST", "/_relay/register", { body: again, ...asNotebook })).status, 200);
       assert.equal((await call(open, "GET", `/v1/images/${image.id}`)).json.image.status, "running");
       assert.equal((await call(open, "GET", "/v1/status")).json.mode.current, "images");
-      await registerKaggle(open);
+      await registerColab(open);
       const failed = (await call(open, "GET", `/v1/images/${image.id}`)).json.image;
       assert.equal(failed.status, "failed");
       assert.equal((await call(open, "GET", "/v1/status")).json.mode.current, "chat");

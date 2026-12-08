@@ -1,16 +1,15 @@
 // Router for the /v1 JSON API.
 
-import { hasRelayKey } from "./auth.js";
+import { hasRelayAuth, hasRelayKey } from "./auth.js";
 import { agentStep } from "./agent.js";
 import * as chats from "./chats.js";
 import { settings } from "./config.js";
 import { HttpError, errorJson, json, notFound, badRequest, readJsonObject } from "./http.js";
 import { readLiveReply } from "./live.js";
 import { requestStop } from "./lock.js";
+import { openCodeChat, openCodeModels } from "./opencode.js";
 import { getSettings, putSettings } from "./preferences.js";
 import { requestShutdown } from "./server-control.js";
-import { cancelStart, startServer } from "./kaggle.js";
-import { deleteKaggleToken, getKaggleToken, putKaggleToken } from "./kaggle-token.js";
 import { serverLog } from "./server-log.js";
 import { getConfig, getStatus } from "./status.js";
 import { turn } from "./turn.js";
@@ -35,16 +34,21 @@ const PUBLIC_ROUTES = [
   ["POST", "/v1/logout", logout],
 ].map(toRoute);
 
+// Local OpenCode / coding-agent routes always require RELAY_KEY (via x-relay-key or Bearer),
+// even when the website runs in AUTH_MODE="open" or "login".
+const RELAY_KEY_ROUTES = [
+  ["GET", "/v1/opencode/models", openCodeModels],
+  ["POST", "/v1/opencode/chat/completions", openCodeChat],
+  ["POST", "/v1/agent/step", agentStep],
+].map(toRoute);
+
 // Everything else needs the key (AUTH_MODE "key") or a session or the key (AUTH_MODE "login").
 const ROUTES = [
   ["POST", "/v1/logout-all", logoutAll],
-  ["POST", "/v1/agent/step", agentStep],
   ["GET", "/v1/config", getConfig],
   ["GET", "/v1/status", getStatus],
   ["POST", "/v1/context", previewContext],
   ["POST", "/v1/stop", stopGeneration],
-  ["POST", "/v1/server/start", startServer],
-  ["POST", "/v1/server/cancel-start", cancelStart],
   ["GET", "/v1/server/log", serverLog],
   ["POST", "/v1/server/shutdown", requestShutdown],
   ["POST", "/v1/server/mode", requestMode],
@@ -54,9 +58,6 @@ const ROUTES = [
   ["DELETE", IMAGE, deleteImage],
   ["GET", `${IMAGE}/file`, imageFile],
   ["GET", "/v1/settings", getSettings],
-  ["GET", "/v1/kaggle-token", getKaggleToken],
-  ["PUT", "/v1/kaggle-token", putKaggleToken],
-  ["DELETE", "/v1/kaggle-token", deleteKaggleToken],
   ["PUT", "/v1/settings", putSettings],
   ["GET", "/v1/chats", chats.listChats],
   ["POST", "/v1/chats", chats.createChat],
@@ -87,8 +88,15 @@ async function stopGeneration({ env, request }) {
   let scope = {};
   if (request.body) {
     const body = await readJsonObject(request, 1024, { allowEmpty: true });
-    if (Object.keys(body).length && (typeof body.generation_id !== 'string' || !/^[a-f0-9-]{36}$/.test(body.generation_id)
-      || typeof body.chat_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(body.chat_id))) throw badRequest('A scoped stop needs a valid generation_id and chat_id.');
+    if (
+      Object.keys(body).length &&
+      (typeof body.generation_id !== "string" ||
+        !/^[a-f0-9-]{36}$/.test(body.generation_id) ||
+        typeof body.chat_id !== "string" ||
+        !/^[A-Za-z0-9_-]{1,64}$/.test(body.chat_id))
+    ) {
+      throw badRequest("A scoped stop needs a valid generation_id and chat_id.");
+    }
     if (Object.keys(body).length) scope = { generationId: body.generation_id, chatId: body.chat_id };
   }
   return json(await requestStop(env.DB, scope));
@@ -97,9 +105,19 @@ async function stopGeneration({ env, request }) {
 export async function handleV1(request, env, ctx, url) {
   try {
     for (const route of PUBLIC_ROUTES) {
-      if (route.method === request.method && route.pattern.test(url.pathname)) return await route.handler({ request, env, ctx, url, params: {} });
+      if (route.method === request.method && route.pattern.test(url.pathname)) {
+        return await route.handler({ request, env, ctx, url, params: {} });
+      }
     }
     const { authMode, relayKey } = settings(env);
+    for (const route of RELAY_KEY_ROUTES) {
+      if (route.method === request.method && route.pattern.test(url.pathname)) {
+        if (!(await hasRelayAuth(request, relayKey))) {
+          throw new HttpError(401, "unauthorized", "A valid relay key is required.");
+        }
+        return await route.handler({ request, env, ctx, url, params: {} });
+      }
+    }
     if (authMode === "key" && !(await hasRelayKey(request, relayKey))) {
       throw new HttpError(401, "unauthorized", "Missing or wrong x-relay-key header.");
     }

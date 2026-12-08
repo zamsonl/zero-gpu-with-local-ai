@@ -1,7 +1,7 @@
 """
-Tests for notebooks/kaggle.ipynb and notebooks/colab.ipynb: valid nbformat 4 JSON, server/server.py
-carried over unchanged, a CONFIG cell that runs and matches server.py's DEFAULTS, and exactly what
-tools/build_notebooks.py makes from the current server.py, so a stale notebook fails here.
+Tests for notebooks/colab.ipynb: valid nbformat 4 JSON, server/server.py carried over unchanged,
+a CONFIG cell that runs and matches server.py's DEFAULTS, and exactly what tools/build_notebooks.py
+makes from the current server.py, so a stale notebook fails here.
 Run from the repository root:  python -m unittest discover tests
 """
 
@@ -19,15 +19,15 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SERVER = ROOT / "server" / "server.py"
 NOTEBOOKS = ROOT / "notebooks"
 BUILD = ROOT / "tools" / "build_notebooks.py"
-NAMES = ("kaggle.ipynb", "colab.ipynb")
-TITLE = "# Quick Start: run Qwen, open the chat"
+NAMES = ("colab.ipynb",)
+TITLE = "# Quick Start: run Qwen on Google Colab"
 COLAB_TITLE = '#@title The server (no need to change anything here) { display-mode: "form" }'
 CELL_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 REBUILD = "run: python tools/build_notebooks.py"
 
 
 def server_text(path=SERVER):
-    return pathlib.Path(path).read_bytes().decode("utf-8")
+    return pathlib.Path(path).read_bytes().decode("utf-8").replace("\r\n", "\n")
 
 
 def defaults(text):
@@ -68,7 +68,7 @@ class Notebooks(unittest.TestCase):
         cls.server = server_text()
         cls.defaults = defaults(cls.server)
 
-    def test_both_are_nbformat_4_notebooks(self):
+    def test_notebook_is_nbformat_4(self):
         for name, nb in self.nb.items():
             with self.subTest(name):
                 self.assertEqual(set(nb), {"cells", "metadata", "nbformat", "nbformat_minor"})
@@ -101,10 +101,6 @@ class Notebooks(unittest.TestCase):
                 raw.decode("utf-8")
 
     def test_the_server_cell_is_server_py_unchanged(self):
-        kaggle = self.nb["kaggle.ipynb"]["cells"][2]
-        self.assertEqual(source(kaggle), self.server, f"kaggle.ipynb's server cell differs from server/server.py; {REBUILD}")
-        self.assertIs(kaggle["metadata"]["jupyter"]["source_hidden"], True)
-
         colab = self.nb["colab.ipynb"]["cells"][2]
         title, _, rest = source(colab).partition("\n")
         self.assertEqual(title, COLAB_TITLE)
@@ -125,8 +121,8 @@ class Notebooks(unittest.TestCase):
                 text = source(cell)
                 self.assertRegex(text, r'"MODEL": "(qwen3|gemma3):\d+b"')
                 self.assertRegex(text, r'"MODEL": "hf\.co/[^/"]+/[^:"]+:\w+"')
-                self.assertIn("one T4", text)
-                self.assertIn("two T4s", text)
+                self.assertIn("T4", text)
+                self.assertIn("L4", text)
 
     def test_run_in_order_the_server_cell_picks_up_config(self):
         # As in the notebook, both cells share one namespace. Not "__main__", so main() never runs.
@@ -141,36 +137,24 @@ class Notebooks(unittest.TestCase):
                 self.assertEqual(namespace["config"]["IDLE_MINUTES"], 5)
                 self.assertEqual(set(namespace["config"]), set(self.defaults))
 
-    def test_the_first_cell_explains_that_platform(self):
-        kaggle = source(self.nb["kaggle.ipynb"]["cells"][0])
+    def test_the_first_cell_explains_colab_and_google_ai_pro(self):
         colab = source(self.nb["colab.ipynb"]["cells"][0])
-        for text in (kaggle, colab):
-            self.assertTrue(text.startswith(TITLE + "\n"))
-            self.assertIn("NO_GPU_KEY", text)
-            self.assertIn("READY", text)
-            self.assertIn("Open the chat", text)
-        for words in ("phone", "GPU T4 x2", "Internet", "Add-ons → Secrets", "Run All", "Save Version", "Save & Run All (Commit)", "GPU allowance"):
-            self.assertIn(words, kaggle)
-        for words in ("Runtime → Change runtime type", "T4 GPU", "Notebook access", "Runtime → Run all", "Keep this tab open", "FAQ", "Kaggle is the recommended", "own risk"):
+        self.assertTrue(colab.startswith(TITLE + "\n"))
+        for words in ("NO_GPU_KEY", "READY", "Open the chat", "Runtime → Change runtime type", "T4 GPU", "Notebook access", "Runtime → Run all", "Keep this tab open", "Google AI Pro", "RM 24"):
             self.assertIn(words, colab)
+        self.assertNotIn("kaggle", colab.lower())
 
     def test_platform_metadata(self):
-        kaggle = self.nb["kaggle.ipynb"]["metadata"]
-        self.assertEqual(
-            kaggle["kaggle"],
-            {"accelerator": "nvidiaTeslaT4", "dataSources": [], "isGpuEnabled": True, "isInternetEnabled": True, "language": "python", "sourceType": "notebook"},
-        )
         colab = self.nb["colab.ipynb"]["metadata"]
         self.assertEqual(colab["accelerator"], "GPU")
         self.assertEqual(colab["colab"]["gpuType"], "T4")
         self.assertEqual(colab["colab"]["provenance"], [])
         self.assertTrue(colab["colab"]["name"])
         self.assertNotIn("kaggle", colab)
-        self.assertNotIn("colab", kaggle)
 
 
 class Generator(unittest.TestCase):
-    def test_it_reproduces_the_committed_notebooks_byte_for_byte(self):
+    def test_it_reproduces_the_committed_notebook_byte_for_byte(self):
         with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
             for out in (first, second):
                 result = build("--out", out)
@@ -192,10 +176,10 @@ class Generator(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn("colab.ipynb", result.stdout)
             self.assertEqual(stale.read_bytes(), before)
-            (pathlib.Path(out) / "kaggle.ipynb").unlink()
+            stale.unlink()
             self.assertEqual(build("--check", "--out", out).returncode, 1)
 
-    def test_a_changed_server_py_flows_into_both_notebooks(self):
+    def test_a_changed_server_py_flows_into_the_notebook(self):
         original = server_text()
         self.assertIn("DEFAULTS = {\n", original)
         changed = original.replace("DEFAULTS = {\n", 'DEFAULTS = {\n    # Seconds to wait first. More detail on a second line.\n    "NEW_SETTING": 7,\n', 1)
@@ -209,9 +193,7 @@ class Generator(unittest.TestCase):
             for name in NAMES:
                 with self.subTest(name):
                     nb = load(out / name)
-                    server_cell = source(nb["cells"][2])
-                    if name == "colab.ipynb":
-                        server_cell = server_cell.partition("\n")[2]
+                    server_cell = source(nb["cells"][2]).partition("\n")[2]
                     self.assertEqual(server_cell, changed)
                     config = run_config_cell(nb["cells"][1])
                     self.assertEqual(list(config), list(defaults(changed)))

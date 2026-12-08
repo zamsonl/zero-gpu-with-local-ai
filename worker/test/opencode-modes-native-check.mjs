@@ -1,5 +1,5 @@
 // Optional installed-OpenCode check for the thinking modes (fast, light, normal, deep).
-// Loopback mocks exercise the real gateway; no Kaggle credentials, remote inference
+// Loopback mocks exercise the real gateway; no credentials, remote inference
 // or notebook are used.
 // Run from worker: QWEN_OPENCODE_EXE=<local executable> node test/run-tests.mjs test/opencode-modes-native-check.mjs
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ import {spawn} from 'node:child_process';
 import {HttpError,errorJson,json,readJsonObject} from '../src/http.js';
 import {JobsTransportError,createJobBudget} from '../src/jobs-transport.js';
 import {createOpenCodeRuntime,MODEL,MODEL_ID,PROVIDER_ID,THINKING_MODES} from '../../client/agent/opencode-config.mjs';
-import {RELAY_ORIGIN} from '../../client/agent/kaggle-session.mjs';
+import {RELAY_ORIGIN} from '../../client/agent/colab-session.mjs';
 
 const executable=process.env.QWEN_OPENCODE_EXE;assert(executable,'Set QWEN_OPENCODE_EXE to the installed OpenCode executable.');
 const root=path.resolve('.test-state/nm');await fs.mkdir(root,{recursive:true});
@@ -21,9 +21,10 @@ const results=[];
 // window so that OpenCode writes its continuation summary.
 for(const scenario of [{mode:null},...Object.keys(THINKING_MODES).map(mode=>({mode})),{mode:'deep',overflow:true}]){
   let runtime,child,main=0;const serverErrors=[],state=new Map(),received=[],sent=[];
-  const target={target:'https://model.example.invalid',host:'kaggle',quant:'Q5_K_P',num_ctx:98304,num_batch:256,vision:false,inference_transport:'jobs-v1',job_max_leg_seconds:300,job_control:true};
+  const target={target:'https://model.example.invalid',host:'colab',quant:'Q5_K_P',num_ctx:98304,num_batch:256,vision:true,inference_transport:'jobs-v1',job_max_leg_seconds:300,job_control:true,control_key:'f'.repeat(64)};
   const db={prepare:sql=>({bind:(key,value)=>({first:async()=>state.has(key)?{v:state.get(key)}:null,run:async()=>{if(sql.startsWith('DELETE'))state.delete(key);else state.set(key,value);return {meta:{changes:1}};}})})};
   const deps={HttpError,errorJson,json,readJsonObject,JobsTransportError,createJobBudget,
+    picturesHaveGpu:()=>false,readMode:async()=>({current:'chat',requested:'chat',state:'ready'}),shutdownRequested:async()=>false,
     readTarget:async()=>target,GenerationLock:{acquire:async()=>({lock:{id:crypto.randomUUID(),release:async()=>{}}})},
     streamJobRecords:async function*(options){
       const body=JSON.parse(options.payload),coding=body.tools?.length>0;
@@ -43,16 +44,15 @@ for(const scenario of [{mode:null},...Object.keys(THINKING_MODES).map(mode=>({mo
       let raw='';for await(const data of req)raw+=data;const background=[];
       const body=JSON.parse(raw);
       received.push({coding:body.tools?.length>0,effort:body.reasoning_effort,system:String(body.messages.find(message=>message.role==='system')?.content||'').slice(0,60)});
-      const response=await openCodeChat({request:new Request('https://relay.example.invalid/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json'},body:raw}),
-        env:{AGENT_SESSION:true,AGENT_CONTROL_KEY:'f'.repeat(64),DB:db},ctx:{waitUntil:promise=>background.push(promise)}});
+      const response=await openCodeChat({request:new Request('https://relay.example.invalid/v1/opencode/chat/completions',{method:'POST',headers:{'content-type':'application/json'},body:raw}),
+        env:{DB:db},ctx:{waitUntil:promise=>background.push(promise)}});
       res.writeHead(response.status,Object.fromEntries(response.headers));
       const reader=response.body.getReader();for(;;){const item=await reader.read();if(item.done)break;res.write(item.value);}res.end();await Promise.all(background);
     }catch(error){serverErrors.push(error.message);if(res.headersSent)res.destroy();else{res.writeHead(400,{'content-type':'application/json'});res.end(JSON.stringify({error:{message:error.message,type:'api_error',code:'fixture_limit'}}));}}
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   try{
-    const id='native_mode_'+(scenario.mode||'unset')+(scenario.overflow?'_overflow':'')+'_123456';
-    runtime=await createOpenCodeRuntime({session_id:id,key:'local_fixture_key_12345678901234567890',relay:RELAY_ORIGIN+'/_agent/'+id,owner:'fixture',host:'kaggle',expires_at:new Date(Date.now()+3600000).toISOString(),url:'https://www.kaggle.com/code/fixture/qwen-agent-'+id},{baseDirectory:path.join(root,String(results.length),'t'),stateDirectory:path.join(root,String(results.length),'h'),projectFolder:root});
+    runtime=await createOpenCodeRuntime({key:'local_fixture_key_12345678901234567890',relay:RELAY_ORIGIN,host:'colab',num_ctx:98304,num_batch:256,model_size:'27B',quant:'Q5_K_P'},{baseDirectory:path.join(root,String(results.length),'t'),stateDirectory:path.join(root,String(results.length),'h'),projectFolder:root});
     assert.deepEqual(Object.keys(runtime.config.provider[PROVIDER_ID].models[MODEL_ID].variants),Object.keys(THINKING_MODES));
     runtime.config.provider[PROVIDER_ID].options.baseURL='http://127.0.0.1:'+server.address().port+'/v1';
     runtime.config.permission={'*':'deny',bash:{'*':'deny','node *':'allow'},doom_loop:'deny'};
@@ -82,4 +82,4 @@ for(const scenario of [{mode:null},...Object.keys(THINKING_MODES).map(mode=>({mo
     if(child&&child.exitCode===null)child.kill();await runtime?.cleanup();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
   }
 }
-console.log(JSON.stringify({passed:true,hosted_inference_calls:0,kaggle_launches:0,results},null,2));
+console.log(JSON.stringify({passed:true,hosted_inference_calls:0,results},null,2));

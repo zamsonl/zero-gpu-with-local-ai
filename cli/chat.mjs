@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Chat in a terminal with the model your no-gpu-local-ai notebook is running on Kaggle or Colab.
+// Chat in a terminal with the model your no-gpu-local-ai notebook is running on Google Colab.
 //
 //   node chat.mjs "<the link the notebook printed>"
 //   node chat.mjs --server https://xxxx.trycloudflare.com --key YOUR-KEY
@@ -238,7 +238,7 @@ export function gpuLabel(info) {
   return same ? `${names.length > 1 ? names.length + "× " : ""}${names[0]}` : names.join(" + ");
 }
 
-const platformName = (p) => ({ kaggle: "Kaggle", colab: "Colab" })[p] || (p ? String(p)[0].toUpperCase() + String(p).slice(1) : "Server");
+const platformName = (p) => ({ colab: "Colab" })[p] || (p ? String(p)[0].toUpperCase() + String(p).slice(1) : "Server");
 
 // ------------------------------------------------------------------ the conversation
 
@@ -1205,7 +1205,7 @@ async function connectCommand(rest) {
 
 function usageText(home) {
   return [
-    "Chat in this terminal with the model your Kaggle or Colab notebook is running.",
+    "Chat in this terminal with the model your Google Colab notebook is running.",
     "",
     '  node chat.mjs "<link>"                  connect with the link the notebook printed',
     "  node chat.mjs --server URL --key KEY    connect with the address and key",

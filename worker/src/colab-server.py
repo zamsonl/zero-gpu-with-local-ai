@@ -1,29 +1,97 @@
-"""Colab adapter for the same checked-in runtime as Kaggle, including Images."""
+"""Colab adapter for Heretic Qwen: auto-selects model profile by GPU VRAM, mounts Google Drive cache."""
 import getpass
 import os
+import re
 import shutil
 import subprocess
 import time
 import types
 import urllib.error
+import urllib.request
 from urllib.parse import urlsplit
 
 RELAY = ""
 RELAY_KEY = ""
-MODEL_CONTEXT = 32768
-MODEL_QUANT = "Q6_K"
-MODEL_REPO = "HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive"
-MODEL_REVISION = "0a41c68809d375475f954be12ba7c40efa56c2a9"
-BATCH_SIZE = 128
-config = {"CONTEXT": MODEL_CONTEXT, "MODEL_DIR": "/content/ollama-models", **(globals().get("COLAB_CONFIG") or {})}
+ALLOWED_CONTEXTS = (8192, 16384, 24576, 32768, 49152, 65536, 81920, 98304, 131072)
+DEFAULT_CACHE_DIR = "/content/drive/MyDrive/heretic-qwen-cache"
+
+# Pinned model profiles matching the Colab CPU cache builder (colab-cache-builder.py).
+PROFILES = {
+    "9b-q6": {
+        "label": "Qwen 9B Q6_K",
+        "model_size": "9B",
+        "repo": "HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive",
+        "revision": "0a41c68809d375475f954be12ba7c40efa56c2a9",
+        "quant": "Q6_K",
+        "batch_size": 128,
+        "contexts": [65536, 32768, 24576, 16384, 8192],
+        "default_context": 32768,
+        "files": [
+            ("Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q6_K.gguf", "c0ba7beb68fd3fe47891bd549486d38dcf62d00817296ea314ad37017f5a4986", 7359259008),
+            ("mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf", "05f662501f8bd45607b079723a3e238a4e888fd085a10a53f4057a0e250f6934", 921704448),
+        ],
+    },
+    "27b-iq3": {
+        "label": "Qwen 27B IQ3_M",
+        "model_size": "27B",
+        "repo": "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF",
+        "revision": "993a5971fda8f30dd1b7eb2654792ba4415c7460",
+        "quant": "IQ3_M",
+        "batch_size": 128,
+        "contexts": [65536, 49152, 32768, 24576, 16384, 8192],
+        "default_context": 32768,
+        "files": [
+            ("Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-IQ3_M.gguf", "3cc4a8a9e1903c12e1b5c25df8921e7989a425a4998d2bc7ab9a9f303cebb2fa", 12789303424),
+            ("mmproj-Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-BF16.gguf", "5681b690bcb8eb10cd28d62d078cb4e01521a3ea4880a3fc7d54de72de2dd142", 931146624),
+        ],
+    },
+    "27b-q4": {
+        "label": "Qwen 27B Q4_K_P",
+        "model_size": "27B",
+        "repo": "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF",
+        "revision": "993a5971fda8f30dd1b7eb2654792ba4415c7460",
+        "quant": "Q4_K_P",
+        "batch_size": 256,
+        "contexts": [98304, 65536, 49152, 32768, 24576, 16384, 8192],
+        "default_context": 65536,
+        "files": [
+            ("Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf", "ba36dc3c2b2ff5e0aa5d71092a8894546996a6a119ae391803dda07cdc08516d", 17923393664),
+            ("mmproj-Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-BF16.gguf", "5681b690bcb8eb10cd28d62d078cb4e01521a3ea4880a3fc7d54de72de2dd142", 931146624),
+        ],
+    },
+    "27b-q5": {
+        "label": "Qwen 27B Q5_K_P",
+        "model_size": "27B",
+        "repo": "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF",
+        "revision": "993a5971fda8f30dd1b7eb2654792ba4415c7460",
+        "quant": "Q5_K_P",
+        "batch_size": 256,
+        "contexts": [131072, 98304, 81920, 65536, 49152, 32768, 24576, 16384, 8192],
+        "default_context": 98304,
+        "files": [
+            ("Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-Q5_K_P.gguf", "a21e22af885bd2f7c430a72b550a78f5445966e6a72d3143b0950baa0bd6d411", 20218177664),
+            ("mmproj-Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-BF16.gguf", "5681b690bcb8eb10cd28d62d078cb4e01521a3ea4880a3fc7d54de72de2dd142", 931146624),
+        ],
+    },
+}
+
+config = {
+    "PROFILE": "auto",  # "auto" | "9b-q6" | "27b-iq3" | "27b-q4" | "27b-q5"
+    "CONTEXT": None,  # None uses the selected profile's GPU-appropriate default max
+    "MODEL_DIR": "/content/ollama-models",
+    "USE_DRIVE_CACHE": True,
+    "CACHE_DIR": DEFAULT_CACHE_DIR,
+    "CACHE_MODE": "auto",  # "auto" | "copy" | "symlink"
+    **(globals().get("COLAB_CONFIG") or {}),
+}
 
 
 def configured_relay():
-    value = config.get('RELAY') or RELAY or input('Your deployed relay URL (https://your-worker.example): ').strip()
+    value = config.get("RELAY") or RELAY or input("Your deployed relay URL (https://your-worker.example): ").strip()
     parsed = urlsplit(value)
-    if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ('', '/'):
-        raise ValueError('Enter your own HTTPS deployment origin, without a path or credentials.')
-    return parsed.scheme + '://' + parsed.netloc
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ("", "/"):
+        raise ValueError("Enter your own HTTPS deployment origin, without a path or credentials.")
+    return parsed.scheme + "://" + parsed.netloc
 
 
 def relay_key():
@@ -49,6 +117,81 @@ def gpus():
         return []
 
 
+def select_profile(machine, requested="auto", max_context=None):
+    """Choose the best profile for the available Colab GPU VRAM, or validate an explicit override."""
+    if not machine:
+        raise RuntimeError("No GPU found. In Colab, open Runtime → Change runtime type and select a GPU (T4, L4 or A100).")
+    if requested != "auto" and requested not in PROFILES:
+        raise ValueError("Choose PROFILE as 'auto', '9b-q6', '27b-iq3', '27b-q4' or '27b-q5'.")
+    if max_context is not None and max_context not in ALLOWED_CONTEXTS:
+        raise ValueError("Choose CONTEXT as None or one of: " + ", ".join(str(n) for n in ALLOWED_CONTEXTS))
+
+    available_bytes = sum(memory for _name, memory in machine) * 1024 * 1024
+    available_gib = available_bytes / (1024 ** 3)
+
+    if requested == "auto":
+        if available_gib >= 30:
+            key = "27b-q5"
+            auto_max_ctx = 131072 if available_gib >= 45 else 98304
+        elif available_gib >= 20.5:
+            key = "27b-q4"
+            auto_max_ctx = 65536
+        elif available_gib >= 10:
+            key = "9b-q6"
+            auto_max_ctx = 32768
+        else:
+            raise RuntimeError(f"Only {available_gib:.1f} GiB GPU memory is free. Select a Colab GPU with at least 12 GiB VRAM (T4, L4 or A100).")
+    else:
+        key = requested
+        auto_max_ctx = 131072 if key == "27b-q5" and available_gib >= 45 else PROFILES[key]["default_context"]
+
+    profile = PROFILES[key]
+    weights = sum(size for _name, _sha, size in profile["files"])
+    if available_bytes < weights + (1 << 30):
+        raise RuntimeError(
+            f"{profile['label']} cannot fit: {available_bytes / 1e9:.1f} GB GPU memory is free, while model files alone need "
+            f"{weights / 1e9:.1f} GB before context and runtime overhead. Select a larger Colab GPU or set PROFILE='auto'. No weights were downloaded."
+        )
+
+    cap = max_context if max_context is not None else auto_max_ctx
+    contexts = [n for n in profile["contexts"] if n <= cap]
+    if not contexts:
+        contexts = [profile["contexts"][-1]]
+
+    gpu_slug = re.sub(r"[^A-Za-z0-9]+", "-", machine[0][0]).strip("-").lower()[:28] or "gpu"
+    profile_id = f"colab:{key}:{gpu_slug}-{int(round(available_gib))}g:kv-q8_0:b{profile['batch_size']}"
+    return {
+        **profile,
+        "key": key,
+        "contexts": contexts,
+        "profile_id": profile_id,
+        "gpu_summary": ", ".join(f"{name} ({mem / 1024:.1f} GiB free)" for name, mem in machine),
+    }
+
+
+def mount_drive_cache(log_fn):
+    """Mount Google Drive when enabled so the server reuses cached runtime/models like a dataset."""
+    if not config.get("USE_DRIVE_CACHE", True):
+        log_fn("Google Drive cache disabled (USE_DRIVE_CACHE=False); downloading fresh files into this VM.")
+        return ""
+    cache_dir = config.get("CACHE_DIR") or DEFAULT_CACHE_DIR
+    if not isinstance(cache_dir, str) or not os.path.isabs(cache_dir):
+        raise ValueError("CACHE_DIR must be an absolute path (for example /content/drive/MyDrive/heretic-qwen-cache).")
+    if cache_dir.startswith("/content/drive") and not os.path.isdir("/content/drive/MyDrive"):
+        try:
+            from google.colab import drive
+            log_fn("Mounting Google Drive for persistent model & runtime cache...")
+            drive.mount("/content/drive", force_remount=False)
+        except Exception as err:
+            log_fn(f"Google Drive could not be mounted ({err}); continuing without Drive cache.")
+            return ""
+    if os.path.isdir(cache_dir):
+        log_fn(f"Google Drive cache directory found: {cache_dir}")
+        return cache_dir
+    log_fn(f"No cache directory at {cache_dir} yet. Run heretic-qwen-colab-cache.ipynb once on a CPU runtime to create it; downloading directly for now.")
+    return ""
+
+
 def models_dir():
     selected = config.get("MODEL_DIR")
     if not isinstance(selected, str) or not os.path.isabs(selected):
@@ -58,97 +201,149 @@ def models_dir():
     return selected, shutil.disk_usage(selected).free
 
 
-def configured_runtime(key):
-    if config.get("CONTEXT") not in (8192, 16384, 24576, 32768, 65536):
-        raise ValueError("Choose a Colab context of 8192, 16384, 24576, 32768 or 65536 tokens.")
+def configured_runtime(key, selected_profile=None):
+    cache_mode = config.get("CACHE_MODE", "auto")
+    if cache_mode not in ("auto", "copy", "symlink"):
+        raise ValueError("Choose CACHE_MODE as 'auto', 'copy' or 'symlink'.")
     source = globals().get("COLAB_RUNTIME_SOURCE")
     if not isinstance(source, str) or "RUNTIME_HOST" not in source:
         raise RuntimeError("The shared runtime is missing. Download the current Colab notebook from your website.")
     runtime = {"__name__": "colab_shared_runtime"}
     exec(compile(source, "<qwen-shared-runtime>", "exec"), runtime)
-    runtime.update({"RELAY": config.get('RELAY') or RELAY, "LAUNCH_TOKEN": key, "RUNTIME_HOST": "colab", "RELAY_HEADER": "x-relay-key",
-                    "STRICT_PROFILE": True, "REPO": MODEL_REPO, "QUANT": MODEL_QUANT, "FALLBACK_QUANT": MODEL_QUANT,
-                    "CONTEXTS": [n for n in (65536, 32768, 24576, 16384, 8192) if n <= config["CONTEXT"]], "BATCH_SIZE": BATCH_SIZE,
-                    "AGENT_ONLY": False, "CACHE_ID": "", "KNOWN_VISION": None, "models_dir": models_dir,
-                    "USER_AGENT": "heretic-qwen-colab/2", "STARTED": time.time()})
-    runtime["discover_cache"] = lambda **kwargs: None
-    # Bind Python defaults as well as globals: the shared downloader was defined for Kaggle's repo.
+
+    profile = selected_profile or {**PROFILES["9b-q6"], "key": "9b-q6", "contexts": [32768, 24576, 16384, 8192], "profile_id": "colab:9b-q6:kv-q8_0:b128"}
+    repo = profile["repo"]
+    revision = profile["revision"]
+    quant = profile["quant"]
+    pinned_files = list(profile["files"])
+
+    runtime.update({
+        "RELAY": config.get("RELAY") or RELAY,
+        "LAUNCH_TOKEN": key,
+        "RUNTIME_HOST": "colab",
+        "RELAY_HEADER": "x-relay-key",
+        "STRICT_PROFILE": True,
+        "REPO": repo,
+        "QUANT": quant,
+        "FALLBACK_QUANT": quant,
+        "MODEL_SIZE": profile["model_size"],
+        "CONTEXTS": list(profile["contexts"]),
+        "BATCH_SIZE": profile["batch_size"],
+        "PROFILE_ID": profile["profile_id"],
+        "CACHE_ID": "",
+        "CACHE_ROOT": "",
+        "CACHE_MODE": cache_mode,
+        "KNOWN_VISION": None,
+        "models_dir": models_dir,
+        "USER_AGENT": "heretic-qwen-colab/3",
+        "STARTED": time.time(),
+    })
+
+    # Bind the selected profile's pinned Hugging Face repo and revision to the downloader.
     download, signed = runtime["download"], runtime["signed_url"]
-    runtime["download"] = lambda files, dest_for, repo=MODEL_REPO, **kwargs: download(files, dest_for, repo=repo, **kwargs)
-    def signed_url(name, repo=MODEL_REPO):
-        if repo != MODEL_REPO: return signed(name, repo)
-        request = urllib.request.Request(f"https://huggingface.co/{repo}/resolve/{MODEL_REVISION}/{name}", headers={"range": "bytes=0-0", "user-agent": runtime["USER_AGENT"]})
-        with urllib.request.urlopen(request, timeout=60) as response: return response.geturl()
+    runtime["download"] = lambda files, dest_for, repo=repo, **kwargs: download(files, dest_for, repo=repo, **kwargs)
+
+    def signed_url(name, target_repo=repo):
+        if target_repo != repo:
+            return signed(name, target_repo)
+        request = urllib.request.Request(
+            f"https://huggingface.co/{target_repo}/resolve/{revision}/{name}",
+            headers={"range": "bytes=0-0", "user-agent": runtime["USER_AGENT"]},
+        )
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return response.geturl()
+
     runtime["signed_url"] = signed_url
-    def model_files(quant):
-        if quant != MODEL_QUANT: raise ValueError("Unexpected Colab precision.")
-        tree = runtime["http"]("GET", f"https://huggingface.co/api/models/{MODEL_REPO}/tree/{MODEL_REVISION}")
-        names = [f"Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-{quant}.gguf", "mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf"]
-        files = [next(item for item in tree if item.get("path") == name and item.get("lfs")) for name in names]
-        return [(item["path"], item["lfs"]["oid"], item["lfs"]["size"]) for item in files]
+
+    def model_files(requested_quant):
+        if requested_quant != quant:
+            raise ValueError("Unexpected Colab precision.")
+        return list(pinned_files)
+
     runtime["model_files"] = model_files
+
     def load_profile():
         for context in runtime["CONTEXTS"]:
-            runtime["report"]("loading", f"Loading Qwen 9B Q6_K at {context:,} context tokens")
+            runtime["report"]("loading", f"Loading {profile['label']} at {context:,} context tokens")
             try:
-                if runtime["load"](context): return context
-            except Exception as error: runtime["log"]("GPU fit check: " + runtime["public"](str(error)))
-            runtime["log"](f"{context:,} tokens did not fit fully on GPU; trying a smaller context with the same 9B Q6_K model.")
-        raise RuntimeError("Qwen 9B Q6_K could not fit entirely on this Colab GPU, even at 8,192 context tokens. Free GPU memory or reconnect a GPU runtime; no CPU fallback was used.")
+                if runtime["load"](context):
+                    return context
+            except Exception as error:
+                runtime["PROFILE_ID"] = ""
+                runtime["log"]("GPU fit check: " + runtime["public"](str(error)))
+            runtime["log"](f"{context:,} tokens did not fit fully on GPU; trying a smaller context with the same {profile['label']} model.")
+        raise RuntimeError(
+            f"{profile['label']} could not fit entirely on this Colab GPU, even at {runtime['CONTEXTS'][-1]:,} context tokens. "
+            "Free GPU memory or select a larger Colab GPU; no CPU fallback was used."
+        )
+
     runtime["load_best"] = load_profile
     return runtime
 
 
 def preflight(runtime):
     machine = gpus()
-    if not machine:
-        raise RuntimeError("No GPU found. Select a GPU runtime in Colab. Qwen 9B requires enough free GPU memory.")
-    files = runtime["model_files"](MODEL_QUANT)
-    weights = sum(size for _name, _sha, size in files)
-    available = sum(memory for _name, memory in machine) * 1024 * 1024
-    if available < weights + 1024 * 1024 * 1024:
-        raise RuntimeError(f"Qwen 9B Q6_K cannot fit: {available / 1e9:.1f} GB GPU memory is free, while selected model files alone need {weights / 1e9:.1f} GB before context and runtime overhead. Free GPU memory or select a GPU with more memory. The 9B model was not downloaded.")
-    runtime["log"]("Colab profile: Qwen 9B Q6_K, up to 32,768 context by default, batch 128, q8_0 KV; chat, vision and Images mode.")
-    runtime["log"]("Model-file memory preflight passed. Context is measured on this GPU and reduced only if needed; model precision stays Q6_K.")
-    def exact_files(quant):
-        if quant != MODEL_QUANT:
-            raise ValueError("Unexpected precision.")
-        return files
-    runtime["model_files"] = exact_files
-    return machine
+    selected = select_profile(machine, requested=config.get("PROFILE", "auto"), max_context=config.get("CONTEXT"))
+    return machine, selected
 
 
 def main():
     global RELAY_KEY, RELAY
     RELAY = configured_relay()
     RELAY_KEY = relay_key()
-    runtime = configured_runtime(RELAY_KEY)
-    reporter = runtime["NotebookLogReporter"](RELAY, "colab", headers={"x-relay-key": RELAY_KEY}, secrets=(RELAY_KEY,))
-    runtime["OPLOG"] = reporter
-    runtime["NotebookLogReporter"] = lambda *args, **kwargs: reporter
-    registered_target = None
-    original_relay = runtime["relay"]
-    def tracked_relay(method, route, body=None, **kwargs):
-        nonlocal registered_target
-        if method == "POST" and route == "/_relay/register" and isinstance(body, dict): body = {**body, "model_size": "9B"}
-        result = original_relay(method, route, body, **kwargs) if body is not None else original_relay(method, route, **kwargs)
-        if method == "POST" and isinstance(body, dict):
-            if route == "/_relay/register": registered_target = body.get("target")
-            elif route == "/_relay/unregister" and body.get("target") == registered_target: registered_target = None
-        return result
-    runtime["relay"] = tracked_relay
-    started = []
-    original_popen = subprocess.Popen
-    def tracked_popen(*args, **kwargs):
-        child = original_popen(*args, **kwargs)
-        started.append(child)
-        return child
-    runtime["subprocess"] = types.SimpleNamespace(**{name: getattr(subprocess, name) for name in dir(subprocess) if name != "Popen"}, Popen=tracked_popen)
+    # Validate credentials and start live operational logging immediately.
+    probe_runtime = configured_runtime(RELAY_KEY)
+    reporter = probe_runtime["NotebookLogReporter"](
+        RELAY, "colab", headers={"x-relay-key": RELAY_KEY},
+        secrets=(RELAY_KEY, probe_runtime["WEB_KEY"], probe_runtime["CONTROL_KEY"]),
+    )
+    probe_runtime["OPLOG"] = reporter
     final_status = "COMPLETE"
+    registered_target = None
+    runtime = probe_runtime
+    started = []
+
     try:
-        runtime["relay"]("GET", "/_relay/command")
-        runtime["report"]("installing", "Checking GPU capacity for the Colab Qwen 9B profile")
-        preflight(runtime)
+        probe_runtime["relay"]("GET", "/_relay/command")
+        probe_runtime["report"]("installing", "Checking Colab GPU and selecting model profile")
+        machine, selected = preflight(probe_runtime)
+        runtime = configured_runtime(RELAY_KEY, selected)
+        runtime["OPLOG"] = reporter
+        runtime["NotebookLogReporter"] = lambda *args, **kwargs: reporter
+        reporter.secrets = tuple(set(reporter.secrets) | {runtime["WEB_KEY"], runtime["CONTROL_KEY"]})
+        runtime["log"](f"GPU detected: {selected['gpu_summary']}")
+        runtime["log"](
+            f"Colab profile: {selected['label']}, up to {selected['contexts'][0]:,} context, "
+            f"batch {selected['batch_size']}, q8_0 KV; chat, vision, web search, Images and OpenCode."
+        )
+        cache_dir = mount_drive_cache(runtime["log"])
+        runtime["CACHE_ROOT"] = cache_dir
+
+        original_relay = runtime["relay"]
+
+        def tracked_relay(method, route, body=None, **kwargs):
+            nonlocal registered_target
+            result = original_relay(method, route, body, **kwargs) if body is not None else original_relay(method, route, **kwargs)
+            if method == "POST" and isinstance(body, dict):
+                if route == "/_relay/register":
+                    registered_target = body.get("target")
+                elif route == "/_relay/unregister" and body.get("target") == registered_target:
+                    registered_target = None
+            return result
+
+        runtime["relay"] = tracked_relay
+
+        original_popen = subprocess.Popen
+
+        def tracked_popen(*args, **kwargs):
+            child = original_popen(*args, **kwargs)
+            started.append(child)
+            return child
+
+        runtime["subprocess"] = types.SimpleNamespace(
+            **{name: getattr(subprocess, name) for name in dir(subprocess) if name != "Popen"},
+            Popen=tracked_popen,
+        )
         runtime["main"]()
     except KeyboardInterrupt:
         runtime["log"]("Colab was stopped from the notebook")
@@ -161,19 +356,25 @@ def main():
         runtime["report"]("failed", runtime["public"](message))
         runtime["log"](message)
     finally:
-        if registered_target:
-            try: original_relay("POST", "/_relay/unregister", {"target": registered_target})
-            except Exception: pass
+        if registered_target and not runtime.get("SIGNED_OFF"):
+            try:
+                runtime["sign_off"](registered_target, "terminated", "It was stopped in the Colab notebook")
+            except Exception:
+                pass
         pictures = runtime.get("PICTURES")
         if pictures is not None:
-            try: pictures.stop()
-            except Exception: pass
+            try:
+                pictures.stop()
+            except Exception:
+                pass
         for child in reversed(started):
             try:
                 if child.poll() is None:
                     child.terminate()
-                    try: child.wait(timeout=10)
-                    except subprocess.TimeoutExpired: child.kill()
+                    try:
+                        child.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
             except Exception:
                 pass
         reporter.finish(final_status, wait=6)

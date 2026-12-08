@@ -5,7 +5,7 @@ import ast
 import pathlib
 import unittest
 
-SOURCE = (pathlib.Path(__file__).resolve().parents[1] / "src" / "kaggle-server.py").read_text(encoding="utf-8")
+SOURCE = (pathlib.Path(__file__).resolve().parents[1] / "src" / "colab-runtime.py").read_text(encoding="utf-8")
 TREE = ast.parse(SOURCE.replace("__LAUNCH_TOKEN__", "'x'"))
 CONSTANTS = {"TUNNEL_RETRY_FIRST_S", "TUNNEL_RETRY_MAX_S", "TUNNEL_GIVE_UP_S"}
 NODES = [n for n in TREE.body if (isinstance(n, ast.FunctionDef) and n.name == "start_tunnel")

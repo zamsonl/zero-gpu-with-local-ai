@@ -704,7 +704,7 @@ kbd.shortcut {
   font-size: 13px;
 }
 
-/* Kaggle GPU time left this week (Kaggle's own count), and when an idle server shuts itself down. */
+/* When an idle Colab server shuts itself down. */
 .meters {
   display: grid;
   gap: 11px;
@@ -761,7 +761,7 @@ kbd.shortcut {
   color: var(--warn);
 }
 
-/* When the Kaggle allowance resets, in the viewer's time. */
+/* Optional secondary note under a sidebar meter. */
 .meter-note {
   color: var(--label-3);
   font-size: 11px;
@@ -1062,7 +1062,7 @@ kbd.shortcut {
   background: var(--fill-2);
 }
 
-/* With Kaggle set up, the header button starts the server: a power glyph instead of "opens elsewhere". */
+/* In Start mode, the header button shows a power glyph instead of "opens elsewhere". */
 .colab-link .start-icon,
 .colab-link[data-mode="start"] .colab-icon {
   display: none;
@@ -4679,7 +4679,7 @@ dialog.viewer::backdrop {
   }
 }
 
-/* ---------------------------------------------------------------- the Start chooser: Kaggle or Colab */
+/* ---------------------------------------------------------------- the Google Colab Start popover */
 
 .popover-panel.host-popover {
   width: min(360px, calc(100vw - 16px));

@@ -1,13 +1,13 @@
 """
-Builds notebooks/kaggle.ipynb and notebooks/colab.ipynb from server/server.py.
+Builds notebooks/colab.ipynb from server/server.py.
 
-    python tools/build_notebooks.py            # write both notebooks
-    python tools/build_notebooks.py --check    # only check: exit 1 if either is out of date
-    python tools/build_notebooks.py --out DIR  # write them somewhere else
+    python tools/build_notebooks.py            # write the Colab notebook
+    python tools/build_notebooks.py --check    # only check: exit 1 if out of date
+    python tools/build_notebooks.py --out DIR  # write it somewhere else
 
 Run it again whenever server/server.py changes. The same server.py always gives the same bytes.
 
-Each notebook has three cells: how to run it on that platform, the CONFIG settings (one entry per
+The notebook has three cells: how to run it on Google Colab, the CONFIG settings (one entry per
 key of server.py's DEFAULTS, with its default value), and server.py itself, unchanged.
 """
 
@@ -20,18 +20,18 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SERVER = ROOT / "server" / "server.py"
 OUT = ROOT / "notebooks"
-PLATFORMS = ("kaggle", "colab")
+PLATFORMS = ("colab",)
 
-TITLE = "Quick Start: run Qwen, open the chat"
+TITLE = "Quick Start: run Qwen on Google Colab"
 COLAB_TITLE = '#@title The server (no need to change anything here) { display-mode: "form" }'
 
 # One line per setting. A key server.py adds later and this list doesn't know yet gets the first
 # sentence of its comment in server.py instead.
 COMMENTS = {
-    "MODEL": '"auto" is {auto_label}, in the size that fits this GPU. Other choices are listed below.',
+    "MODEL": '"auto" is {auto_label}, in the size that fits your Colab GPU (T4, L4 or A100). Other choices are listed below.',
     "LABEL": "The name the chat app shows for the model. Empty: worked out from MODEL.",
     "CONTEXT": 'Tokens of conversation the model keeps in mind. "auto": the most that fits on the GPU, or a number like 16384.',
-    "IDLE_MINUTES": "Shut down after this many minutes without a message, to save GPU time. 0: run until the session ends.",
+    "IDLE_MINUTES": "Shut down after this many minutes without a message, to save GPU compute units. 0: run until the session ends.",
     "KEY": "The key the chat needs. Empty: your NO_GPU_KEY secret if you added one, else a new random key each run.",
     "APP_URL": "The chat app the ready link opens. Your own copy of web/index.html works too.",
 }
@@ -39,86 +39,47 @@ COMMENTS = {
 MODEL_EXAMPLES = """\
 # Other models to try. Any Ollama library name (ollama.com/library) or GGUF on Hugging Face
 # ("hf.co/<user>/<repo>:<quant>") works. Roughly, the model plus a few GB for the conversation
-# has to fit in GPU memory: up to about 13 GB of model on one T4 (Colab, 15 GB), and up to
-# about 25 GB on two T4s (Kaggle, 30 GB). Bigger ones spill onto the CPU and get very slow.
+# has to fit in GPU memory: up to about 13 GB of model on a free T4 (15 GB), up to about 20 GB
+# on an L4 (24 GB), and up to 35+ GB on an A100 (40-80 GB). Bigger ones spill onto CPU and slow down.
 #
-#   "MODEL": "qwen3:14b",                            # 9.3 GB, fits one T4
-#   "MODEL": "gemma3:12b",                           # 8.2 GB, fits one T4, reads pictures
-#   "MODEL": "hf.co/unsloth/Qwen3-14B-GGUF:Q4_K_M",  # 9.0 GB, fits one T4
-#   "MODEL": "qwen3:32b",                            # 20 GB, needs two T4s
-#   "MODEL": "gemma3:27b",                           # 17 GB, needs two T4s, reads pictures
-#   "MODEL": "hf.co/unsloth/Qwen3-32B-GGUF:Q4_K_M",  # 19.8 GB, needs two T4s
+#   "MODEL": "qwen3:14b",                            # 9.3 GB, fits free T4 (15 GB)
+#   "MODEL": "gemma3:12b",                           # 8.2 GB, fits free T4, reads pictures
+#   "MODEL": "hf.co/unsloth/Qwen3-14B-GGUF:Q4_K_M",  # 9.0 GB, fits free T4
+#   "MODEL": "qwen3:32b",                            # 20 GB, fits L4 (24 GB) or A100
+#   "MODEL": "gemma3:27b",                           # 17 GB, fits L4 (24 GB) or A100, reads pictures
+#   "MODEL": "hf.co/unsloth/Qwen3-32B-GGUF:Q4_K_M",  # 19.8 GB, fits L4 (24 GB) or A100
 #
-# Larger models may not fit the available GPUs.
-"""
-
-KAGGLE_INTRO = """\
-# {title}
-
-> Caution: Quick Start has no compaction, model/runtime caching or local coding agent. For those features use Advanced Setup: https://github.com/zamsonl/zero-gpu-with-local-ai/blob/main/docs/SETUP.md
-
-This notebook runs a large open model on eligible Kaggle GPUs (two T4s, with 30 GB of memory between them) and prints a link for chatting with it from your browser or terminal. By default it runs {auto_label}, in the size that fits two T4s. You can pick a different model in the next cell.
-
-**Before the first run**
-
-1. Use a Kaggle account with a verified phone number (account Settings, then Phone verification). Kaggle only gives GPUs and internet access to verified accounts. Kaggle's phone verification often fails (no code arrives, or it says too many requests): don't keep retrying, submit a request on Kaggle's help form at https://www.kaggle.com/contact and ask them to verify your account.
-2. In the notebook's **Settings** panel, set **Accelerator** to **GPU T4 x2** and turn **Internet** on.
-3. Optional: to keep the same key from one session to the next, open **Add-ons → Secrets**, add a secret named `NO_GPU_KEY` with any long random value, and attach it to this notebook. Without it you get a new key every session.
-
-**Run it** in one of two ways:
-
-- Press **Run All** and watch the output here. Keep this tab open while you chat.
-- Or use **Save Version**, choose **Save & Run All (Commit)** and save. It runs in the background, so you can close the tab. The link shows up in the run's log: open **View Active Events** (bottom left), then that run's log. Keep the notebook private, because the log contains your key.
-
-**When it's ready**, after a few minutes (most of it is the model download), the output says READY. Click **Open the chat**, or copy the link under it. The link carries the server address and the key, so don't share it.
-
-**Save your GPU hours.** Check your Kaggle GPU allowance and session limits in your account. When you're done, use **Shut the server down** in the chat's menu (top right), or {idle_timer}. If you used Run All, also stop the session with the power button at the top right, because Kaggle counts the hours until the session itself ends.
+# Larger models may not fit the selected GPU.
 """
 
 COLAB_INTRO = """\
 # {title}
 
-> Caution: Quick Start has no compaction, model/runtime caching or local coding agent. For those features use Advanced Setup: https://github.com/zamsonl/zero-gpu-with-local-ai/blob/main/docs/SETUP.md
+> Caution: Quick Start has no compaction, persistent Google Drive caching, image generation or local coding agent. For persistent Drive caching (no redownloading on every fresh VM) and the full workspace, use Advanced Setup: https://github.com/zamsonl/zero-gpu-with-local-ai/blob/main/docs/SETUP.md
 
-This notebook runs a large open model on Colab's free T4 GPU (15 GB of memory) and prints a link for chatting with it from your browser or terminal. By default it runs {auto_label}, in the smaller size that fits one T4. You can pick a different model in the next cell.
+This notebook runs a large open model on a Google Colab GPU and prints a link for chatting with it from your browser or terminal. By default `MODEL = "auto"` picks **{auto_label}** sized for whichever GPU you choose:
 
-**Please read this first.** Colab's free tier doesn't allow every use. Its FAQ lists using a web UI instead of the notebook, and offering web services, among the things free sessions are not for. This setup does both, so Colab may end the session early or limit your account. Kaggle is the recommended way to run this (`kaggle.ipynb` in the same folder, which also gets two GPUs). If you use Colab anyway, it's at your own risk.
+- **T4 GPU (16 GB, free tier):** `IQ3_M` (up to 32K context)
+- **L4 GPU (24 GB, Google AI Pro / Colab Pro):** `Q4_K_P` (up to 65K context)
+- **A100 GPU (40–80 GB, Google AI Pro / Colab Pro):** `Q5_K_P` (up to 98K context)
+
+**Tip — Google AI Pro (student price ~RM 24/month):** If you are a student, **Google AI Pro** is around **RM 24/month** in Malaysia (pricing and student eligibility vary by region) and gives you access to much better Colab GPUs (**L4 24 GB** and **A100 40–80 GB**), more compute units, and extra Google Drive storage for caching models in Advanced Setup. Free T4 still works if you just want to try it.
 
 **Steps**
 
-1. **Runtime → Change runtime type**, pick **T4 GPU** and save. Free T4s aren't always available. If Colab can't give you one, try again later.
-2. Optional: to keep the same key from one session to the next, click the key icon in the left sidebar (Secrets), add a secret named `NO_GPU_KEY` with any long random value, and turn on **Notebook access**. Without it you get a new key every session.
+1. **Runtime → Change runtime type**, pick **T4 GPU** (free tier) or **L4 / A100 GPU** (Google AI Pro / Colab Pro), and save. Free T4s aren't always available; if Colab can't give you one, try again later.
+2. Optional: to keep the same key from one session to the next, click the key icon in the left sidebar (**Secrets**), add a secret named `NO_GPU_KEY` with any long random value, and turn on **Notebook access**. Without it you get a new key every session.
 3. **Runtime → Run all**. If Colab warns that the notebook wasn't written by Google, choose **Run anyway**. Keep this tab open while you chat.
 
-**When it's ready**, after a few minutes (most of it is the model download), the output says READY. Click **Open the chat**, or copy the link under it. The link carries the server address and the key, so don't share it.
+**When it's ready**, after a few minutes (most of it is the model download), the output says `READY`. Click **Open the chat**, or copy the link under it. The link carries the server address and the key, so don't share it.
 
-**When you're done**, use **Shut the server down** in the chat's menu (top right), or {idle_timer}. Either way the notebook gives the GPU back to Colab.
+**When you're done**, use **Shut the server down** in the chat's menu (top right), or {idle_timer}. Either way the notebook gives the GPU back to Colab so it stops using compute units. Check Colab's official FAQ and terms for runtime limits and permitted use.
 """
-
-KAGGLE_METADATA = {
-    "kaggle": {
-        "accelerator": "nvidiaTeslaT4",
-        "dataSources": [],
-        "isGpuEnabled": True,
-        "isInternetEnabled": True,
-        "language": "python",
-        "sourceType": "notebook",
-    },
-    "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
-    "language_info": {
-        "codemirror_mode": {"name": "ipython", "version": 3},
-        "file_extension": ".py",
-        "mimetype": "text/x-python",
-        "name": "python",
-        "nbconvert_exporter": "python",
-        "pygments_lexer": "ipython3",
-    },
-}
 
 COLAB_METADATA = {
     "accelerator": "GPU",
     "colab": {"gpuType": "T4", "name": "no-gpu-local-ai.ipynb", "provenance": []},
-    "kernelspec": {"display_name": "Python 3", "name": "python3"},
+    "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
     "language_info": {"name": "python"},
 }
 
@@ -225,12 +186,7 @@ def notebook(platform, server_text):
     auto_label = read_constant(server_text, "AUTO_LABEL", "the uncensored Qwen 3.8 27B")
     words = {"title": TITLE, "auto_label": auto_label, "idle_timer": idle_timer(defaults)}
     settings = code_cell("settings", config_source(defaults, auto_label))
-    if platform == "kaggle":
-        intro = markdown_cell("intro", KAGGLE_INTRO.format(**words))
-        # Collapsed in the editor (source_hidden) and in Kaggle's viewer (_kg_hide-input).
-        server = code_cell("server", server_text, {"_kg_hide-input": True, "jupyter": {"source_hidden": True}})
-        metadata = KAGGLE_METADATA
-    elif platform == "colab":
+    if platform == "colab":
         intro = markdown_cell("intro", COLAB_INTRO.format(**words))
         # The #@title line plus cellView "form" shows the cell as its title, with the code folded away.
         server = code_cell("server", COLAB_TITLE + "\n" + server_text, {"cellView": "form"})
@@ -246,7 +202,7 @@ def render(nb):
 
 
 def build(server_path=SERVER):
-    """{file name: bytes} for both notebooks."""
+    """{file name: bytes} for the Quick Start notebook."""
     text = read_server(server_path)
     return {f"{platform}.ipynb": render(notebook(platform, text)) for platform in PLATFORMS}
 

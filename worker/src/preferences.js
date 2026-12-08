@@ -1,6 +1,6 @@
-// Model preferences shared by every device and the terminal client: custom instructions, sampling
-// overrides and how much of the conversation is sent as context. Stored as one D1 `state` row
-// (k='preferences'). Per-device choices (text size, theme, Enter behaviour) live in the browser.
+// Model preferences shared by every device and the local helper: custom instructions, sampling
+// overrides, conversation memory, Colab notebook link and idle shutdown. Stored as one D1 `state`
+// row (k='preferences'). Per-device choices (text size, theme, Enter behaviour) live in the browser.
 //
 //   GET /v1/settings  → { settings, defaults, limits }
 //   PUT /v1/settings  → { settings }   body: any subset of the fields; null resets one to default
@@ -10,11 +10,8 @@ import { nowIso } from "./util.js";
 
 const KEY = "preferences";
 const LEGACY_HISTORY_DEFAULT = 42_000;
-/** How long a Kaggle server waits without a request before it shuts itself down (saves GPU hours). */
+/** How long a Colab server waits without a request before it shuts itself down. */
 export const DEFAULT_IDLE_MINUTES = 45;
-/** How long a Kaggle start may wait in Kaggle's GPU queue before the page cancels it. */
-export const DEFAULT_QUEUE_MINUTES = 30;
-const KAGGLE_NOTEBOOK = /^https:\/\/(?:www\.)?kaggle\.com\/code\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,120})(?:[/?#].*)?$/;
 
 export const LIMITS = Object.freeze({
   system_prompt: { maxChars: 8_000 },
@@ -22,8 +19,7 @@ export const LIMITS = Object.freeze({
   max_reply_tokens: { min: 256, max: 32_768 },
   history_chars: { min: 4_000, max: 400_000 },
   idle_minutes: { min: 10, max: 720, off: 0 },
-  queue_timeout_minutes: { min: 5, max: 240, off: 0 },
-  kaggle_url: { maxChars: 300 },
+  colab_url: { maxChars: 300 },
 });
 
 /** Defaults: no instructions, the recommended sampling for each mode, memory sized to the server. */
@@ -34,8 +30,7 @@ export function defaultPreferences(env) {
     max_reply_tokens: null, // null: 32768 thinking / 16384 without on large contexts; 10240 / 4096 on small ones
     history_chars: null, // null: as much as fits the server's context (see prompt.js historyBudget)
     idle_minutes: null, // null: DEFAULT_IDLE_MINUTES; 0: never shut down on its own
-    queue_timeout_minutes: null, // null: DEFAULT_QUEUE_MINUTES; 0: wait in Kaggle's queue as long as it takes
-    kaggle_url: "", // the Kaggle notebook the Open button goes to; "" falls back to KAGGLE_URL
+    colab_url: "", // the Colab notebook Open Colab goes to; "" falls back to COLAB_URL
   };
 }
 
@@ -103,25 +98,28 @@ function validate(key, value) {
       return number(key, value, LIMITS.history_chars, { integer: true });
     case "idle_minutes":
       return value === LIMITS.idle_minutes.off ? 0 : number(key, value, LIMITS.idle_minutes, { integer: true });
-    case "queue_timeout_minutes":
-      return value === LIMITS.queue_timeout_minutes.off ? 0 : number(key, value, LIMITS.queue_timeout_minutes, { integer: true });
-    case "kaggle_url":
-      return kaggleNotebook(value);
+    case "colab_url":
+      return colabNotebook(value);
   }
   throw badRequest(`Unknown setting: ${key}.`);
 }
 
-/**
- * "" clears it; otherwise a kaggle.com/code/<user>/<notebook> link, kept as the notebook's page (its
- * runs, logs and Edit button). Never the editor itself: opening that starts a GPU session.
- */
-function kaggleNotebook(value) {
-  if (typeof value !== "string") throw badRequest('"kaggle_url" must be a link.');
+/** "" clears it; otherwise a valid https://colab.research.google.com/... URL. */
+function colabNotebook(value) {
+  if (typeof value !== "string") throw badRequest('"colab_url" must be a link.');
   const link = value.trim();
   if (!link) return "";
-  const match = link.length <= LIMITS.kaggle_url.maxChars && KAGGLE_NOTEBOOK.exec(link);
-  if (!match) throw badRequest("The Kaggle link should look like https://www.kaggle.com/code/your-name/your-notebook.");
-  return `https://www.kaggle.com/code/${match[1]}/${match[2]}`;
+  if (link.length > LIMITS.colab_url.maxChars) throw tooLarge(`"colab_url" is longer than ${LIMITS.colab_url.maxChars} characters.`);
+  let parsed;
+  try {
+    parsed = new URL(link);
+  } catch {
+    throw badRequest("The Colab link should look like https://colab.research.google.com/drive/...");
+  }
+  if (parsed.protocol !== "https:" || parsed.hostname !== "colab.research.google.com" || parsed.username || parsed.password) {
+    throw badRequest("The Colab link should look like https://colab.research.google.com/drive/...");
+  }
+  return parsed.href;
 }
 
 function number(key, value, { min, max }, { integer }) {

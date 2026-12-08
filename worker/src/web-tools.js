@@ -158,7 +158,7 @@ export async function webSearch(query, { base = null, fetchImpl = fetch, signal 
 
 /**
  * A `fetch` that makes web requests from the notebook's network (its /_web/fetch route,
- * kaggle-web.py) instead of Cloudflare's, which search engines and many sites refuse. It answers
+ * colab-web.py) instead of Cloudflare's, which search engines and many sites refuse. It answers
  * like `fetch` with the site's own status, content type, Location and body, so every rule here
  * still applies. The notebook's own refusal (not a public address) is a WebToolError; a notebook
  * that cannot be reached or has no such route falls back to `direct`.

@@ -172,7 +172,7 @@ test("connects and prints a short header", async () => {
   const result = await runChat(home, connect(shared));
   assert.equal(result.code, 0, result.output);
   assert.match(result.stdout, new RegExp(LABEL.replace(/[()]/g, "\\$&")));
-  assert.match(result.stdout, /Kaggle on 2× T4/);
+  assert.match(result.stdout, /Colab on L4/);
   assert.match(result.stdout, /32K context/);
   assert.match(result.stdout, /pictures on/);
   assert.match(result.stdout, /thinking: balanced/);
@@ -229,7 +229,7 @@ test("the whole link works as the argument, and the server is reused next time",
   assert.equal(readConfig(home).server, shared.url);
   const again = await runChat(home, []);
   assert.equal(again.code, 0, again.output);
-  assert.match(again.stdout, /Kaggle on 2× T4/);
+  assert.match(again.stdout, /Colab on L4/);
   assertNoKey(first, shared.key);
   assertNoKey(again, shared.key);
 

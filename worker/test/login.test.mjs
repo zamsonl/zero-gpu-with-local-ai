@@ -17,7 +17,7 @@ const PASSWORD = "made-up-test-password-73";
 const PIN = "4826";
 const COOKIE = "__Host-qwen_session";
 const COMMAND = "npx wrangler secret put OWNER_PASSWORD";
-const COMMON = { auth: "login", ownerUsername: USERNAME, vars: { TIMING_SCALE: "0.05", KAGGLE_CACHE_DATASET: "", KAGGLE_CACHE_ID: "" } };
+const COMMON = { auth: "login", ownerUsername: USERNAME, vars: { TIMING_SCALE: "0.05" } };
 const STACKS = {
   main: { port: 8950, mockPort: 11950, state: ".test-state/login-main", ownerPassword: PASSWORD },
   pin: { port: 8951, mockPort: 11951, state: ".test-state/login-pin", ownerPassword: PIN },
@@ -339,15 +339,12 @@ describe("route gate", () => {
     chat = await createChat(stacks.main, { "x-relay-key": RELAY_KEY });
   });
 
-  // Every /v1 route the Worker serves, except the public ones and logout-all (tested above).
+  // Every /v1 route the Worker serves, except the public ones, relay-key-only helper routes and logout-all.
   const routes = () => [
-    ["POST", "/v1/agent/step", { messages: [{ role: "user", content: "no" }] }],
     ["GET", "/v1/config"],
     ["GET", "/v1/status"],
     ["POST", "/v1/context", { draft: "hello" }],
     ["POST", "/v1/stop"],
-    ["POST", "/v1/server/start"],
-    ["POST", "/v1/server/cancel-start"],
     ["GET", "/v1/server/log"],
     ["POST", "/v1/server/shutdown"],
     ["POST", "/v1/server/mode", { mode: "nonsense" }],
@@ -397,7 +394,7 @@ describe("route gate", () => {
       const own = await call(stacks.main, method, pathname, { body, headers: { cookie }, origin: true });
       const label = `${method} ${pathname}`;
       assert.equal(own.status, key.status, `${label}: ${own.text}`);
-      assert(![401, 403].includes(own.status) || own.json?.error?.code === "own_kaggle_required", `${label}: ${own.text}`);
+      assert(![401, 403].includes(own.status), `${label}: ${own.text}`);
       assert(own.status < 500 || own.json?.error?.code === "offline", `${label}: ${own.text}`);
       seen[label] = own.status;
     }
@@ -405,8 +402,17 @@ describe("route gate", () => {
       assert.equal(seen[label], 200, label);
     }
     assert.equal(seen["POST /v1/chats"], 201);
-    assert.equal(seen["POST /v1/agent/step"], 403, "the old helper route stays retired");
     assert.equal(seen["GET /v1/no-such-route"], 404);
+    // Helper / OpenCode routes require the relay key even when the owner is signed in with a cookie.
+    for (const [method, pathname, body] of [
+      ["GET", "/v1/opencode/models"],
+      ["POST", "/v1/opencode/chat/completions", { messages: [{ role: "user", content: "hi" }] }],
+      ["POST", "/v1/agent/step", { messages: [{ role: "user", content: "no" }] }],
+    ]) {
+      assert.equal((await call(stacks.main, method, pathname, { body, headers: { cookie }, origin: true })).status, 401, pathname);
+      assert.equal((await call(stacks.main, method, pathname, { body })).status, 401, pathname);
+    }
+    assert.equal((await call(stacks.main, "GET", "/v1/opencode/models", { headers: { "x-relay-key": RELAY_KEY } })).status, 200);
   });
 
   test("a cookie alone can't change anything without this site's Origin", async () => {
@@ -474,21 +480,22 @@ describe("route gate", () => {
     }
   });
 
-  test("the local helper's personal-session routes keep their own credentials", async () => {
+  test("OpenCode and coding-agent routes require the relay key and retired personal-session routes stay gone", async () => {
     const id = "a".repeat(40);
-    const sessions = await call(stacks.main, "POST", "/v1/agent/sessions", { body: { consent: true } });
-    assert.equal(sessions.status, 400);
-    assert.equal(sessions.json.error.code, "personal_token_required");
-    const cache = await call(stacks.main, "POST", "/v1/agent/cache", { body: {} });
-    assert(cache.status >= 400 && cache.status < 500 && cache.json?.error?.sign_in === undefined, cache.text);
-    for (const pathname of [`/_agent/${id}/v1/status`, `/_agent/${id}/v1/models`]) {
-      const res = await call(stacks.main, "GET", pathname, { headers: { cookie } });
+    for (const pathname of ["/v1/opencode/models", "/v1/opencode/chat/completions", "/v1/agent/step"]) {
+      const method = pathname.endsWith("/models") ? "GET" : "POST";
+      const res = await call(stacks.main, method, pathname, { body: method === "POST" ? {} : undefined, headers: { cookie }, origin: true });
       assert.equal(res.status, 401, pathname);
-      assert.equal(res.json.error.code, "personal_session_expired");
+      assert.equal(res.json.error.code, "unauthorized");
     }
-    const callback = await call(stacks.main, "POST", `/_agent-cache/${id}/report`, { body: {} });
-    assert.equal(callback.status, 404);
-    assert.equal(callback.json.error.code, "cache_missing");
+    const bearer = await call(stacks.main, "GET", "/v1/opencode/models", { headers: { authorization: `Bearer ${RELAY_KEY}` } });
+    assert.equal(bearer.status, 200);
+    const withKey = { "x-relay-key": RELAY_KEY };
+    for (const pathname of ["/v1/agent/sessions", "/v1/agent/cache"]) {
+      const res = await call(stacks.main, "POST", pathname, { body: {}, headers: withKey });
+      assert.equal(res.status, 404, pathname);
+    }
+    assert.equal((await call(stacks.main, "POST", `/_agent/${id}/v1/status`, { body: {}, headers: withKey })).status, 405);
   });
 });
 

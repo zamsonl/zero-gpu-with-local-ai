@@ -29,7 +29,7 @@ test('modern Explorer dialog uses fixed STA COM program and paths only in JSON s
   const initialFolder="C:\\Projects\\ç ”ç©¶ O'Brien $(Write-Output surprise); & project";
   const chosen="C:\\Projects\\ç ”ç©¶ O'Brien";
   const f=processFixture({output:JSON.stringify({cancelled:false,path:chosen})});
-  assert.equal(await run(f,{initialFolder,env:{SystemRoot:'C:\\Windows',PATH:'tools',KAGGLE_API_TOKEN:'private-token',OPENCODE_CONFIG:'untrusted',OTHER_PASSWORD:'private'}}),chosen);
+  assert.equal(await run(f,{initialFolder,env:{SystemRoot:'C:\\Windows',PATH:'tools',QWEN_RELAY_KEY:'private-key',OPENCODE_CONFIG:'untrusted',OTHER_PASSWORD:'private'}}),chosen);
   const call=f.calls[0];
   assert.equal(call.command,'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
   assert.equal(call.options.shell,false);assert.equal(call.options.windowsHide,true);assert.deepEqual(call.options.stdio,['pipe','pipe','pipe']);
@@ -39,7 +39,7 @@ test('modern Explorer dialog uses fixed STA COM program and paths only in JSON s
   assert(script.includes('IFileOpenDialog'));assert(script.includes('0x20u | 0x40u'));assert(script.includes('GetDisplayName(0x80058000u'));
   assert(!script.includes('FolderBrowserDialog'));assert(!script.includes('BrowseForFolder'));
   assert.deepEqual(JSON.parse(call.input.toString('utf8')),{initialFolder});
-  assert.equal(call.options.env.KAGGLE_API_TOKEN,undefined);assert.equal(call.options.env.OPENCODE_CONFIG,undefined);assert.equal(call.options.env.OTHER_PASSWORD,undefined);
+  assert.equal(call.options.env.QWEN_RELAY_KEY,undefined);assert.equal(call.options.env.OPENCODE_CONFIG,undefined);assert.equal(call.options.env.OTHER_PASSWORD,undefined);
   assert.equal(call.child.kills,0);
 });
 
@@ -67,10 +67,10 @@ test('native Cancel and owner cancellation return null and never validate folder
 });
 
 test('native failures are actionable and do not reveal raw stderr or exception details',async()=>{
-  for(const options of [{code:1},{error:Error('KGAT_test_private_secret_exception')}]){
+  for(const options of [{code:1},{error:Error('SECRET_test_private_key_exception')}]){
     const f=processFixture(options);
-    const pending=run(f);f.child.stderr.write('KGAT_test_private_token_from_raw_stderr');
-    await assert.rejects(pending,error=>error.code==='FOLDER_PICKER_UNAVAILABLE'&&error.message.includes('Enter the full project folder path')&&!error.message.includes('KGAT_'));
+    const pending=run(f);f.child.stderr.write('SECRET_test_private_key_from_raw_stderr');
+    await assert.rejects(pending,error=>error.code==='FOLDER_PICKER_UNAVAILABLE'&&error.message.includes('Enter the full project folder path')&&!error.message.includes('SECRET_'));
   }
   await assert.rejects(chooseModernFolder({platform:'win32',spawnProcess(){throw Error('raw spawn secret');}}),error=>error.code==='FOLDER_PICKER_UNAVAILABLE'&&!error.message.includes('raw spawn secret'));
 });

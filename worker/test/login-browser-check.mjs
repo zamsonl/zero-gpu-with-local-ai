@@ -23,7 +23,7 @@ const {chromium}=await import(pathToFileURL(path.resolve(process.argv[2])).href)
 const shots=process.argv[3]?path.resolve(process.argv[3]):null;
 if(shots)fs.mkdirSync(shots,{recursive:true});
 const USERNAME='test-owner',PIN='5791';
-const common={auth:'login',ownerUsername:USERNAME,vars:{TIMING_SCALE:'0.05',KAGGLE_CACHE_DATASET:'',KAGGLE_CACHE_ID:''}};
+const common={auth:'login',ownerUsername:USERNAME,vars:{TIMING_SCALE:'0.05'}};
 const [stack,open]=await Promise.all([
   startStack({...common,port:8954,mockPort:11954,state:'.test-state/login-browser',ownerPassword:PIN}),
   startStack({...common,port:8955,mockPort:11955,state:'.test-state/login-browser-open'}),

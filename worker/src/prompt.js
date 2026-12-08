@@ -36,7 +36,7 @@ export function historyBudget(chosen, numCtx, replyTokens) {
 
 /**
  * Qwen's recommended sampling for each mode, with the user's overrides (null keeps the default).
- * Thinking replies get a bigger budget on a server with a big context (Kaggle), where long
+ * Thinking replies get a bigger budget on a server with a big context (L4/A100), where long
  * reasoning would otherwise be cut off before the answer.
  */
 export function sampling(think, numCtx, { temperature = null, max_reply_tokens = null } = {}, numBatch = 512) {

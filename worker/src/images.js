@@ -74,9 +74,9 @@ export function picturesHaveGpu(mode) {
 
 async function requireControlServer(db) {
   const registered = await readTarget(db);
-  if (!registered) throw new HttpError(409, "offline", "No model server is running. Start the Kaggle notebook or the updated Colab notebook first.");
+  if (!registered) throw new HttpError(409, "offline", "No model server is running. Start the Colab notebook first.");
   if (!registered.control) {
-    throw new HttpError(409, "unsupported", "Pictures need the updated Kaggle or Colab runtime, which can switch between chat and pictures.");
+    throw new HttpError(409, "unsupported", "Pictures need the updated Colab runtime, which can switch between chat and pictures.");
   }
   return registered;
 }

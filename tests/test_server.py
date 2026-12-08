@@ -184,9 +184,12 @@ class Choices(unittest.TestCase):
     def test_auto_picks_the_build_for_the_gpus(self):
         server.config["MODEL"] = "auto"
         server.config["LABEL"] = ""
-        model, label = server.resolve_model([("Tesla T4", 15360), ("Tesla T4", 15360)])
+        model, label = server.resolve_model([("NVIDIA A100-SXM4-40GB", 40500)])
         self.assertTrue(model.endswith(":Q5_K_P"))
         self.assertIn("Q5_K_P", label)
+        model, label = server.resolve_model([("NVIDIA L4", 22700)])
+        self.assertTrue(model.endswith(":Q4_K_P"))
+        self.assertIn("Q4_K_P", label)
         model, _ = server.resolve_model([("Tesla T4", 15360)])
         self.assertTrue(model.endswith(":IQ3_M"))
 
@@ -227,8 +230,8 @@ class Choices(unittest.TestCase):
         server.config["CONTEXT"] = "auto"
         try:
             model = f"{server.AUTO_MODEL}:Q5_K_P"
-            self.assertEqual(server.load_best("local-model", model, [("T4", 15360)] * 2, 262144), 65536)
-            self.assertEqual(tried, [81920, 65536])
+            self.assertEqual(server.load_best("local-model", model, [("NVIDIA A100-SXM4-40GB", 40500)], 262144), 65536)
+            self.assertEqual(tried, [98304, 81920, 65536])
             tried.clear()
             self.assertEqual(server.load_best("m", "qwen3:8b", [("T4", 15360)] * 2, 40960), 32768)
             self.assertEqual(tried, [32768], "never past what the model was trained on")
@@ -262,8 +265,8 @@ class StartUp(unittest.TestCase):
         saved = {name: getattr(server, name) for name in ("gpus", "platform", "models_dir", "fetch_direct", "install", "start_ollama", "ready_model", "describe", "load_best", "serve_gatekeeper", "start_tunnel", "announce", "watch", "stop_processes", "release", "log")}
         announced = {}
         try:
-            server.gpus = lambda: [("Tesla T4", 15360), ("Tesla T4", 15360)]
-            server.platform = lambda: "kaggle"
+            server.gpus = lambda: [("NVIDIA A100-SXM4-40GB", 40500)]
+            server.platform = lambda: "colab"
             server.models_dir = lambda: "/tmp/x"
             server.fetch_direct = step("download", 1.0, ("repo", [], "Q5_K_P"))
             server.install = step("install", 0.5)

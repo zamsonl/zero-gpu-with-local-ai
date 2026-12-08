@@ -43,11 +43,6 @@
 //                                      part with a table, chrome outside it), /plain, /redirect
 //                                      (to /article), /loop (redirects forever), /to-local (to 127.0.0.1),
 //                                      /binary (application/octet-stream), /huge (3 MB of text)
-//
-// Kaggle's API (POST /v1/..., bearer "test-kaggle-token"): IntrospectToken, SaveKernel (recorded),
-// DeleteKernel (recorded), GetKernelSessionStatus (setKaggleStatus; counted), ListKernelSessionOutput, the live log stream and
-// GetAcceleratorQuotaStatistics (setKaggleQuota({ used, reserved, total, refresh, fail }), seconds;
-// `fail` answers that HTTP status instead; counted by kaggleQuotaCalls()).
 
 import http from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
@@ -87,15 +82,6 @@ const DEFAULT_BEHAVIOUR = Object.freeze({
   webDelayMs: 0,
 });
 
-export const KAGGLE_TOKEN = "test-kaggle-token";
-
-// The fake Kaggle account: 30 h of GPU a week, 2 h 35 min used, resetting next Saturday 00:00 UTC.
-const DEFAULT_QUOTA = Object.freeze({ used: 9331.6031336, reserved: 0, total: 108000, refresh: "2026-11-28T00:00:00Z", fail: 0 });
-
-function freshKaggle() {
-  return { pushes: [], deletes: [], status: "QUEUED", failureMessage: "", statusCalls: 0, log: "", quota: { ...DEFAULT_QUOTA }, quotaCalls: 0 };
-}
-
 class MockOllama {
   constructor(model) {
     this.model = model;
@@ -113,8 +99,6 @@ class MockOllama {
     this.requests = [];
     this.webRequests = [];
     this.stats = { chatCalls: 0, completed: 0, aborted: 0, failed: 0, active: 0 };
-    // Kaggle's API (api.kaggle.com/v1/...), for the Start button.
-    this.kaggle = freshKaggle();
   }
 
   configure(patch) {
@@ -134,7 +118,6 @@ class MockOllama {
     try {
       if (pathname.startsWith("/__mock/")) return await this.control(req, res, pathname);
       if ((req.method === "GET" || req.method === "POST") && pathname.startsWith("/__web/")) return await this.web(req, res, pathname, searchParams);
-      if (req.method === "POST" && pathname.startsWith("/v1/")) return await this.kaggleApi(req, res, pathname);
       if (this.down) return req.socket.destroy();
       if (req.method === "GET" && pathname === "/api/version") return sendJson(res, { version: "0.12.6-mock" });
       if (req.method === "GET" && pathname === "/api/tags") return sendJson(res, { models: [this.modelInfo()] });
@@ -149,45 +132,6 @@ class MockOllama {
       if (!res.headersSent) sendJson(res, { error: String(err.message ?? err) }, 400);
       else res.destroy();
     }
-  }
-
-  /** Kaggle's API for one user, "tester", whose API token is "test-kaggle-token". */
-  async kaggleApi(req, res, pathname) {
-    if (req.headers.authorization !== `Bearer ${KAGGLE_TOKEN}`) return sendJson(res, { code: 16, message: "Unauthenticated" }, 401);
-    const body = await readJson(req);
-    switch (pathname) {
-      case "/v1/security.OAuthService/IntrospectToken":
-        return sendJson(res, { active: body.token === KAGGLE_TOKEN, username: "tester" });
-      case "/v1/kernels.KernelsApiService/SaveKernel":
-        this.kaggle.pushes.push(body);
-        return sendJson(res, { ref: `/code/${body.slug}`, url: `https://www.kaggle.com/code/${body.slug}`, versionNumber: this.kaggle.pushes.length });
-      case "/v1/kernels.KernelsApiService/DeleteKernel":
-        this.kaggle.deletes.push(body);
-        return sendJson(res, {});
-      case "/v1/kernels.KernelsApiService/GetKernelSessionStatus":
-        this.kaggle.statusCalls++;
-        return sendJson(res, { status: this.kaggle.status, failureMessage: this.kaggle.failureMessage });
-      case "/v1/kernels.KernelsApiService/GetAcceleratorQuotaStatistics": {
-        this.kaggle.quotaCalls++;
-        const { used, reserved, total, refresh, fail } = this.kaggle.quota;
-        if (fail) return sendJson(res, { code: 13, message: "mock: quota unavailable" }, fail);
-        const time = (s) => `${s}s`;
-        return sendJson(res, {
-          quotaRefreshTime: refresh,
-          gpuQuota: { timeUsed: time(used), timeReserved: time(reserved), totalTimeAllowed: time(total), minimumTimeAllowed: time(total), hasEverRun: true },
-          tpuQuota: { timeUsed: "0s", timeReserved: "0s", totalTimeAllowed: "72000s", minimumTimeAllowed: "72000s", hasEverRun: false },
-        });
-      }
-      case "/v1/kernels.KernelsApiService/ListKernelSessionOutput":
-        return sendJson(res, { files: [], log: this.kaggle.log });
-      case "/v1/kernels.KernelsApiService/GetKernelSessionLogsStream": {
-        // A running session's log as Server-Sent Events, ending with Kaggle's sentinel.
-        res.writeHead(200, { "content-type": "text/event-stream" });
-        for (const data of ["live line 1\n", "live line 2\n"]) res.write(`data: ${JSON.stringify({ stream_name: "stdout", time: 1, data })}\n\n`);
-        return res.end("data: END_OF_LOG\n\n");
-      }
-    }
-    return sendJson(res, { message: `no such method ${pathname}` }, 404);
   }
 
   async control(req, res, pathname) {
@@ -547,16 +491,6 @@ export async function startMockOllama({ port = 0, model = DEFAULT_MODEL } = {}) 
     lastChatHeaders: () => mock.lastChatHeaders,
     requests: () => [...mock.requests],
     webRequests: () => [...mock.webRequests],
-    kagglePushes: () => mock.kaggle.pushes,
-    kaggleDeletes: () => mock.kaggle.deletes,
-    setKaggleStatus: (status, failureMessage = "") => Object.assign(mock.kaggle, { status, failureMessage }),
-    setKaggleLog: (log) => Object.assign(mock.kaggle, { log }),
-    kaggleStatusCalls: () => mock.kaggle.statusCalls,
-    setKaggleQuota: (patch) => Object.assign(mock.kaggle.quota, patch),
-    kaggleQuotaCalls: () => mock.kaggle.quotaCalls,
-    resetKaggle: () => {
-      mock.kaggle = freshKaggle();
-    },
     stats: () => ({ ...mock.stats }),
     reset: () => mock.reset(),
     close: () =>

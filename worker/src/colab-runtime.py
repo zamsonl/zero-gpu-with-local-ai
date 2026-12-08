@@ -1,21 +1,9 @@
-# Heretic Qwen server for Kaggle (GPU T4 x2).
+# Heretic Qwen server for Google Colab.
 #
-# The website's Start button pushes this script as a new version of a private Kaggle script and runs
-# it in the background. It reuses a pinned private dataset for Ollama, the tunnel and model files,
-# falling back to installation/downloads if needed. It loads the model with the largest context
-# that stays fully on the two GPUs, checks whether
-# it can see pictures, and registers the tunnel with the relay. Then it serves until the website asks
-# it to stop, nobody has used it for the idle time set in Settings, another server replaces it, or
-# Kaggle's 12-hour limit nears. Each step is reported to the website, which shows it while it starts.
-#
-# It can also make pictures with Qwen-Image 2.1 (ComfyUI, the official int8 files). The chat model and
-# the image model can't share the GPUs, so the website switches the server between the two; while it
-# chats, ComfyUI and the image files are prepared in the background so the first switch is quick.
-# Picture jobs are pulled from the relay and the results pushed back: ComfyUI only listens locally.
-#
-# The relay calls carry a launch token the Worker made for this run (it only lets this script
-# register, report progress, poll for commands and sign off, and expires after 13 hours), so the
-# relay key itself never leaves Cloudflare.
+# Runs Ollama (chat, vision and OpenCode tool calling) and ComfyUI (Images mode) on a Colab GPU,
+# reusing a persistent Google Drive cache built once on a CPU runtime when available, and falling
+# back to fast parallel downloads when a cache is not mounted. Exposes the local model through a
+# trycloudflare tunnel and registers with the Cloudflare Worker relay.
 
 import base64
 import hashlib
@@ -36,43 +24,44 @@ import zlib
 
 RELAY = __RELAY__
 LAUNCH_TOKEN = __LAUNCH_TOKEN__
-# The Worker's key for this run's web route (kaggle-web.py), sent only in /_relay/register.
+# Per-run keys sent only in /_relay/register (stored in D1 target, never sent to browsers).
 WEB_KEY = base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode()
+CONTROL_KEY = os.urandom(32).hex()
 WEB_ROUTES = False
 QUANT = __QUANT__
 CACHE_ID = __CACHE_ID__
 BATCH_SIZE = __BATCH_SIZE__
 PROFILE_ID = __PROFILE_ID__
+MODEL_SIZE = "27B"
 FALLBACK_QUANT = "IQ3_M"
 REPO = "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF"
 MODEL = "qwen3.8-hauhau"
 OLLAMA = "http://127.0.0.1:11434"
 STREAM_PROXY = "http://127.0.0.1:11435"
-USER_AGENT = "heretic-qwen-kaggle/1"
+USER_AGENT = "heretic-qwen-colab/3"
 OLLAMA_LOG = "/tmp/ollama.log"
 OLLAMA_BIN = "ollama"
 CLOUDFLARED_BIN = "cloudflared"
 OPLOG = None
 
 STARTED = time.time()
-# Kaggle ends sessions at 12 hours; sign off cleanly a little before, so the page knows at once.
+# Colab sessions typically end around 12 hours; sign off cleanly before that so the page knows.
 MAX_RUNTIME_S = 11 * 3600 + 45 * 60
-# Tried largest first: the first that stays 100% on the GPUs wins (a bigger one spills to the CPU).
-# The Worker starts the list at the size that fit last time, so later starts skip the trial loads.
+# Tried largest first: the first that stays 100% on GPU wins (a bigger one spills to CPU).
 CONTEXTS = __CONTEXTS__
-# True once a run has seen this build answer about a picture: later runs skip the minute-long check.
+# True once a run has verified vision for this profile: later starts skip the minute-long check.
 KNOWN_VISION = __VISION__
-AGENT_ONLY = False  # Personal coding sessions skip image setup and keep the exact model profile.
-RUNTIME_HOST = "kaggle"
-RELAY_HEADER = "x-launch-token"
-STRICT_PROFILE = False  # Colab parity opts in: never lower precision/context or spill to CPU.
-# GPU use above this (percent, either GPU) counts as the model working on a reply.
+RUNTIME_HOST = "colab"
+RELAY_HEADER = "x-relay-key"
+STRICT_PROFILE = True  # Never silently downgrade precision or spill to CPU.
+CACHE_ROOT = "/content/drive/MyDrive/heretic-qwen-cache"
+CACHE_MODE = "auto"  # "auto" copies from Google Drive FUSE to local SSD; "copy" or "symlink".
+# GPU use above this (percent) counts as the model working on a reply.
 BUSY_GPU_PERCENT = 20
 DOWNLOAD_WORKERS = 16
 CHUNK_BYTES = 128 * 1024 * 1024
-# Written download data stays in memory (page cache) and counts against the session's 32 GB limit:
-# measured on Kaggle 2026-12-02, memory grew ~1.7 GB per GB downloaded and a 20 GB model got the
-# session killed (exit code 137). Each connection flushes what it wrote and drops it every 32 MB.
+# Written download data stays in Linux page cache and counts against container RAM limits:
+# each connection flushes what it wrote and drops it from page cache every 32 MB.
 RELEASE_BYTES = 32 * 1024 * 1024
 
 
@@ -86,14 +75,15 @@ def release_written(f, offset, length):
         os.posix_fadvise(f.fileno(), offset, length, os.POSIX_FADV_DONTNEED)
     except (AttributeError, OSError):
         pass
+
+
 # Polling: often enough that a switch to pictures starts within seconds, and quickly in image mode.
 CHAT_POLL_S = 10
 IMAGE_POLL_S = 2
 TUNNEL_CHECK_S = 30
-# How long the tunnel (or Ollama on this machine) may stay broken, while it is retried, before the
-# run gives up and signs off.
+# How long the tunnel (or Ollama on this machine) may stay broken while retried before signing off.
 TUNNEL_GIVE_UP_S = 10 * 60
-# This many 401s in a row from /_relay/command: a newer run has replaced this run's launch token.
+# This many 401s in a row from /_relay/command: credentials are no longer accepted.
 REPLACED_AFTER_401S = 3
 # Why a server stopped, as it tells the website when it signs off (/_relay/unregister).
 STOP_REASONS = ("idle", "requested", "replaced", "runtime_limit", "tunnel_failed", "crashed", "terminated")
@@ -101,12 +91,12 @@ CURRENT_TARGET = None  # the tunnel address the relay has on file for this run
 SIGNED_OFF = False
 MODELS_DIR = None  # Ollama's model store, kept for a restart
 
-IMAGE_REPO = "abenzerps/Qwen-Image-2.1-Uncensored-Quantized"
+IMAGE_REPO = "Comfy-Org/Qwen-Image-2.1"
 IMAGE_FILES = [
-    ("diffusion_models", "qwen-image-2.1-UC-int8_convrot.safetensors"),
+    ("diffusion_models", "diffusion_models/qwen_image_2.1_int8_convrot.safetensors"),
     ("text_encoders", "text_encoders/qwen3vl_8b_int8_convrot.safetensors"),
     ("vae", "vae/qwen_image_2.1_vae_bf16.safetensors"),
-    ("loras", "qwen-image-2.1-uncensored-lora.safetensors"),
+    ("loras", "loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors"),
 ]
 COMFY_PORT = 8188
 COMFY_LOG = "/tmp/comfyui.log"
@@ -211,7 +201,7 @@ def install(cache=None, runtime_root="/tmp/heretic-runtime"):
             return
         except Exception as err:
             log(f"Runtime cache unavailable ({public(err)}); installing normally")
-    # A downloaded runtime is not the measured immutable profile. Re-probe its fit and vision.
+    # A downloaded runtime is not the measured cached profile. Re-probe its fit and vision.
     PROFILE_ID = ""
     KNOWN_VISION = None
     report("installing", "Installing Ollama and the tunnel")
@@ -279,14 +269,13 @@ def watch_memory(seconds=25 * 60, every=15):
     threading.Thread(target=run, daemon=True).start()
 
 
-# A RAM disk counts against the session's memory: the 20 GB model and Ollama written there got the
-# session killed (exit code 137, Kaggle 2026-12-01). It is only used when no real disk is available.
+# A RAM disk counts against the session's memory: avoid writing gigabytes of model weights there.
 RAM_FILESYSTEMS = ("tmpfs", "ramfs")
 
 
 def models_dir():
-    """Ollama's store on the real disk with the most room (never /kaggle/working, which Kaggle saves)."""
-    roots = [d for d in ("/kaggle/tmp", "/tmp", "/var/tmp", "/root") if os.path.isdir(d)]
+    """Ollama's store on the real local disk with the most room."""
+    roots = [d for d in ("/content", "/tmp", "/var/tmp", "/root") if os.path.isdir(d)]
     disks = [d for d in roots if filesystem_type(d) not in RAM_FILESYSTEMS] or roots
     root = max(disks, key=lambda d: shutil.disk_usage(d).free)
     for d in roots:
@@ -294,6 +283,17 @@ def models_dir():
     path = os.path.join(root, "ollama-models")
     os.makedirs(os.path.join(path, "blobs"), exist_ok=True)
     return path, shutil.disk_usage(root).free
+
+
+def use_cache_copy(cache_root, needed_bytes, free_bytes):
+    """Copy from Google Drive FUSE onto local SSD when space allows, avoiding slow FUSE mmap."""
+    if CACHE_MODE == "copy":
+        return True
+    if CACHE_MODE == "symlink":
+        return False
+    real = os.path.realpath(cache_root)
+    is_drive = real.startswith("/content/drive/") or real == "/content/drive" or "fuse" in filesystem_type(real).lower()
+    return is_drive and free_bytes >= needed_bytes + (4 << 30)
 
 
 def start_ollama(models):
@@ -306,9 +306,7 @@ def start_ollama(models):
         "OLLAMA_KEEP_ALIVE": "-1",
         "OLLAMA_NUM_PARALLEL": "1",
         "OLLAMA_MAX_LOADED_MODELS": "1",
-        # A cold read of the mounted 27B weights can pause longer than Ollama's default 5m.
-        # Keep stall detection bounded without treating slow storage as a smaller GPU fit.
-        "OLLAMA_LOAD_TIMEOUT": "2h" if AGENT_ONLY else "10m",
+        "OLLAMA_LOAD_TIMEOUT": "15m",
         # Files are written into the store while the server runs; don't let it tidy them away.
         "OLLAMA_NOPRUNE": "1",
     }
@@ -428,9 +426,8 @@ def download(files, dest_for, repo=REPO, on_progress=boot_progress, workers=DOWN
 
 def install_manifest(models, files, quant):
     """
-    Registers the downloaded files with Ollama as MODEL, exactly the way `ollama pull` of the same
-    repository stores them (model + vision projector layers, Hugging Face's config), so the model
-    behaves the same as the Colab server's.
+    Registers the downloaded files with Ollama as MODEL, matching `ollama pull` (model + vision
+    projector layers and config).
     """
     (_, model_sha, model_size), (_, projector_sha, projector_size) = files
     try:
@@ -466,7 +463,7 @@ def install_manifest(models, files, quant):
 
 
 def pull_fallback():
-    """The smaller build through `ollama pull`, the way the Colab server gets it."""
+    """The smaller build through `ollama pull` (disabled under STRICT_PROFILE)."""
     source = f"hf.co/{REPO}:{FALLBACK_QUANT}"
     request = urllib.request.Request(
         OLLAMA + "/api/pull",
@@ -497,12 +494,12 @@ def fetch_model(models, free_bytes):
 
 
 def get_model(models, fetched):
-    """Registers the downloaded build with Ollama; the smaller one if anything about it failed."""
+    """Registers the downloaded build with Ollama; never silently downgrades when STRICT_PROFILE is set."""
     try:
         install_manifest(models, fetched.result(), QUANT)
         return QUANT
     except Exception as err:
-        if CACHE_ID or AGENT_ONLY or STRICT_PROFILE:
+        if CACHE_ID or STRICT_PROFILE:
             raise RuntimeError(f"The configured {QUANT} model is unavailable ({public(err)}). Try starting again.") from err
         log(f"{QUANT} unavailable ({public(err)}); using {FALLBACK_QUANT}")
         report("downloading", f"Using the smaller build instead ({public(err)})", 0)
@@ -511,14 +508,12 @@ def get_model(models, fetched):
 
 
 def load(context):
-    """Loads the model at `context`; True when all of it is on the GPUs."""
+    """Loads the model at `context`; True when all of it is on the GPU(s)."""
     mark = os.path.getsize(OLLAMA_LOG) if os.path.exists(OLLAMA_LOG) else 0
     # Match website chat/compaction: changing context-shift later reloads Ollama's runner.
     try:
-        http("POST", OLLAMA + "/api/generate", {"model": MODEL, "prompt": "", "stream": False, "keep_alive": -1, "shift": False, "options": {"num_ctx": context, "num_batch": BATCH_SIZE}}, timeout=7200 if AGENT_ONLY else 1800)
+        http("POST", OLLAMA + "/api/generate", {"model": MODEL, "prompt": "", "stream": False, "keep_alive": -1, "shift": False, "options": {"num_ctx": context, "num_batch": BATCH_SIZE}}, timeout=1800)
     except urllib.error.HTTPError as err:
-        # Only this local, empty-prompt load's bounded JSON error is useful here.
-        # Do not dump an arbitrary response body, request, environment or tunnel URL.
         detail = ""
         try:
             payload = json.loads(err.read(4096).decode("utf-8", "replace"))
@@ -536,15 +531,14 @@ def load(context):
     model = next((m for m in loaded if m.get("name", "").split(":")[0] == MODEL), None)
     if not model:
         return False
-    # How Ollama split the model's layers, from its own log (for the record: what spilled over).
     try:
         with open(OLLAMA_LOG, "rb") as f:
             f.seek(mark)
             layers = re.findall(r"offloaded (\d+)/(\d+) layers to GPU", f.read().decode("utf-8", "replace"))
     except OSError:
         layers = []
-    split = f", {layers[-1][0]}/{layers[-1][1]} layers on the GPUs" if layers else ""
-    log(f"{context} context: {model.get('size_vram', 0) / 1e9:.1f} of {model.get('size', 0) / 1e9:.1f} GB on the GPUs{split}")
+    split = f", {layers[-1][0]}/{layers[-1][1]} layers on the GPU" if layers else ""
+    log(f"{context} context: {model.get('size_vram', 0) / 1e9:.1f} of {model.get('size', 0) / 1e9:.1f} GB on the GPU{split}")
     return model.get("size_vram", 0) >= model.get("size", 1)
 
 
@@ -556,13 +550,10 @@ def load_best():
             if load(context):
                 return context
         except Exception as err:
-            # A timeout or runner failure is not a measurement of the maximum GPU fit.
-            # The actual lower context still registers, but must not teach this profile's cap.
             PROFILE_ID = ""
             log(f"{context} context failed to load: {err}")
-    if AGENT_ONLY or STRICT_PROFILE:
-        raise RuntimeError("The selected Q5_K_P / 98,304-token profile did not fit entirely on the available GPUs. No smaller model or context was substituted.")
-    # Nothing fits entirely: the smallest still works, partly on the CPU.
+    if STRICT_PROFILE:
+        raise RuntimeError(f"Qwen {MODEL_SIZE} {QUANT} did not fit entirely on this Colab GPU, even at {CONTEXTS[-1]:,} context tokens. Free GPU memory or select a larger Colab GPU; no CPU fallback was used.")
     load(CONTEXTS[-1])
     return CONTEXTS[-1]
 
@@ -609,7 +600,7 @@ def sees_pictures(context):
 class Pictures:
     """
     ComfyUI with Qwen-Image 2.1. prepare() installs it and fetches the files in the background while
-    the server chats; start() and stop() hand it the GPUs and take them back; make() runs one job.
+    the server chats; start() and stop() hand it the GPU and take it back; make() runs one job.
     """
 
     def __init__(self, models_root, cache=None):
@@ -636,7 +627,14 @@ class Pictures:
                     cached_images = validate_image_cache(self.cache, repo=IMAGE_REPO)
                     if {(f["folder"], f["source_path"]) for f in cached_images["files"]} != set(IMAGE_FILES):
                         raise CacheError("cached picture files do not match this server")
-                    stage_cached_images(self.cache, os.path.join(self.dir, "models"), repo=IMAGE_REPO)
+                    cache_bytes = sum(f["size"] for f in cached_images["files"])
+                    copy_images = use_cache_copy(self.cache["root"], cache_bytes, free)
+
+                    def copy_progress(finished, total):
+                        self.status = f"Loading cached picture model: {finished / 1e9:.1f} of {total / 1e9:.1f} GB"
+                        self.percent = int(finished * 100 / total)
+
+                    stage_cached_images(self.cache, os.path.join(self.dir, "models"), repo=IMAGE_REPO, copy_files=copy_images, on_progress=copy_progress if copy_images else None)
                     log("Picture model cache hit: all four files; no image-model downloads")
                 except Exception as err:
                     cached_images = None
@@ -647,12 +645,11 @@ class Pictures:
                 raise RuntimeError(f"only {free / 1e9:.0f} GB of disk free for pictures, {needed / 1e9:.0f} GB needed")
             self.status = "Installing the picture tools"
             if not os.path.isdir(os.path.join(self.dir, "comfy")):
-                # Cache links may already occupy models/, so clone into a sibling then merge.
                 source = self.dir + "-source"
                 sh(f"git clone -q --depth 1 https://github.com/comfyanonymous/ComfyUI {source} >/tmp/comfy-install.log 2>&1")
                 shutil.copytree(source, self.dir, dirs_exist_ok=True)
                 shutil.rmtree(source)
-            # Kaggle's own torch stays: ComfyUI's pins would download gigabytes for nothing.
+            # Keep Colab's preinstalled torch: ComfyUI's pins would download gigabytes for nothing.
             with open(os.path.join(self.dir, "requirements.txt")) as f:
                 wanted = [line.strip() for line in f if line.strip() and not line.startswith("#") and not re.match(r"torch(vision|audio)?\b", line.strip())]
             with open("/tmp/comfy-requirements.txt", "w") as f:
@@ -706,10 +703,7 @@ class Pictures:
         self.process = None
 
     def make(self, job, keep_going):
-        """
-        Runs one job and uploads the result. keep_going(step) reports a step and answers False when
-        the page deleted the picture, which stops ComfyUI.
-        """
+        """Runs one job and uploads the result."""
         comfy = f"http://127.0.0.1:{COMFY_PORT}"
         mark = os.path.getsize(COMFY_LOG) if os.path.exists(COMFY_LOG) else 0
         try:
@@ -820,7 +814,7 @@ def unload_chat_model():
 
 
 def switch_to_pictures(pictures, url, context):
-    """Hands the GPUs to ComfyUI; on failure gives them back to the chat model. True when it worked."""
+    """Hands the GPU to ComfyUI; on failure gives it back to the chat model. True when it worked."""
     try:
         report_mode(url, "images", "switching", "Unloading the chat model", 5)
         pictures.prepare()
@@ -832,7 +826,7 @@ def switch_to_pictures(pictures, url, context):
         report_mode(url, "images", "switching", "Starting the picture model", 90)
         pictures.start()
         report_mode(url, "images", "ready", "Ready for pictures", 100)
-        log("pictures have the GPUs")
+        log("pictures have the GPU")
         return True
     except Exception as err:
         message = public(f"{type(err).__name__}: {err}" if not isinstance(err, RuntimeError) else err)
@@ -844,12 +838,12 @@ def switch_to_pictures(pictures, url, context):
 
 
 def switch_to_chat(pictures, url, context):
-    report_mode(url, "chat", "switching", "Freeing the GPUs", 20)
+    report_mode(url, "chat", "switching", "Freeing the GPU", 20)
     pictures.stop()
     report_mode(url, "chat", "switching", "Loading the chat model", 50)
     load(context)
     report_mode(url, "chat", "ready", "Ready to chat", 100)
-    log("the chat model has the GPUs again")
+    log("the chat model has the GPU again")
 
 
 def run_job(job):
@@ -877,9 +871,8 @@ def run_job(job):
 # ----------------------------------------------------------------------------------- serving
 
 
-# Cloudflare refuses new quick tunnels now and then ("quick tunnel provisioning failed with status 429",
-# seen on Kaggle 2026-11-29: many notebooks share an address). It passes, so the first tunnel is
-# asked for again with growing pauses instead of ending the run.
+# Cloudflare refuses new quick tunnels now and then (429 from shared cloud IPs). Retry with
+# growing pauses instead of ending the run.
 TUNNEL_RETRY_FIRST_S = 15
 TUNNEL_RETRY_MAX_S = 120
 
@@ -899,7 +892,6 @@ def open_quick_tunnel():
         found = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", text)
         if found:
             return found.group(0), text
-        # A refusal is final for this try: no need to wait the full two minutes.
         if process.poll() is not None or "provisioning failed" in text or "Tunnelstore request failed" in text:
             break
     subprocess.run(["pkill", "-x", "cloudflared"], check=False)
@@ -949,11 +941,7 @@ def local_answers():
 
 
 def reachable(url):
-    """
-    Where serving is broken, if it is: "ok"; "local" when Ollama or the stream proxy on this machine
-    doesn't answer (a new tunnel wouldn't help: Ollama needs restarting); "public" when only the
-    tunnel doesn't answer. The local server is checked first.
-    """
+    """Where serving is broken, if it is: "ok", "local", or "public"."""
     if not local_answers():
         return "local"
     return "ok" if public_answers(url) else "public"
@@ -999,7 +987,7 @@ class Stop(Exception):
 
 
 def unauthorized(err):
-    """The relay refused this run's launch token (a newer run has replaced it)."""
+    """The relay refused this run's key."""
     return isinstance(err, urllib.error.HTTPError) and err.code == 401
 
 
@@ -1028,23 +1016,38 @@ def install_terminate_handler():
     try:
         signal.signal(signal.SIGTERM, on_terminate)
     except (ValueError, OSError, AttributeError):
-        pass  # not the main thread, or no signals here: an exit still signs off, a kill can't
+        pass
 
 
 def serve(context, vision, quant, url):
     """
     Registers the tunnel and serves until a reason to stop (see STOP_REASONS), then signs off with
     that reason, however serving ended. A tunnel that stops answering is replaced, and Ollama is
-    restarted if it is what stopped answering; both are retried with a growing wait, and serving gives
-    up only after TUNNEL_GIVE_UP_S of trouble.
+    restarted if it is what stopped answering; both are retried with a growing wait.
     """
     mode = "chat"
 
     def register(target):
         global CURRENT_TARGET
-        relay("POST", "/_relay/register", {"target": target, "host": RUNTIME_HOST, "num_ctx": context, "num_batch": BATCH_SIZE, **({"profile_id": PROFILE_ID} if PROFILE_ID else {}), "job_max_leg_seconds": 300, **({"job_control": True} if AGENT_ONLY else {}), "inference_transport": "jobs-v1", "vision": vision, "quant": quant, "control": True, "mode": mode, **({"web_key": WEB_KEY} if WEB_ROUTES else {})})
+        relay("POST", "/_relay/register", {
+            "target": target,
+            "host": RUNTIME_HOST,
+            "model_size": MODEL_SIZE,
+            "num_ctx": context,
+            "num_batch": BATCH_SIZE,
+            **({"profile_id": PROFILE_ID} if PROFILE_ID else {}),
+            "job_max_leg_seconds": 300,
+            "job_control": True,
+            "control_key": CONTROL_KEY,
+            "inference_transport": "jobs-v1",
+            "vision": vision,
+            "quant": quant,
+            "control": True,
+            "mode": mode,
+            **({"web_key": WEB_KEY} if WEB_ROUTES else {}),
+        })
         CURRENT_TARGET = target
-        log(f"READY at {target}: {context // 1024}K context, pictures {'on' if vision else 'off'}, {quant}")
+        log(f"READY at {target}: {MODEL_SIZE} {quant}, {context // 1024}K context, pictures {'on' if vision else 'off'}")
 
     def register_until_done(target):
         """The first registration, retried with a growing wait while the relay can't be reached."""
@@ -1054,7 +1057,7 @@ def serve(context, vision, quant, url):
                 return register(target)
             except Exception as err:
                 if unauthorized(err):
-                    raise Stop("replaced", "The website no longer accepts this notebook's launch token (a newer run replaced it)")
+                    raise Stop("replaced", "The relay rejected this notebook's key")
                 if time.time() - since >= TUNNEL_GIVE_UP_S:
                     raise Stop("tunnel_failed", f"Couldn't register with the website for {TUNNEL_GIVE_UP_S // 60} minutes: {public(err)}")
                 log(f"registering failed ({public(err)}); trying again in {wait} s")
@@ -1065,16 +1068,15 @@ def serve(context, vision, quant, url):
     try:
         report("connecting", "Connecting to this page")
         register_until_done(url)
-        if not AGENT_ONLY:
-            PICTURES.prepare()  # in the background, so the first switch to pictures is quick
+        PICTURES.prepare()  # in the background, so the first switch to pictures is quick
         served = requests_served()
         last_used = time.time()
         next_check = time.time() + TUNNEL_CHECK_S
-        trouble = None  # (what, since) while serving is broken: "local" (Ollama here) or "public" (the tunnel)
-        failures = 0  # failed checks in a row
-        repairs = 0  # repair attempts in this trouble, for the growing wait
-        pending = None  # a new tunnel that is up but not registered yet
-        refused = 0  # 401s in a row from /_relay/command
+        trouble = None  # (what, since) while serving is broken: "local" or "public"
+        failures = 0
+        repairs = 0
+        pending = None
+        refused = 0
 
         def check_and_repair():
             nonlocal url, trouble, failures, repairs, pending, next_check
@@ -1102,33 +1104,23 @@ def serve(context, vision, quant, url):
                 restart_ollama(context, load_model=mode == "chat")
             else:
                 log("The tunnel dropped; opening a new one")
-                # One try here: this loop already retries a lost tunnel with its own limit.
                 pending = start_tunnel(give_up_s=0)
                 register(pending)
                 url, pending = pending, None
 
         while True:
             if time.time() - STARTED >= MAX_RUNTIME_S:
-                raise Stop("runtime_limit", "Kaggle's 12-hour session limit was near")
+                raise Stop("runtime_limit", "Colab's 12-hour session limit was near")
             time.sleep(IMAGE_POLL_S if mode == "images" else CHAT_POLL_S)
             now_served = requests_served()
-            jobs = globals().get("PERSONAL_JOBS") if AGENT_ONLY else globals().get("OWNER_JOBS")
-            # An accepted request is activity even during quiet CPU/prompt prefill.
-            # Its own polling/runtime reapers still cancel an abandoned or expired job.
+            jobs = globals().get("OWNER_JOBS")
             if now_served != served or (jobs and jobs.busy()) or gpu_busy():
                 served = now_served
                 last_used = time.time()
 
-            # Personal sessions retain a local quota backstop even if the relay is unreachable
-            # or its temporary credentials expire. Owner notebook idle behavior stays unchanged.
-            if AGENT_ONLY and time.time() - last_used >= 120 * 60:
-                raise Stop("idle", "Personal coding session had no local client or model activity for 2 hours", 120)
-
             try:
                 idle_s = int(time.time() - last_used)
-                jobs = globals().get("PERSONAL_JOBS") if AGENT_ONLY else None
                 active = "".join("&active_generation=" + owner for owner in jobs.active_generations()) if jobs else ""
-                # While the tunnel is being replaced the page says "reconnecting", not "start it again".
                 tunnel = "&tunnel=reconnecting" if trouble else ""
                 command = relay("GET", f"/_relay/command?target={urllib.parse.quote(url, safe='')}&idle={idle_s}{tunnel}{active}")
                 refused = 0
@@ -1138,7 +1130,7 @@ def serve(context, vision, quant, url):
                 if unauthorized(err):
                     refused += 1
                     if refused >= REPLACED_AFTER_401S:
-                        raise Stop("replaced", "The website stopped accepting this notebook's launch token (a newer run replaced it)")
+                        raise Stop("replaced", "The relay stopped accepting this notebook's key")
                 log(f"couldn't reach the relay: {err}")
                 command = None
             if command:
@@ -1146,16 +1138,12 @@ def serve(context, vision, quant, url):
                     if command.get("reason") == "replaced":
                         raise Stop("replaced", "Another server took over")
                     raise Stop("requested", "The website asked it to stop")
-                if AGENT_ONLY and command.get("client_active") is True:
-                    client_idle = command.get("client_idle_seconds")
-                    if isinstance(client_idle, (int, float)) and not isinstance(client_idle, bool) and 0 <= client_idle <= 120:
-                        last_used = max(last_used, time.time() - client_idle)
                 if not command.get("registered") and not pending:
                     try:
                         register(url)
                     except Exception as err:
                         if unauthorized(err):
-                            raise Stop("replaced", "The website no longer accepts this notebook's launch token (a newer run replaced it)")
+                            raise Stop("replaced", "The relay no longer accepts this notebook's key")
                         log(f"registering again failed ({public(err)}); trying on the next poll")
                 wanted = command.get("mode") or "chat"
                 if wanted == "images" and mode == "chat":
@@ -1179,8 +1167,7 @@ def serve(context, vision, quant, url):
                 check_and_repair()
             except Exception as err:
                 if unauthorized(err):
-                    raise Stop("replaced", "The website no longer accepts this notebook's launch token (a newer run replaced it)")
-                # Try again later, waiting longer each time (30 s, 60 s, then every 2 minutes).
+                    raise Stop("replaced", "The relay no longer accepts this notebook's key")
                 wait = min(TUNNEL_CHECK_S * 2 ** max(0, repairs - 1), 120)
                 next_check = time.time() + wait
                 log(f"repairing the connection failed ({public(err)}); trying again in {wait} s")
@@ -1191,10 +1178,10 @@ def serve(context, vision, quant, url):
     except Stop as stop:
         reason, detail, idle_minutes = stop.reason, stop.detail, stop.idle_minutes
     except KeyboardInterrupt:
-        reason, detail = "terminated", "It was stopped in the notebook"
+        reason, detail = "terminated", "It was stopped in the Colab notebook"
         raise
     except SystemExit:
-        reason, detail = "terminated", "Kaggle or Colab ended the notebook's session"
+        reason, detail = "terminated", "Colab ended the notebook's session"
         raise
     except Exception as err:
         reason, detail = "crashed", public(f"{type(err).__name__}: {err}" if not isinstance(err, RuntimeError) else err)
@@ -1210,48 +1197,99 @@ def serve(context, vision, quant, url):
         sign_off(CURRENT_TARGET or url, reason, detail, idle_minutes)
 
 
+def apply_remembered_fit():
+    """Ask the relay if this exact cached profile already has a measured GPU fit and vision result."""
+    global CONTEXTS, KNOWN_VISION
+    if not PROFILE_ID:
+        return
+    try:
+        query = urllib.parse.urlencode({"profile_id": PROFILE_ID, "quant": QUANT, "num_batch": BATCH_SIZE})
+        answer = relay("GET", "/_relay/command?" + query)
+        fit = answer.get("known_fit") if isinstance(answer, dict) else None
+        if not isinstance(fit, dict):
+            return
+        num_ctx = fit.get("num_ctx")
+        if isinstance(num_ctx, int) and num_ctx in CONTEXTS:
+            narrowed = [c for c in CONTEXTS if c <= num_ctx]
+            if narrowed:
+                CONTEXTS = narrowed
+                log(f"Reusing measured context fit for this profile: starting at {num_ctx:,} tokens")
+        if fit.get("vision") is True:
+            KNOWN_VISION = True
+    except Exception as err:
+        log(f"could not check remembered fit: {err}")
+
+
 def main():
     """
-    Starts everything that doesn't wait on something else at once: the download with the install,
-    the tunnel with the model's load. Then serves.
+    Stages or downloads the model in parallel with installing Ollama/cloudflared, starts the tunnel
+    while loading onto GPU, checks vision if needed, and serves.
     """
     global OPLOG
-    OPLOG = NotebookLogReporter(RELAY, RUNTIME_HOST, headers={RELAY_HEADER: LAUNCH_TOKEN}, secrets=(LAUNCH_TOKEN, WEB_KEY))
+    if OPLOG is None:
+        OPLOG = NotebookLogReporter(RELAY, RUNTIME_HOST, headers={RELAY_HEADER: LAUNCH_TOKEN}, secrets=(LAUNCH_TOKEN, WEB_KEY, CONTROL_KEY))
     started = time.time()
-    log("Heretic Qwen server starting on " + ("Colab" if RUNTIME_HOST == "colab" else "Kaggle"))
+    log(f"Heretic Qwen server starting on Colab ({MODEL_SIZE} {QUANT})")
     watch_memory()
-    if AGENT_ONLY:
-        # The helper may have been closed while this notebook was still queued. Stop before
-        # installing/downloading/loading anything if its isolated session requested shutdown.
-        try:
-            if relay("GET", "/_relay/command").get("shutdown"):
-                log("Personal coding session was cancelled before startup; stopping now")
-                return
-        except Exception:
-            raise RuntimeError("Could not confirm the personal coding session. Stopping without loading a model.") from None
     install_terminate_handler()
     models, free_bytes = models_dir()
     global PICTURES, PROFILE_ID, KNOWN_VISION, MODELS_DIR
     MODELS_DIR = models
-    cache = discover_cache(repo=REPO, quant=QUANT, model_name=MODEL, cache_id=CACHE_ID or None)
+
+    cache_root = CACHE_ROOT if CACHE_ROOT and os.path.isdir(CACHE_ROOT) else None
+    model_cache = discover_cache(cache_root, repo=REPO, quant=QUANT, model_name=MODEL, cache_id=CACHE_ID or None) if cache_root else None
+    runtime_cache = None
+    image_cache = None
+    if model_cache and isinstance(model_cache["manifest"].get("runtime"), dict):
+        runtime_cache = model_cache
+    elif cache_root and "discover_runtime_cache" in globals():
+        runtime_cache = discover_runtime_cache(cache_root)
+    if model_cache and isinstance(model_cache["manifest"].get("images"), dict):
+        image_cache = model_cache
+    elif cache_root and "discover_image_cache" in globals():
+        image_cache = discover_image_cache(cache_root, repo=IMAGE_REPO)
+
     cached_model = False
-    if cache:
-        try:
-            stage_cached_model(cache, models)
-            cached_model = cache['manifest'].get('schema') != 2
-            log(f"Text model cache hit: {cache['manifest']['cache_id']}; no text-model downloads")
-        except Exception as err:
-            log(f"Text model cache unavailable ({public(err)}); downloading normally")
+    stage_task = None
+    if model_cache:
+        cache_bytes = sum(f["size"] for f in model_cache["manifest"]["model"]["files"] if f.get("role") in ("model", "projector"))
+        copy_blobs = use_cache_copy(model_cache["root"], cache_bytes, free_bytes)
+
+        def stage_model():
+            last_report = [0.0]
+
+            def on_copy(copied, total):
+                now = time.time()
+                if now - last_report[0] >= 5 or copied >= total:
+                    last_report[0] = now
+                    report("downloading", f"Loading cached model: {copied / 1e9:.1f} of {total / 1e9:.1f} GB", int(copied * 100 / total))
+
+            stage_cached_model(model_cache, models, copy_blobs=copy_blobs, on_progress=on_copy if copy_blobs else None)
+            mode_label = "copied from Google Drive to local SSD" if copy_blobs else "linked from cache"
+            log(f"Text model cache hit: {model_cache['manifest']['cache_id']} ({mode_label}; no external downloads)")
+            return True
+
+        stage_task = Background(stage_model)
     else:
-        log("No matching model cache mounted; downloading normally")
-    if not cached_model:
+        log("No matching Google Drive model cache found; downloading from Hugging Face")
         PROFILE_ID = ""
         KNOWN_VISION = None
-    PICTURES = Pictures(os.path.dirname(models), cache)
-    fetched = None if cached_model else Background(lambda: fetch_model(models, free_bytes))
-    install(cache, os.path.join(os.path.dirname(models), "heretic-runtime"))
+
+    PICTURES = Pictures(os.path.dirname(models), image_cache)
+    fetched = None if stage_task else Background(lambda: fetch_model(models, free_bytes))
+    install(runtime_cache, os.path.join(os.path.dirname(models), "heretic-runtime"))
     start_ollama(models)
     log(f"runtime ready in {time.time() - started:.0f} s")
+
+    if stage_task:
+        try:
+            cached_model = bool(stage_task.result())
+        except Exception as err:
+            log(f"Text model cache unavailable ({public(err)}); downloading normally")
+            PROFILE_ID = ""
+            KNOWN_VISION = None
+            fetched = Background(lambda: fetch_model(models, shutil.disk_usage(models).free))
+
     if cached_model:
         try:
             http("POST", OLLAMA + "/api/show", {"model": MODEL}, timeout=120)
@@ -1260,32 +1298,30 @@ def main():
             log(f"Ollama could not read the cached model ({public(err)}); downloading normally")
             PROFILE_ID = ""
             KNOWN_VISION = None
-            # Remove only this cache's links; fallback must never write through the read-only mount.
-            for entry in cache["manifest"]["model"]["files"]:
+            for entry in model_cache["manifest"]["model"]["files"]:
                 path = os.path.join(models, "blobs", "sha256-" + entry["sha256"])
-                if os.path.islink(path) and os.path.realpath(path) == _cache_inside(cache["root"], entry["path"]):
+                if os.path.islink(path) and os.path.realpath(path) == _cache_inside(model_cache["root"], entry["path"]):
                     os.unlink(path)
             fetched = Background(lambda: fetch_model(models, shutil.disk_usage(models).free))
             quant = get_model(models, fetched)
     else:
         quant = get_model(models, fetched)
     log(f"model ready to load at {time.time() - started:.0f} s")
+    apply_remembered_fit()
+
     # Job envelopes add a small identity/path wrapper around the original 4 MiB payload.
     proxy = start_stream_proxy(OLLAMA, port=11435, max_request_bytes=4 * 1024 * 1024 + 1024)
     try:
-        global PERSONAL_JOBS, OWNER_JOBS, WEB_ROUTES
-        PERSONAL_JOBS = install_async_job_routes(proxy, max_job_seconds=7200, max_stream_seconds=300, control_token=LAUNCH_TOKEN) if AGENT_ONLY else None
-        if not AGENT_ONLY:
-            OWNER_JOBS = install_async_job_routes(proxy, max_job_seconds=7200, max_stream_seconds=300)
-            # Web search and page reads for the chat run from this notebook's network: search
-            # engines and many sites refuse Cloudflare Workers (kaggle-web.py).
-            if "install_web_routes" in globals():
-                install_web_routes(proxy, WEB_KEY)
-                WEB_ROUTES = True
+        global OWNER_JOBS, WEB_ROUTES
+        OWNER_JOBS = install_async_job_routes(proxy, max_job_seconds=7200, max_stream_seconds=300, control_token=CONTROL_KEY)
+        # Web search and page reads for the chat run from this notebook's network.
+        if "install_web_routes" in globals():
+            install_web_routes(proxy, WEB_KEY)
+            WEB_ROUTES = True
         tunnel = Background(start_tunnel)
-        report("loading", "Loading the model onto the GPUs")
+        report("loading", "Loading the model onto the GPU")
         context = load_best()
-        vision = False if AGENT_ONLY else (True if KNOWN_VISION else sees_pictures(context))
+        vision = True if KNOWN_VISION else sees_pictures(context)
         url = tunnel.result()
         log(f"up in {time.time() - started:.0f} s")
         serve(context, vision, quant, url)
@@ -1302,7 +1338,6 @@ if __name__ == "__main__":
         final_status = "ERROR"
         message = public(f"{type(err).__name__}: {err}" if not isinstance(err, RuntimeError) else err)
         report("failed", message)
-        # Serving signs off by itself; a crash outside it (or a failed sign-off) still says why here.
         sign_off(CURRENT_TARGET, "crashed", message)
         raise
     finally:

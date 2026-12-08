@@ -281,7 +281,7 @@ scenario(1, 'magic link connects', async (ctx) => {
   const t = await tiles(page);
   eq(t.Memory, '32K tokens', 'Memory tile');
   eq(t.Pictures, 'On', 'Pictures tile');
-  eq(t.Server, 'Kaggle 2× T4', 'Server tile');
+  eq(t.Server, 'Colab L4', 'Server tile');
   assert(await page.eval(() => window.__t.visible('#think')), 'the Think chip is not visible');
   eq(await page.eval(() => window.__t.text('#think-label')), 'Think: Balanced', 'Think chip label');
   eq(await page.eval(() => document.querySelectorAll('.prompts .prompt').length), 0, 'no starter prompts (removed on purpose)');

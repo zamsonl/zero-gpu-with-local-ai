@@ -17,7 +17,7 @@ before(async()=>{
   jobsProxy={close:async()=>{if(child.exitCode!==null)return;const exited=once(child,'exit');child.stdin.end('\n');const timer=setTimeout(()=>child.kill(),5000);try{await exited;}finally{clearTimeout(timer);}}};
   let output='',errors='';child.stderr.on('data',chunk=>{errors=(errors+chunk).slice(-2000);});
   const url=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{child.kill();reject(new Error('Jobs fixture startup timed out: '+errors));},15000);child.once('error',error=>{clearTimeout(timer);reject(error);});child.once('exit',code=>{clearTimeout(timer);if(!output.includes('\n'))reject(new Error(`Jobs fixture exited ${code}: ${errors}`));});child.stdout.on('data',chunk=>{output+=chunk;if(output.includes('\n')){clearTimeout(timer);try{resolve(JSON.parse(output.split('\n')[0]).url);}catch(error){reject(error);}}});});
-  const registered=await fetch(stack.url+'/_relay/register',{method:'POST',headers:{'x-relay-key':stack.relayKey,'content-type':'application/json'},body:JSON.stringify({target:url,host:'kaggle',num_ctx:24576,inference_transport:'jobs-v1'})});assert.equal(registered.status,200,await registered.text());
+  const registered=await fetch(stack.url+'/_relay/register',{method:'POST',headers:{'x-relay-key':stack.relayKey,'content-type':'application/json'},body:JSON.stringify({target:url,host:'colab',num_ctx:24576,inference_transport:'jobs-v1'})});assert.equal(registered.status,200,await registered.text());
   jobsProxy.url=url;
 });
 after(async()=>{await jobsProxy?.close();await stack?.stop();const directory=path.resolve(WORKER_DIR,state);assert(directory.startsWith(path.resolve(WORKER_DIR,'.test-state')+path.sep));for(let attempt=0;;attempt++){try{fs.rmSync(directory,{recursive:true,force:true});break;}catch(error){if(attempt>=30||!['EPERM','EBUSY','ENOTEMPTY'].includes(error.code))throw error;await delay(250);}}});
@@ -84,7 +84,7 @@ test('proactive thinking windows cap only each job while preserving full context
 });
 
 test('the registered98304 context and batch256 remain unchanged across proactive work windows',async()=>{
-  const register=async num_ctx=>{const response=await fetch(stack.url+'/_relay/register',{method:'POST',headers:{'x-relay-key':stack.relayKey,'content-type':'application/json'},body:JSON.stringify({target:jobsProxy.url,host:'kaggle',num_ctx,num_batch:num_ctx===98304?256:512,quant:'Q5_K_P',inference_transport:'jobs-v1'})});assert.equal(response.status,200,await response.text());};
+  const register=async num_ctx=>{const response=await fetch(stack.url+'/_relay/register',{method:'POST',headers:{'x-relay-key':stack.relayKey,'content-type':'application/json'},body:JSON.stringify({target:jobsProxy.url,host:'colab',num_ctx,num_batch:num_ctx===98304?256:512,quant:'Q5_K_P',inference_transport:'jobs-v1'})});assert.equal(response.status,200,await response.text());};
   await register(98304);
   try{
     await call('PUT','/v1/settings',{max_reply_tokens:null});const id=await create('recover-full-profile');stack.mock.configure({thinkingTokens:4200});

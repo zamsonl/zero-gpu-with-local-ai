@@ -1,4 +1,4 @@
-"""Local HTTP integration tests: python test/kaggle-stream-proxy-test.py.
+"""Local HTTP integration tests: python test/colab-stream-proxy-test.py.
 
 No external network, model or GPU is used. These verify the proxy boundary;
 the deployed Cloudflare tunnel still needs a real >125-second prefill test.
@@ -18,10 +18,10 @@ import unittest
 def proxy_namespace():
     source = globals().get("PROXY_SOURCE")
     if source is None:
-        source = (Path(__file__).resolve().parent.parent / "src" / "kaggle-stream-proxy.py").read_text(encoding="utf-8")
+        source = (Path(__file__).resolve().parent.parent / "src" / "colab-stream-proxy.py").read_text(encoding="utf-8")
     namespace = {"__name__": "proxy_under_test"}
     exec(compile(source, "<proxy-under-test>", "exec"), namespace)
-    # The Kaggle runtime is concatenated in the same namespace and defines http.
+    # The Colab runtime is concatenated in the same namespace and defines http.
     namespace["http"] = lambda *args, **kwargs: None
     return namespace
 

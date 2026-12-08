@@ -31,7 +31,7 @@ export async function continueReply({ env, ctx, params, request }) {
   const effort=requestedEffort??([true,false,'medium','low'].includes(last.stats?.think)?last.stats.think:true);
   const registered = await readTarget(db);
   if (!registered) {
-    throw new HttpError(503, "offline", "No model server has registered yet. Start the Kaggle or Colab notebook.");
+    throw new HttpError(503, "offline", "No model server has registered yet. Start the Colab notebook.");
   }
   if (picturesHaveGpu(await readMode(db, registered))) {
     throw new HttpError(409, "image_mode", "The GPUs are making pictures right now. Switch back to chat first.");

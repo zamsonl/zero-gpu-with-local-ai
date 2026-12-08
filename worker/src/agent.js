@@ -1,5 +1,5 @@
 // A local helper owns file access. The Worker only runs the existing hosted Qwen.
-import { hasRelayKey } from './auth.js';
+import { hasRelayAuth } from './auth.js';
 import { settings } from './config.js';
 import { HttpError, readJsonObject } from './http.js';
 import { GenerationLock } from './lock.js';
@@ -26,12 +26,11 @@ export function parseAgentMessages(body, maxChars) {
 }
 
 export async function agentStep({env,request,ctx}) {
-  if(env.AGENT_SESSION!==true)throw new HttpError(403,'own_kaggle_required','Update the local coding helper and connect your own Kaggle account. Automatic use of the website owner’s GPU is disabled for coding helpers.');
   const config = settings(env);
   // Local coding inference requires the relay credential even on an open chat website.
-  if (!(await hasRelayKey(request,config.relayKey))) throw new HttpError(401,'unauthorized','A local helper relay key is required.');
+  if (!(await hasRelayAuth(request,config.relayKey))) throw new HttpError(401,'unauthorized','A local helper relay key is required.');
   const registered = await readTarget(env.DB);
-  if (!registered) throw new HttpError(503,'offline','Start the Qwen server from the website first.');
+  if (!registered) throw new HttpError(503,'offline','Start the Colab notebook first.');
   if (picturesHaveGpu(await readMode(env.DB,registered))) throw new HttpError(409,'image_mode','Switch the server to chat before using the local agent.');
   const {numCtx,numBatch,inferenceTransport} = serverInfo(env,registered);
   const messages = parseAgentMessages(await readJsonObject(request,2*1024*1024), Math.min(220000,Math.max(4000,(numCtx-10000)*2)));

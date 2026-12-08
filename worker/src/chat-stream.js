@@ -107,7 +107,7 @@ async function* jobStream({ target, payload, signal, timing, status, path, trans
     if (signal.aborted) throw signal.reason;
     if (error instanceof JobsTransportError) {
       const message = error.code === "invalid_poll"
-        ? "The running notebook does not support five-minute connections. Restart Kaggle or Colab with the updated notebook to enable two-hour model jobs."
+        ? "The running notebook does not support five-minute connections. Restart Colab with the updated notebook to enable two-hour model jobs."
         : error.message;
       throw new UpstreamError(message, { code: error.code, cause: error });
     }
@@ -183,7 +183,7 @@ async function* attemptStream({ target, attempt, payload, model, signal, deadlin
 }
 
 function giveUp() {
-  return new OfflineError("The model server has not answered for 6 minutes. Check that the Kaggle or Colab notebook is running.");
+  return new OfflineError("The model server has not answered for 6 minutes. Check that the Colab notebook is running.");
 }
 
 function isRetryableStatus(status) {

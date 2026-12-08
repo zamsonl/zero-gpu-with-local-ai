@@ -1,7 +1,6 @@
-// Bounded authenticated notebook operational-log ingestion.
+// Bounded authenticated Colab notebook operational-log ingestion.
 import { HttpError, json, readJsonObject, text } from "./http.js";
 import { HOSTS } from "./target.js";
-import { hasRelayKey } from "./auth.js";
 
 export const LOG_MAX_LINES = 400;
 export const LOG_MAX_CHARS = 64 * 1024;
@@ -17,7 +16,6 @@ export function cleanLogLine(value, secrets = []) {
   for (const secret of secrets) if (typeof secret === "string" && secret.length >= 4) line = line.split(secret).join("[redacted]");
   return line
     .replace(/https:\/\/[a-z0-9-]+\.trycloudflare\.com(?::\d+)?/gi, "[tunnel address hidden]")
-    .replace(/\bKGAT_[A-Za-z0-9_-]+\b/g, "[redacted]")
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9+/_=.-]+/gi, "$1 [redacted]")
     .replace(/\b(authorization|x-relay-key|x-launch-token|api[_-]?key|access[_-]?token|launch[_-]?token|relay[_-]?key)\s*[:=]\s*["']?[^\s,;"']+["']?/gi, "$1=[redacted]")
     .slice(0, LOG_LINE_CHARS);
@@ -43,16 +41,22 @@ export function appendLog(previous, batch, at = new Date().toISOString()) {
   let chars = lines.reduce((n, line) => n + line.length + 1, 0);
   let dropped = 0;
   while (lines.length > LOG_MAX_LINES || chars > LOG_MAX_CHARS) { chars -= lines.shift().length + 1; dropped++; }
-  return { host: batch.host, run_id: batch.run_id, started_at: batch.started_at, seq: batch.seq, lines,
+  return {
+    host: batch.host,
+    run_id: batch.run_id,
+    started_at: batch.started_at,
+    seq: batch.seq,
+    lines,
     status: same && previous.status !== "RUNNING" && batch.status === "RUNNING" ? previous.status : batch.status,
-    truncated: Boolean((same && previous.truncated) || dropped), updated_at: at };
+    truncated: Boolean((same && previous.truncated) || dropped),
+    updated_at: at,
+  };
 }
 
-/** POST /_relay/log, protected by the relay's existing notebook authentication. */
+/** POST /_relay/log, protected by x-relay-key in relay.js. */
 export async function reportNotebookLog(request, env) {
   try {
-    const batch = logBatch(await readJsonObject(request, 96 * 1024), [env.RELAY_KEY, env.KAGGLE_API_TOKEN, env.KAGGLE_KEY, request.headers.get("x-launch-token")]);
-    if (batch.host !== "kaggle" && !(await hasRelayKey(request, env.RELAY_KEY))) return text("this launch token cannot report Colab logs\n", 403);
+    const batch = logBatch(await readJsonObject(request, 96 * 1024), [env.RELAY_KEY]);
     const key = keyFor(batch.host);
     for (let attempt = 0; attempt < 4; attempt++) {
       const row = await env.DB.prepare("SELECT v FROM state WHERE k = ?1").bind(key).first();
@@ -72,6 +76,6 @@ export async function reportNotebookLog(request, env) {
   }
 }
 
-export async function clearNotebookLog(db, host) {
+export async function clearNotebookLog(db, host = "colab") {
   await db.prepare("DELETE FROM state WHERE k = ?1").bind(keyFor(host)).run();
 }

@@ -1,7 +1,6 @@
-"""The notebook's parallel model download (download() in src/kaggle-server.py) writes the file
-exactly, and releases what it writes from memory as it goes: on Kaggle the written data otherwise
-stays in the session's memory and a 20 GB model got the session killed (exit code 137, 2026-12-02).
-A local HTTP server stands in for Hugging Face; RELEASE_BYTES and CHUNK_BYTES are shrunk."""
+"""The notebook's parallel model download (download() in src/colab-runtime.py) writes the file
+exactly, and releases what it writes from memory as it goes so a large model download doesn't fill
+container RAM. A local HTTP server stands in for Hugging Face; RELEASE_BYTES and CHUNK_BYTES are shrunk."""
 import ast
 import hashlib
 import http.server
@@ -11,7 +10,7 @@ import tempfile
 import threading
 import unittest
 
-SOURCE = (pathlib.Path(__file__).resolve().parents[1] / "src" / "kaggle-server.py").read_text(encoding="utf-8")
+SOURCE = (pathlib.Path(__file__).resolve().parents[1] / "src" / "colab-runtime.py").read_text(encoding="utf-8")
 TREE = ast.parse(SOURCE.replace("__LAUNCH_TOKEN__", "'x'"))
 NAMES = {"download", "release_written"}
 NODES = [n for n in TREE.body if isinstance(n, ast.FunctionDef) and n.name in NAMES]

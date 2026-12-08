@@ -19,7 +19,7 @@
     <main>
       <div class="page-heading">
         <h1>Set up your local agent</h1>
-        <p>Connect your project to Qwen, then open it in OpenCode.</p>
+        <p>Connect your project to Qwen running on Google Colab, then open it in OpenCode.</p>
       </div>
       <div id="connection-notice" class="connection-notice" role="status" hidden><span id="connection-message"></span><button id="reconnect" class="text-button" type="button" hidden>Reconnect</button></div>
       <div id="access-error" class="access-error" role="alert" hidden><h2>Open setup from your launcher</h2><p>This setup window has no local connection. Close it and double-click <strong>Start Qwen OpenCode.cmd</strong>.</p></div>
@@ -33,63 +33,53 @@
               <div class="folder-field"><input id="folder" name="folder" type="text" placeholder="Choose a folder or paste its path" autocomplete="off" spellcheck="false" required aria-describedby="folder-help folder-error"><button id="browse" class="secondary-button" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.5a1 1 0 0 1 1-1h4l2 2h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"/></svg>Choose folder</button></div>
               <p id="folder-help" class="help">Edits and terminal commands will still ask for your approval.</p>
               <p id="folder-error" class="field-error" role="alert" hidden></p>
-              <details class="model-options" id="model-options"><summary id="model-summary">Model · Default Qwen 27B</summary><label for="model-url">Custom model link <span class="help">Hugging Face GGUF only</span></label><input id="model-url" type="text" inputmode="url" placeholder="https://huggingface.co/owner/model-GGUF" autocomplete="off" spellcheck="false" aria-describedby="model-help model-error"><p id="model-help" class="help">Leave empty to use the default Qwen. Public Hugging Face repositories or complete .gguf file links only. The model must support Ollama chat and tool calling. Private/gated models, split shards and other model hosts are not supported.</p><p id="model-error" class="field-error" role="alert" hidden></p></details>
             </section>
 
             <section class="form-section" aria-labelledby="connection-heading">
-              <div class="section-heading"><h2 id="connection-heading">Kaggle connection</h2><button id="open-kaggle" class="text-button" type="button">Get API token <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5h7v7M12.2 3.8 4 12"/></svg></button></div>
-              <div id="saved-token" class="saved-token" hidden><div class="saved-token-copy"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 9V6a4 4 0 0 1 8 0v3M5 9h10v8H5z"/></svg><div><strong>Encrypted token saved</strong><p>Ready to use on this Windows account.</p></div></div><button id="change-token" class="text-button" type="button">Change</button></div>
+              <div class="section-heading"><h2 id="connection-heading">Google Colab relay</h2><button id="open-colab" class="text-button" type="button">Open Colab <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5h7v7M12.2 3.8 4 12"/></svg></button></div>
+              <div id="saved-token" class="saved-token" hidden><div class="saved-token-copy"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 9V6a4 4 0 0 1 8 0v3M5 9h10v8H5z"/></svg><div><strong>Encrypted relay key saved</strong><p>Ready to use on this Windows account.</p></div></div><button id="change-token" class="text-button" type="button">Change</button></div>
               <div id="token-entry">
-                <label for="token">Kaggle API token</label>
-                <div class="token-field"><input id="token" name="token" type="password" placeholder="Paste your KGAT_ token" autocomplete="off" spellcheck="false" aria-describedby="token-help token-error"><button id="reveal-token" class="icon-button" type="button" aria-label="Show token" title="Show token"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5z"/><circle cx="10" cy="10" r="2"/></svg></button></div>
-                <p id="token-help" class="help">Used to start your own private notebook. Never sent to the model.</p>
+                <label for="token">Relay key</label>
+                <div class="token-field"><input id="token" name="token" type="password" placeholder="Paste your QWEN_RELAY_KEY" autocomplete="off" spellcheck="false" aria-describedby="token-help token-error"><button id="reveal-token" class="icon-button" type="button" aria-label="Show key" title="Show key"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5z"/><circle cx="10" cy="10" r="2"/></svg></button></div>
+                <p id="token-help" class="help">The same QWEN_RELAY_KEY saved in Colab Secrets. Never sent to the model.</p>
                 <p id="token-error" class="field-error" role="alert" hidden></p>
                 <label class="check-row remember-row"><input id="remember-token" type="checkbox" checked><span>Remember securely on this computer<span class="help">Protected with your Windows account encryption.</span></span></label>
               </div>
-              <div class="browser-row"><div><label for="browser">Browser &amp; web search</label><p class="help">Isolated Playwright tools, using your model.</p></div><input id="browser" class="switch" type="checkbox" role="switch" checked></div>
-              <div id="saved-token-actions" class="token-actions" hidden><button id="forget-token" class="text-button subtle-button" type="button">Forget saved token</button> <button id="clean-notebooks" class="text-button subtle-button" type="button">Remove old notebooks</button><p id="clean-result" class="help" role="status" hidden></p></div>
+              <div class="browser-row"><div><label for="browser">Browser &amp; web search</label><p class="help">Isolated Playwright tools, using your Colab Qwen model.</p></div><input id="browser" class="switch" type="checkbox" role="switch" checked></div>
+              <div id="saved-token-actions" class="token-actions" hidden><button id="forget-token" class="text-button subtle-button" type="button">Forget saved key</button></div>
             </section>
 
             <section class="form-section launch-section" aria-labelledby="launch-heading">
-              <div class="section-heading"><h2 id="launch-heading">Launch</h2><span class="section-note" id="launch-model">Qwen 27B · your account</span></div>
+              <div class="section-heading"><h2 id="launch-heading">Launch</h2><span class="section-note" id="launch-model">Google Colab GPU</span></div>
               <label class="check-row"><input id="resume" type="checkbox"><span>Continue my last conversation in this folder<span class="help">Reopens the most recent conversation saved for this folder. Leave it off to start a new one; earlier conversations stay available inside OpenCode with /sessions.</span></span></label>
               <label class="check-row"><input id="install-consent" type="checkbox"><span>Allow installing missing local tools<span class="help">OpenCode and browser tools. Installed tools are reused.</span></span></label>
-              <label class="check-row"><input id="gpu-consent" type="checkbox" required><span>Prepare my private cache and use my Kaggle GPUs<span class="help">First use saves model/runtime files in your private Dataset using CPU only. GPU startup and time online use your GPU allowance.</span></span></label>
               <p id="form-error" class="field-error form-error" role="alert" hidden></p>
-              <div id="deleted-notebook-recovery" hidden>
-                <p class="help">Kaggle could not verify your old coding notebook. <a id="deleted-notebook-link" href="https://www.kaggle.com/code" target="_blank" rel="noopener noreferrer">Check the old notebook</a> and your running or queued notebooks first.</p>
-                <label class="check-row remember-row"><input id="confirm-deleted-notebooks" type="checkbox"><span>I deleted my old coding notebooks and checked that none of them are running or queued.<span class="help">This resets only stale unlaunched tracking after Kaggle checks. It does not delete Kaggle files.</span></span></label>
-              </div>
-              <div class="launch-actions"><button id="start" class="primary-button" type="submit">Start Qwen <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></button><p id="start-help" class="action-help">OpenCode opens when your model is ready.</p></div>
+              <div class="launch-actions"><button id="start" class="primary-button" type="submit">Start Qwen <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></button><p id="start-help" class="action-help">OpenCode opens as soon as your Colab server is ready.</p></div>
             </section>
           </fieldset>
-
         </form>
 
         <aside class="status-panel" aria-labelledby="status-heading">
           <div class="status-topline"><span id="status-label" class="status-label">Not started</span><span id="elapsed" class="elapsed" aria-label="Elapsed setup time"></span></div>
-          <div class="status-copy" role="status" aria-live="polite" aria-atomic="true"><h2 id="status-heading">Ready when you are</h2><p id="status-detail">Choose your project and connect your Kaggle account.</p></div>
+          <div class="status-copy" role="status" aria-live="polite" aria-atomic="true"><h2 id="status-heading">Ready when you are</h2><p id="status-detail">Choose your project folder, start your Google Colab notebook, then open OpenCode.</p></div>
           <ol class="startup-journey" aria-label="Startup stages">
             <li data-step="tools"><span>Check local tools</span><small>Pending</small></li>
-            <li data-step="cache"><span>Prepare private model cache</span><small>Pending</small></li>
-            <li data-step="notebook"><span>Start your Kaggle notebook</span><small>Pending</small></li>
-            <li data-step="runtime"><span>Prepare cloud runtime</span><small>Pending</small></li>
-            <li data-step="model"><span>Load Qwen 27B</span><small>Pending</small></li>
+            <li data-step="connect"><span>Connect to relay</span><small>Pending</small></li>
+            <li data-step="model"><span>Wait for Colab GPU</span><small>Pending</small></li>
             <li data-step="terminal"><span>Open OpenCode</span><small>Pending</small></li>
           </ol>
           <div id="busy-mark" class="busy-mark" aria-hidden="true" hidden><span></span></div>
-          <div id="runtime-links" class="runtime-links" hidden><div class="account-line"><span>Your Kaggle account</span><strong id="account-name"></strong></div><a id="notebook-link" class="secondary-button" href="https://www.kaggle.com/code" target="_blank" rel="noopener noreferrer">Open notebook <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5h7v7M12.2 3.8 4 12"/></svg></a></div>
-          <div id="stop-actions" class="stop-actions" hidden><button id="cancel" class="secondary-button" type="button">Cancel setup</button><p id="close-help" class="help">Keep this setup window open while you use Qwen.</p></div>
+          <div id="runtime-links" class="runtime-links"><div class="account-line"><span>Colab notebook</span><strong>Google Colab</strong></div><a id="notebook-link" class="secondary-button" href="https://colab.research.google.com/" target="_blank" rel="noopener noreferrer">Open Colab <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5h7v7M12.2 3.8 4 12"/></svg></a></div>
+          <div id="stop-actions" class="stop-actions" hidden><button id="cancel" class="secondary-button" type="button">Cancel setup</button><button id="shutdown-colab" class="secondary-button" type="button" hidden>Stop Colab server</button><p id="close-help" class="help">Your Colab notebook stays running when OpenCode closes.</p></div>
           <details class="activity" id="activity" open><summary><span>Setup activity</span><span id="event-count" class="event-count"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 6 3 3 3-3"/></svg></summary><div class="activity-body"><p id="empty-activity" class="empty-activity">Actual setup updates will appear here.</p><ol id="events" class="event-list" aria-label="Setup activity"></ol><button id="latest" class="text-button jump-latest" type="button" hidden>Jump to latest</button></div></details>
-          <details class="setup-help" id="troubleshooting"><summary>Troubleshooting &amp; faster startup</summary><p><strong>Launch needs attention?</strong> Choose <strong>Check same launch</strong> to reconcile an unconfirmed submission using its saved reference. Connector cooldowns and daily launch limits are shown separately from Kaggle refusals, including the failed operation and HTTP status. Confirmed refusals have a short retry delay and do not consume the daily GPU-launch allowance. Keep your existing cache and notebooks. Use <strong>Forget saved token</strong> only when authentication fails or you want to connect a different account; replacing a token does not reset account limits.</p><button id="troubleshoot-forget" class="text-button" type="button">Forget saved token</button><p><a href="https://www.kaggle.com/code?tab=your-work" target="_blank" rel="noopener noreferrer">Check your Kaggle notebooks ↗</a></p><p><strong>Waiting for GPUs?</strong> The queue belongs to Kaggle. We check its reported status and keep a single session; repeated starts can make limits worse. Cancel setup before changing accounts.</p><p><strong>Can files on my PC speed this up?</strong> A cloud GPU cannot read a local model folder directly. Uploading the same weights each time is usually slower. A compatible private Kaggle dataset cache can skip downloads after GPUs are assigned; it cannot shorten the queue. Setup creates a private model/runtime Dataset in your own account using one reusable CPU builder. Default Qwen and supported custom Hugging Face GGUFs each keep their own pinned cache. Later launches reuse ready caches. The first build takes longer and needs enough private Dataset storage.</p></details>
-          <div class="runtime-facts"><div><span>Model</span><strong id="selected-model-name">Qwen 27B</strong></div><div><span>Context window</span><strong id="selected-context">98,304 tokens</strong></div><p>Your model runs on Kaggle. Project tools run on this computer.</p></div>
+          <details class="setup-help" id="troubleshooting"><summary>Google Drive cache &amp; faster startup</summary><p><strong>Skip redownloading models:</strong> Download <strong>heretic-qwen-colab-cache.ipynb</strong> from your website and run it once on a <strong>free CPU Colab runtime</strong>. It saves Ollama, cloudflared, and your chosen model profile(s) in Google Drive.</p><p><strong>Auto GPU selection:</strong> When you run <strong>heretic-qwen-colab.ipynb</strong>, it automatically selects Qwen 9B Q6_K on T4 (16 GB), Qwen 27B Q4_K_P on L4 (24 GB), or Qwen 27B Q5_K_P on A100 (40/80 GB), and OpenCode adapts automatically to the loaded context window.</p><button id="troubleshoot-forget" class="text-button" type="button">Forget saved key</button></details>
+          <div class="runtime-facts"><div><span>Model</span><strong id="selected-model-name">Detected from Colab</strong></div><div><span>Context window</span><strong id="selected-context">Detected from Colab</strong></div><p>Your model runs on Google Colab. Project tools run on this computer.</p></div>
         </aside>
       </div>
     </main>
-    <footer><span>Only your selected hosted model. Your saved chats stay on this computer.</span><span id="local-connection">Connecting to local setup…</span></footer>
+    <footer><span>Only your Colab Qwen model. Your saved chats stay on this computer.</span><span id="local-connection">Connecting to local setup…</span></footer>
   </div>
 
-  <dialog id="forget-dialog"><form method="dialog"><h2>Forget your saved token?</h2><p>This removes the encrypted copy from this computer. Your Kaggle token and saved conversations stay available.</p><div class="dialog-actions"><button class="secondary-button" value="cancel">Keep token</button><button class="primary-button" value="forget">Forget token</button></div></form></dialog>
-<dialog id="clean-dialog"><form method="dialog"><h2>Remove old notebooks?</h2><p id="clean-summary"></p><p>This permanently deletes them from your Kaggle account. Notebooks from the last day, notebooks that are still running and everything else in your account are left alone.</p><div class="dialog-actions"><button class="secondary-button" value="cancel">Keep them</button><button class="primary-button" value="remove">Remove notebooks</button></div></form></dialog>
+  <dialog id="forget-dialog"><form method="dialog"><h2>Forget your saved relay key?</h2><p>This removes the encrypted copy from this computer. Your Colab Secrets and saved conversations stay intact.</p><div class="dialog-actions"><button class="secondary-button" value="cancel">Keep key</button><button class="primary-button" value="forget">Forget key</button></div></form></dialog>
 </body>
 </html>

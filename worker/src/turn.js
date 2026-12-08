@@ -29,16 +29,16 @@ export async function turn({ env, ctx, request, params }) {
   const chat = await requireChat(db, params.id);
   const registered = await readTarget(db);
   if (!registered) {
-    throw new HttpError(503, "offline", "No model server has registered yet. Start the Kaggle or Colab notebook.");
+    throw new HttpError(503, "offline", "No model server has registered yet. Start the Colab notebook.");
   }
   if (picturesHaveGpu(await readMode(db, registered))) {
     throw new HttpError(409, "image_mode", "The GPUs are making pictures right now. Switch back to chat first.");
   }
-  // The server that registered (Colab or Kaggle) decides how much the model can hold, and whether
+  // The Colab server that registered decides how much the model can hold, and whether
   // it can see pictures.
   const { numCtx, vision, numBatch, inferenceTransport } = serverInfo(env, registered);
   if (!vision && input.attachments.some(isImage)) {
-    throw new HttpError(409, "no_vision", "The model server running now can't see pictures. Start the Kaggle notebook to send them.");
+    throw new HttpError(409, "no_vision", "The model server running now can't see pictures. Restart the Colab notebook with vision enabled.");
   }
 
   const acquired = await GenerationLock.acquire(db, chat.id);

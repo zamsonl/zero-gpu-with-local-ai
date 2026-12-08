@@ -53,7 +53,7 @@ test("bounded compaction slices every source character including oversized messa
 let stack, jobsProxy;
 const state = ".test-state/context";
 before(async () => {
-  stack = await startStack({ port: 8812, mockPort: 11512, state, vars: { TIMING_SCALE: "0.05", KAGGLE_CACHE_DATASET: "", KAGGLE_CACHE_ID: "" } });
+  stack = await startStack({ port: 8812, mockPort: 11512, state, vars: { TIMING_SCALE: "0.05" } });
 });
 after(async () => { await jobsProxy?.close(); await stack?.stop(); });
 
@@ -356,7 +356,7 @@ test("a summary that saves no room leaves the previous checkpoint and original m
 
 const profileId = "cache-fixture:Q5_K_P:kv-q8_0:b256:t4x2";
 async function registerBatchProfile(extra = {}) {
-  return call("POST", "/_relay/register", { target: stack.mock.url, host: "kaggle", num_ctx: 98304, num_batch: 256, profile_id: profileId, vision: true, quant: "Q5_K_P", ...extra }, { "x-relay-key": stack.relayKey });
+  return call("POST", "/_relay/register", { target: stack.mock.url, host: "colab", num_ctx: 98304, num_batch: 256, profile_id: profileId, vision: true, quant: "Q5_K_P", ...extra }, { "x-relay-key": stack.relayKey });
 }
 async function registerLegacy() {
   return call("POST", "/_relay/register", { target: stack.mock.url }, { "x-relay-key": stack.relayKey });
@@ -454,7 +454,7 @@ test("jobs-v1 registration is optional, exact and retained only on the registere
 });
 
 test("real Worker turn, continuation and compaction use the Python jobs protocol", async () => {
-  const target = { target: jobsProxy.url, host: "kaggle", num_ctx: 98304, num_batch: 256, inference_transport: "jobs-v1", vision: true };
+  const target = { target: jobsProxy.url, host: "colab", num_ctx: 98304, num_batch: 256, inference_transport: "jobs-v1", vision: true };
   await call("POST", "/_relay/register", target, { "x-relay-key": stack.relayKey });
   try {
     const id = await importedChat();

@@ -1,7 +1,7 @@
-// Web search over the Kaggle connection: the Worker talks to the notebook's real Python job server
-// (kaggle-stream-proxy.py + kaggle-jobs.py, test/jobs-proxy-fixture.py) registered as jobs-v1, the
-// way a Kaggle notebook registers, with its web route (kaggle-web.py): searches and page reads go
-// through the notebook, as they do from Kaggle. The fake model and fake web stand behind it; no GPU,
+// Web search over the Colab connection: the Worker talks to the notebook's real Python job server
+// (colab-stream-proxy.py + colab-jobs.py, test/jobs-proxy-fixture.py) registered as jobs-v1, the
+// way a Colab notebook registers, with its web route (colab-web.py): searches and page reads go
+// through the notebook, as they do from Colab. The fake model and fake web stand behind it; no GPU,
 // no live site.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -15,7 +15,7 @@ import { startStack, WORKER_DIR } from "./dev-stack.mjs";
 const PORT = 8877;
 const MOCK_PORT = 11577;
 let stack, jobsProxy;
-const state = `.test-state/web-search-kaggle-${process.pid}`;
+const state = `.test-state/web-search-colab-${process.pid}`;
 const WEB_KEY = "w".repeat(20) + "_-" + "K".repeat(21);
 before(async () => {
   stack = await startStack({
@@ -44,11 +44,11 @@ before(async () => {
       if (output.includes("\n")) { clearTimeout(timer); try { resolve(JSON.parse(output.split("\n")[0]).url); } catch (error) { reject(error); } }
     });
   });
-  // What kaggle-server.py registers (its /_relay/register call), minus the picture and profile details.
+  // What colab-server.py registers (its /_relay/register call), minus the picture and profile details.
   const registered = await fetch(stack.url + "/_relay/register", {
     method: "POST",
     headers: { "x-relay-key": stack.relayKey, "content-type": "application/json" },
-    body: JSON.stringify({ target: jobsProxy.url, host: "kaggle", num_ctx: 98304, num_batch: 512, job_max_leg_seconds: 300, inference_transport: "jobs-v1", vision: false, quant: "Q5_K_P", control: true, mode: "chat", web_key: WEB_KEY }),
+    body: JSON.stringify({ target: jobsProxy.url, host: "colab", num_ctx: 98304, num_batch: 256, job_max_leg_seconds: 300, inference_transport: "jobs-v1", vision: false, quant: "Q5_K_P", control: true, mode: "chat", web_key: WEB_KEY }),
   });
   assert.equal(registered.status, 200, await registered.text());
 });
@@ -84,7 +84,7 @@ const chats = () => stack.mock.requests().filter((request) => request.path === "
 const search = (query) => ({ name: "web_search", arguments: { query } });
 const viaNotebook = async () => (await (await fetch(jobsProxy.url + "/__fixture/stats")).json()).web;
 
-test("the Kaggle server is registered on the jobs transport", async () => {
+test("the Colab server is registered on the jobs transport", async () => {
   const status = (await call("GET", "/v1/status")).body;
   assert.equal(status.server, "ready", JSON.stringify(status).slice(0, 500));
 });
@@ -98,8 +98,8 @@ test("a notebook web key must be URL-safe and 43-128 characters; it is never sho
   assert(!JSON.stringify((await call("GET", "/v1/status")).body).includes(WEB_KEY));
 });
 
-test("over the Kaggle job server: think, search, read a page, answer, and save the Sources", async () => {
-  const id = await chat("kaggle-web-loop");
+test("over the Colab job server: think, search, read a page, answer, and save the Sources", async () => {
+  const id = await chat("colab-web-loop");
   const before = await viaNotebook();
   stack.mock.configure({ thinkingTokens: 40, toolRounds: [[search("mock news")], [{ name: "open_page", arguments: { url: "https://news.test/article" } }]] });
   const result = await call("POST", `/v1/chats/${id}/turn`, { content: "What is new?", think: "medium" });
@@ -129,8 +129,8 @@ test("over the Kaggle job server: think, search, read a page, answer, and save t
   assert(result.events.some((event) => event.event === "thinking" || event.thinking), "No thinking was streamed");
 });
 
-test("over the Kaggle job server: web off sends no tools", async () => {
-  const id = await chat("kaggle-web-off");
+test("over the Colab job server: web off sends no tools", async () => {
+  const id = await chat("colab-web-off");
   stack.mock.configure({ toolRounds: [[search("never")]] });
   const done = terminal(await call("POST", `/v1/chats/${id}/turn`, { content: "Offline answer", think: false, web: false }));
   assert.equal(done.event, "done");
@@ -139,8 +139,8 @@ test("over the Kaggle job server: web off sends no tools", async () => {
   assert.deepEqual(stack.mock.webRequests(), []);
 });
 
-test("over the Kaggle job server: Stop during a search ends the reply at once", async () => {
-  const id = await chat("kaggle-web-stop");
+test("over the Colab job server: Stop during a search ends the reply at once", async () => {
+  const id = await chat("colab-web-stop");
   stack.mock.configure({ webDelayMs: 6000, toolRounds: [[search("slow")]] });
   const response = await fetch(`${stack.url}/v1/chats/${id}/turn`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: "Look this up", think: true }) });
   const reader = response.body.getReader();
@@ -165,8 +165,8 @@ test("over the Kaggle job server: Stop during a search ends the reply at once", 
   assert.equal(chats().length, 1, "Nothing more was asked of the model");
 });
 
-test("over the Kaggle job server: a cut answer after a search continues with its web results", async () => {
-  const id = await chat("kaggle-web-continue");
+test("over the Colab job server: a cut answer after a search continues with its web results", async () => {
+  const id = await chat("colab-web-continue");
   stack.mock.configure({ doneReason: "length", toolRounds: [[search("cats")]] });
   const first = terminal(await call("POST", `/v1/chats/${id}/turn`, { content: "Tell me about cats", think: false }));
   assert.equal(first.event, "done");
@@ -178,8 +178,8 @@ test("over the Kaggle job server: a cut answer after a search continues with its
   assert.deepEqual(continued.message.stats.web, first.message.stats.web);
 });
 
-test("over the Kaggle job server: the notebook refusing an address is the tool's answer, with no second try from Cloudflare", async () => {
-  const id = await chat("kaggle-web-refused");
+test("over the Colab job server: the notebook refusing an address is the tool's answer, with no second try from Cloudflare", async () => {
+  const id = await chat("colab-web-refused");
   stack.mock.configure({ toolRounds: [[{ name: "open_page", arguments: { url: "https://example.org/" } }]] });
   const done = terminal(await call("POST", `/v1/chats/${id}/turn`, { content: "Read it", think: false }));
   assert.equal(done.event, "done", JSON.stringify(done));

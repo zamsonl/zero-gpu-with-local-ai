@@ -16,7 +16,7 @@ const runnerError='model runner has unexpectedly stopped, this may be due to res
 const parserError='llama-server returned invalid tool call arguments for "read_file": unexpected end of JSON input';
 const parseSse=text=>text.split(/\r?\n\r?\n/).flatMap(event=>event.split(/\r?\n/).filter(line=>line.startsWith('data: ')).map(line=>line.slice(6))).map(value=>value==='[DONE]'?value:JSON.parse(value));
 
-async function fixture({run,extra={},signal,profile}={}){
+async function fixture({run,extra={},signal,targetPatch={},mode={current:'chat',requested:'chat',state:'ready'},shuttingDown=false}={}){
   let now=0,nextTimer=1,releases=0,acquisitions=0;
   const calls=[],timers=new Map(),state=new Map(),background=[],assertions=[];
   const advance=ms=>{now+=ms;for(const[id,timer]of[...timers])if(timer.at<=now){timers.delete(id);timer.callback();}};
@@ -27,9 +27,11 @@ async function fixture({run,extra={},signal,profile}={}){
   const lock={id:'00000000-0000-4000-8000-000000000001',async release(){releases++;},
     startHeartbeat(){assert.fail('A long model request cannot spend D1 polling timers');},
     watchForStop(){assert.fail('A long model request cannot spend D1 polling timers');}};
-  const target={target:'https://fixture.invalid',host:'kaggle',quant:'Q5_K_P',num_ctx:98304,num_batch:256,vision:false,inference_transport:'jobs-v1',job_max_leg_seconds:300,job_control:true};
-  if(profile)Object.assign(target,{quant:profile.quant,num_ctx:profile.context,num_batch:128,profile_id:profile.profile_id,thinking:true});
+  const target={target:'https://fixture.invalid',host:'colab',quant:'Q5_K_P',num_ctx:98304,num_batch:256,vision:true,inference_transport:'jobs-v1',job_max_leg_seconds:300,job_control:true,control_key:'f'.repeat(64),...targetPatch};
   const deps={HttpError,errorJson,json,readJsonObject,JobsTransportError,createJobBudget,
+    picturesHaveGpu:m=>m?.current==='images'||m?.requested==='images',
+    readMode:async()=>mode,
+    shutdownRequested:async()=>shuttingDown,
     Date:class extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return now;}},
     setTimeout:(callback,ms)=>{const id=nextTimer++;timers.set(id,{at:now+ms,callback});return id;},clearTimeout:id=>timers.delete(id),
     fetch:async()=>new Response('{"busy":false}\n'),sleep:async(ms,signal)=>{advance(ms);signal.throwIfAborted();},
@@ -38,9 +40,9 @@ async function fixture({run,extra={},signal,profile}={}){
   };
   const openCodeChat=new Function('deps','with(deps){'+gatewaySource+';return openCodeChat;}')(deps);
   const response=await openCodeChat({
-    request:new Request('https://fixture.invalid/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json'},
+    request:new Request('https://fixture.invalid/v1/opencode/chat/completions',{method:'POST',headers:{'content-type':'application/json'},
       body:JSON.stringify({model:MODEL,messages:[{role:'user',content:'Inspect the project and continue safely.'}],stream:false,...extra}),signal}),
-    env:{AGENT_SESSION:true,AGENT_CONTROL_KEY:'f'.repeat(64),DB:db,...(profile?{AGENT_MODEL_PROFILE:profile}:{})},
+    env:{DB:db},
     ctx:{waitUntil:promise=>background.push(promise)},
   });
   const raw=await response.text();await Promise.all(background);if(assertions.length)throw assertions[0];
@@ -78,7 +80,6 @@ test('recognized runner and tool-parser failures recover once with saved text un
       const body=JSON.parse(options.payload);
       if(call===1){budget=options.requestBudget;advance(42*60_000);yield {value:packet({thinking:saved}),upstreamStatus:200};yield {value:{error},upstreamStatus:200};return;}
       assert.equal(call,2);assert.equal(options.requestBudget,budget);assert.equal(options.maxJobMs,78*60_000);
-      // A cut-off tool call is retried with the whole reply budget and a smaller piece to write.
       assert.equal(body.think,false);assert.equal(body.options.temperature,0);
       if(error===parserError){assert.equal(body.options.num_predict,32768);assert.match(body.messages.at(-1).content,/at most about 150 lines/);}
       else assert(body.options.num_predict<=4096);
@@ -159,7 +160,6 @@ test('unchanged cross-step tool loops stop before any executable delta and canno
 test('tool calls held before a model failure are never executed, streamed or copied into a retry',async()=>{
   const f=await fixture({extra:{stream:true,tools:[tool]},run:async function*({call,options}){
     assert(call<=3,'Tool-call retries are bounded');
-    // The retry is a fresh generation from notes; the failed call itself is never carried over.
     assert(!JSON.parse(options.payload).messages.some(message=>message.tool_calls),'A withheld tool call must not be copied into a retry');
     yield {value:packet({thinking:'Inspecting.',tool_calls:[{function:{index:0,name:'read_file',arguments:'{"path":"README.md"}'}}]}),upstreamStatus:200};
     yield {value:{error:parserError},upstreamStatus:200};
@@ -199,16 +199,15 @@ test('nested model errors are classified without leaking tool arguments or mista
   }
 });
 
-test('recovery revalidates a rotated target and uses its current measured custom context',async()=>{
-  const profile={quant:'Q4_K_M',context:32768,profile_id:'custom-profile'};
-  const f=await fixture({profile,run:async function*({call,options,target}){
-    if(call===1){target.target='https://rotated.invalid';target.num_ctx=8192;target.thinking=false;yield {value:{error:runnerError},upstreamStatus:200};return;}
-    const body=JSON.parse(options.payload);assert.equal(options.target,'https://rotated.invalid');assert.equal(body.options.num_ctx,8192);assert.equal(body.options.num_batch,128);assert.equal(body.options.num_predict,2048);assert.equal(body.think,undefined);
-    yield {value:packet({content:'Recovered on the validated target.'}),upstreamStatus:200};yield {value:done(),upstreamStatus:200};
+test('recovery revalidates a rotated Colab target and respects its measured context and batch',async()=>{
+  const f=await fixture({targetPatch:{num_ctx:65536,num_batch:256},run:async function*({call,options,target}){
+    if(call===1){target.target='https://rotated.invalid';target.num_ctx=32768;target.num_batch=128;yield {value:{error:runnerError},upstreamStatus:200};return;}
+    const body=JSON.parse(options.payload);assert.equal(options.target,'https://rotated.invalid');assert.equal(body.options.num_ctx,32768);assert.equal(body.options.num_batch,128);assert(body.options.num_predict<=4096);
+    yield {value:packet({content:'Recovered on the validated Colab target.'}),upstreamStatus:200};yield {value:done(),upstreamStatus:200};
   }});
   assert.equal(f.response.status,200);assert.equal(f.calls.length,2);
-  const invalid=await fixture({run:async function*({target}){target.vision=true;yield {value:{error:runnerError},upstreamStatus:200};}});
-  assert.equal(invalid.calls.length,1);assert.equal(invalid.response.status,409);assert.equal(invalid.value.error.code,'personal_profile');
+  await assert.rejects(fixture({mode:{current:'images',requested:'images',state:'ready'},run:async function*(){assert.fail('Images mode must block OpenCode');}}),error=>error.status===409&&error.code==='image_mode');
+  await assert.rejects(fixture({shuttingDown:true,run:async function*(){assert.fail('Shutting down must block OpenCode');}}),error=>error.status===409&&error.code==='shutting_down');
 });
 
 test('an assembled transport payload limit cannot trigger native context-compaction loops',async()=>{

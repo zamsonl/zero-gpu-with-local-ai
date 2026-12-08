@@ -1,4 +1,4 @@
-"""Bounded, best-effort operational logs shared by Kaggle and Colab notebooks.
+"""Bounded, best-effort operational logs for Colab notebooks.
 
 Only explicit log() calls are uploaded. Never wrap arbitrary stdout, model output,
 prompts, subprocess logs or environment variables. Logging never waits for HTTP.
@@ -34,7 +34,7 @@ class NotebookLogReporter:
     """
 
     def __init__(self, relay, host, headers=None, secrets=(), run_id=None, interval=5, timeout=5):
-        if host not in ("kaggle", "colab"):
+        if host != "colab":
             raise ValueError("unsupported notebook host")
         if not str(relay).startswith("https://"):
             raise ValueError("notebook logging needs an HTTPS relay")

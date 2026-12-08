@@ -44,7 +44,7 @@ export class ServerStatus extends EventTarget {
     return this.#inflight;
   }
 
-  /** Restarts the wait's clock, e.g. when the user has just opened the notebook to start it. */
+  /** Restarts the wait's clock, e.g. when the user has just opened the Colab notebook to start it. */
   restartWait() {
     if (!this.wait) return;
     this.wait.startedAt = Date.now();
@@ -75,7 +75,6 @@ export class ServerStatus extends EventTarget {
 
   /** Advances the wait for a new server state; true when this observation ends a wait. */
   #track(server) {
-    // A notebook reconnecting its tunnel is waited for too: "Connected" says when it is back.
     if (server === "offline" || server === "unregistered" || server === "reconnecting") {
       this.wait ??= { startedAt: Date.now(), stage: "offline" };
       this.wait.stage = "offline";
@@ -90,7 +89,6 @@ export class ServerStatus extends EventTarget {
 
   #schedule() {
     clearTimeout(this.#timer);
-    // A switch between chat and pictures reports its progress, so follow it closely.
     const mode = this.status?.mode;
     const switching = mode && (mode.requested !== mode.current || mode.state === "switching");
     const settled = this.status?.server === "ready" && !this.status.busy && !switching;
@@ -105,14 +103,13 @@ export class ServerStatus extends EventTarget {
   }
 }
 
-/** What a starting notebook is doing, as the page says it. */
+/** What a starting Colab notebook is doing, as the page says it. */
 export const BOOT_STEPS = {
-  queued: "Waiting for Kaggle to assign two GPUs",
   installing: "Preparing the runtime",
-  downloading: "Downloading the model",
-  loading: "Loading the model onto the GPUs",
+  downloading: "Preparing the model files",
+  loading: "Loading the model onto the GPU",
   connecting: "Connecting to this page",
-  failed: "The notebook stopped with a problem",
+  failed: "The Colab notebook stopped with a problem",
 };
 
 /** A notebook start-up worth showing: reported recently and the server isn't serving yet. */
@@ -121,8 +118,6 @@ export function activeBoot(status) {
   if (!boot || status.server === "ready" || status.server === "reconnecting") return null;
   return boot;
 }
-
-const KAGGLE_RUN_STATES = { COMPLETE: "the run finished", ERROR: "the run failed", CANCEL_REQUESTED: "the run was cancelled", CANCEL_ACKNOWLEDGED: "the run was cancelled", CANCELED: "the run was cancelled", CANCELLED: "the run was cancelled" };
 
 /** "45 minutes", "1 hour", "3 h 20 min". */
 function duration(minutes) {
@@ -134,8 +129,7 @@ function duration(minutes) {
 
 /**
  * Why the last server stopped (status.last_stop), in plain words: `{ title, short }` — a sentence
- * for the banner and the status panel, and a few words for the status pill — or null when the
- * reason isn't known.
+ * for the banner and the status panel, and a few words for the status pill — or null when unknown.
  */
 export function describeStop(stop) {
   if (!stop?.reason) return null;
@@ -149,20 +143,15 @@ export function describeStop(stop) {
     case "requested":
       return { title: "The website asked it to stop.", short: "stopped from this site" };
     case "replaced":
-      return { title: "Another server took over from it.", short: "replaced" };
+      return { title: "Another Colab server took over from it.", short: "replaced" };
     case "runtime_limit":
-      return { title: `Kaggle's 12-hour limit was reached.${ran}`, short: "12-hour limit" };
+      return { title: `Colab's 12-hour session limit was reached.${ran}`, short: "session limit" };
     case "tunnel_failed":
-      return { title: `The notebook lost its tunnel and could not reconnect.${ran}`, short: "tunnel lost" };
+      return { title: `The Colab notebook lost its tunnel and could not reconnect.${ran}`, short: "tunnel lost" };
     case "crashed":
-      return { title: `The notebook crashed${detail ? `: ${detail}` : ""}.`, short: "crashed" };
+      return { title: `The Colab notebook crashed${detail ? `: ${detail}` : ""}.`, short: "crashed" };
     case "terminated":
-      return { title: `${detail || "The notebook was stopped"}.`, short: "stopped" };
-    case "kaggle_ended": {
-      const what = KAGGLE_RUN_STATES[stop.status] ?? (stop.status ? `status ${String(stop.status).toLowerCase()}` : "");
-      const words = [what, detail].filter(Boolean).join(": ");
-      return { title: `Kaggle stopped the notebook${words ? `: ${words}` : ""}.`, short: "stopped by Kaggle" };
-    }
+      return { title: `${detail || "The Colab notebook was stopped"}.`, short: "stopped" };
     case "start_failed":
       return { title: `It stopped while starting${detail ? `: ${detail}` : ""}.`, short: "failed to start" };
   }
@@ -181,11 +170,11 @@ export function describe(status, busyElsewhere) {
       tone: "info",
       label: "Starting",
       detail: [BOOT_STEPS[boot.stage]?.toLowerCase(), progress].filter(Boolean).join(" "),
-      summary: `The ${boot.host === "kaggle" ? "Kaggle" : "Colab"} notebook is starting: ${BOOT_STEPS[boot.stage]?.toLowerCase() ?? boot.stage}${progress ? ` (${progress})` : ""}. This page connects by itself when it's done.`,
+      summary: `The Colab notebook is starting: ${BOOT_STEPS[boot.stage]?.toLowerCase() ?? boot.stage}${progress ? ` (${progress})` : ""}. This page connects by itself when it's done.`,
     };
   }
   if (status?.shutting_down && ["ready", "idle"].includes(status.server)) {
-    return { tone: "warn", label: "Shutting down", detail: "", summary: "The notebook was asked to shut down and stops within a minute." };
+    return { tone: "warn", label: "Shutting down", detail: "", summary: "The Colab notebook was asked to shut down and stops within a minute." };
   }
   switch (status?.server) {
     case undefined:
@@ -201,8 +190,8 @@ export function describe(status, busyElsewhere) {
       return {
         tone: "warn",
         label: "Reconnecting",
-        detail: "to the notebook",
-        summary: "Reconnecting to the notebook… It is still running (it checked in moments ago), but its tunnel isn't answering. It replaces the tunnel by itself; don't start another one.",
+        detail: "to Colab",
+        summary: "Reconnecting to the Colab notebook… It is still running (it checked in moments ago), but its tunnel isn't answering. It replaces the tunnel by itself.",
       };
     case "unregistered":
     case "offline": {
@@ -212,10 +201,10 @@ export function describe(status, busyElsewhere) {
         label: "Offline",
         detail: stop?.short ?? "",
         summary: stop
-          ? `${stop.title} Start it again when you need it.`
+          ? `${stop.title} Open your Colab notebook to start it again.`
           : status.server === "unregistered"
-            ? "No model server has connected yet. Start the Kaggle or Colab notebook."
-            : "The notebook isn't running, or its tunnel dropped. Start it again.",
+            ? "No Colab server has connected yet. Open the Colab notebook and press Run all."
+            : "The Colab notebook isn't running, or its tunnel dropped. Open Colab to start it again.",
       };
     }
   }
@@ -226,7 +215,7 @@ export function describe(status, busyElsewhere) {
       tone: "info",
       label: "Switching",
       detail: `to ${to}`,
-      summary: `The GPUs are switching to ${to}${mode.detail ? `: ${mode.detail.toLowerCase()}` : ""}. This takes a minute or two.`,
+      summary: `The GPU is switching to ${to}${mode.detail ? `: ${mode.detail.toLowerCase()}` : ""}. This takes a minute or two.`,
     };
   }
   if (status.server === "images") {
@@ -234,7 +223,7 @@ export function describe(status, busyElsewhere) {
       tone: "info",
       label: "Making pictures",
       detail: "",
-      summary: "Pictures have the GPUs, so chat is paused. Switch back from the Images page or above the message box.",
+      summary: "Pictures have the GPU, so chat is paused. Switch back from the Images page or above the message box.",
     };
   }
   if (busyElsewhere) {
@@ -250,8 +239,8 @@ export function describe(status, busyElsewhere) {
       tone: "warn",
       label: "Model not loaded",
       detail: "first reply loads the model",
-      summary: "The server is running but the model isn't in GPU memory. The next request loads it.",
+      summary: "The Colab server is running but the model isn't in GPU memory. The next request loads it.",
     };
   }
-  return { tone: "ok", label: "Ready", detail: "", summary: "The model is loaded and ready for requests." };
+  return { tone: "ok", label: "Ready", detail: "", summary: "The model is loaded on Colab and ready for requests." };
 }

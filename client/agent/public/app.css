@@ -4,3 +4,4 @@
 #cloud{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:16px 0;margin:16px 0}#cloud h2{font-size:14px}#cloud p{margin:8px 0}#cloud button{font-size:12px;width:100%}@media(max-width:760px){aside{max-height:none}#cloud{margin:12px 0;padding:12px 0}#cloud .small{font-size:12px}}
 
 #view-image{display:block;max-width:100%;max-height:68dvh;object-fit:contain;margin:16px auto 0}
+

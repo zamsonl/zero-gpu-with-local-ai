@@ -3,7 +3,7 @@ import { before, after, test } from "node:test";
 import { startStack } from "./dev-stack.mjs";
 
 let stack;
-before(async () => { stack = await startStack({ port: 8824, mockPort: 11524, state: `.test-state/long-input-${process.pid}`, vars: { TIMING_SCALE: "0.05", KAGGLE_CACHE_DATASET: "", KAGGLE_CACHE_ID: "" } }); });
+before(async () => { stack = await startStack({ port: 8824, mockPort: 11524, state: `.test-state/long-input-${process.pid}`, vars: { TIMING_SCALE: "0.05" } }); });
 after(async () => { await stack?.stop(); });
 let seq = 0;
 async function call(method, path, body) {

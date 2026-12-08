@@ -131,6 +131,6 @@ test('a tunnel lost after thirty-seven minutes still exhausts bounded recovery i
 
 test('an older notebook fails with a precise restart instruction and never repeats the rejected inference',async context=>{
   const f=await fixture(context,{oldNotebook:true});await flush();const result=await f.result;
-  assert.equal(result.error.code,'invalid_poll');assert.match(result.error.message,/Restart Kaggle or Colab with the updated notebook/);
+  assert.equal(result.error.code,'invalid_poll');assert.match(result.error.message,/Restart Colab with the updated notebook/);
   checkIdentity(f.server);assert.equal(f.server.calls.length,3);
 });

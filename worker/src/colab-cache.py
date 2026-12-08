@@ -1,9 +1,12 @@
-"""Read an immutable Kaggle cache; stage writable Ollama/ComfyUI stores locally.
+"""Read a persistent Google Drive or local Colab cache; stage writable Ollama/ComfyUI stores.
 
-Large payload hashes are checked by the cache builder, not on every startup.
-Discovery returns {"root": absolute_path, "manifest": parsed_cache_json}, or None.
+Large payload hashes are verified by the cache builder, not hashed again on every startup.
+Discovery supports both a self-contained cache.json and modular Drive folders:
+  <CACHE_DIR>/runtime/runtime.json   (shared Ollama + cloudflared)
+  <CACHE_DIR>/images/images.json     (optional shared ComfyUI image models)
+  <CACHE_DIR>/models/<profile>/cache.json  (per-profile chat model + projector)
 Model, runtime and image staging fail independently with CacheError; callers retain
-their normal download/install fallback. Nothing writes to the mounted cache.
+their normal download/install fallback. Nothing writes into the cache folder.
 """
 
 import hashlib
@@ -18,6 +21,22 @@ import tempfile
 
 class CacheError(ValueError):
     pass
+
+
+_CACHE_COPY_BLOCK = 4 * 1024 * 1024
+_CACHE_RELEASE_BYTES = 32 * 1024 * 1024
+
+
+def _cache_release_written(handle, offset, length):
+    """Flush written copy bytes to disk and drop them from Linux page cache (best effort)."""
+    if length <= 0:
+        return
+    try:
+        handle.flush()
+        os.fdatasync(handle.fileno())
+        os.posix_fadvise(handle.fileno(), offset, length, os.POSIX_FADV_DONTNEED)
+    except (AttributeError, OSError):
+        pass
 
 
 def _cache_relative(value):
@@ -109,35 +128,47 @@ def _cache_model(cache):
     return model, by_role, paths, manifest_path
 
 
-def validate_cache(root, *, repo, quant, model_name, cache_id=None):
+def _load_cache_json(root, filename):
     root = os.path.realpath(root)
-    metadata = _cache_inside(root, "cache.json")
+    metadata = _cache_inside(root, filename)
     if os.path.getsize(metadata) > 1024 * 1024:
         raise CacheError("cache metadata exceeds 1 MiB")
     with open(metadata, encoding="utf-8") as source:
         manifest = json.load(source)
     if not isinstance(manifest, dict) or type(manifest.get("schema")) is not int or manifest["schema"] != 1:
         raise CacheError("unsupported cache schema")
+    return {"root": root, "manifest": manifest}
+
+
+def validate_cache(root, *, repo, quant, model_name, cache_id=None):
+    cache = _load_cache_json(root, "cache.json")
+    manifest = cache["manifest"]
     if not isinstance(manifest.get("cache_id"), str) or not manifest["cache_id"]:
         raise CacheError("cache identity missing")
     if cache_id is not None and manifest["cache_id"] != cache_id:
         raise CacheError("cache identity mismatch")
-    cache = {"root": root, "manifest": manifest}
     model, _, _, _ = _cache_model(cache)
     if (model["repo"], model["quant"], model["name"]) != (repo, quant, model_name):
         raise CacheError("cached model identity mismatch")
     return cache
 
 
-def discover_cache(input_root="/kaggle/input", *, repo, quant, model_name, cache_id=None, max_depth=3):
-    """Find a matching cache.json no more than three directory levels below input_root."""
+def _walk_cache_dirs(input_root, max_depth):
     if type(max_depth) is not int or not 0 <= max_depth <= 3:
         raise ValueError("cache search depth must be between zero and three")
+    if not input_root or not os.path.isdir(input_root):
+        return
     input_root = os.path.realpath(input_root)
     for directory, children, files in os.walk(input_root, followlinks=False):
         relative = os.path.relpath(directory, input_root)
         depth = 0 if relative == "." else len(relative.split(os.sep))
         children[:] = sorted(children) if depth < max_depth else []
+        yield directory, files
+
+
+def discover_cache(input_root="/content/drive/MyDrive/heretic-qwen-cache", *, repo, quant, model_name, cache_id=None, max_depth=3):
+    """Find a matching cache.json no more than three directory levels below input_root."""
+    for directory, files in _walk_cache_dirs(input_root, max_depth):
         if "cache.json" not in files:
             continue
         try:
@@ -147,12 +178,77 @@ def discover_cache(input_root="/kaggle/input", *, repo, quant, model_name, cache
     return None
 
 
+def validate_runtime_cache(cache, *, ollama_version=None, cloudflared_version=None):
+    runtime = cache["manifest"].get("runtime")
+    if not isinstance(runtime, dict) or runtime.get("platform") != "linux-amd64":
+        raise CacheError("unsupported cached runtime platform")
+    components = {}
+    for name, expected_version in (("ollama", ollama_version), ("cloudflared", cloudflared_version)):
+        entry = runtime.get(name)
+        if not isinstance(entry, dict) or not isinstance(entry.get("version"), str) or not entry["version"]:
+            raise CacheError("cached runtime version missing")
+        if expected_version is not None and entry["version"] != expected_version:
+            raise CacheError("cached runtime version mismatch")
+        components[name] = _cache_file(cache, entry)
+    executable = _cache_relative(runtime["ollama"].get("executable"))
+    return components, executable
+
+
+def discover_runtime_cache(input_root="/content/drive/MyDrive/heretic-qwen-cache", *, ollama_version=None, cloudflared_version=None, max_depth=3):
+    """Find a valid runtime cache (standalone runtime.json or bundled cache.json)."""
+    for filename in ("runtime.json", "cache.json"):
+        for directory, files in _walk_cache_dirs(input_root, max_depth):
+            if filename not in files:
+                continue
+            try:
+                cache = _load_cache_json(directory, filename)
+                validate_runtime_cache(cache, ollama_version=ollama_version, cloudflared_version=cloudflared_version)
+                return cache
+            except (CacheError, OSError, ValueError, TypeError):
+                continue
+    return None
+
+
 def _cache_copy_atomic(source, destination):
     os.makedirs(os.path.dirname(destination), exist_ok=True)
     handle, temporary = tempfile.mkstemp(prefix=".cache-", dir=os.path.dirname(destination))
     os.close(handle)
     try:
         shutil.copyfile(source, temporary)
+        os.replace(temporary, destination)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def _cache_copy_large(source, destination, expected_size, on_chunk=None):
+    """Stream a large cached blob to local SSD, skipping if already present and matching size."""
+    os.makedirs(os.path.dirname(destination), exist_ok=True)
+    if os.path.isfile(destination) and not os.path.islink(destination) and os.path.getsize(destination) == expected_size:
+        if on_chunk:
+            on_chunk(expected_size)
+        return
+    if os.path.lexists(destination) and not os.path.islink(destination):
+        raise CacheError("cache staging would replace an existing file: " + destination)
+    handle, temporary = tempfile.mkstemp(prefix=".cache-blob-", dir=os.path.dirname(destination))
+    os.close(handle)
+    try:
+        written = released = 0
+        with open(source, "rb") as src, open(temporary, "wb") as dst:
+            while True:
+                block = src.read(_CACHE_COPY_BLOCK)
+                if not block:
+                    break
+                dst.write(block)
+                written += len(block)
+                if on_chunk:
+                    on_chunk(len(block))
+                if written - released >= _CACHE_RELEASE_BYTES:
+                    _cache_release_written(dst, released, written - released)
+                    released = written
+            _cache_release_written(dst, released, written - released)
+        if written != expected_size:
+            raise CacheError("cached file copy size mismatch: " + os.path.basename(source))
         os.replace(temporary, destination)
     finally:
         if os.path.exists(temporary):
@@ -188,15 +284,27 @@ def _cache_link(source, destination, created):
     created.append(destination)
 
 
-def stage_cached_model(cache, writable_models):
-    """Return the installed manifest path; only immutable large blobs are symlinked."""
+def stage_cached_model(cache, writable_models, *, copy_blobs=False, on_progress=None):
+    """Return the installed manifest path; large blobs are symlinked or streamed to local SSD."""
     model, entries, sources, manifest = _cache_model(cache)
     writable_models = _cache_output_root(cache, writable_models)
     created = []
+    total = sum(entries[role]["size"] for role in ("model", "projector"))
+    copied = 0
+
+    def advance(chunk):
+        nonlocal copied
+        copied += chunk
+        if on_progress and total > 0:
+            on_progress(min(copied, total), total)
+
     try:
         for role in ("model", "projector"):
             target = _cache_destination(writable_models, "blobs/sha256-" + entries[role]["sha256"])
-            _cache_link(sources[role], target, created)
+            if copy_blobs:
+                _cache_copy_large(sources[role], target, entries[role]["size"], on_chunk=advance)
+            else:
+                _cache_link(sources[role], target, created)
         _cache_copy_atomic(sources["config"], _cache_destination(writable_models, "blobs/sha256-" + entries["config"]["sha256"]))
         target = _cache_destination(writable_models, "manifests/registry.ollama.ai/library/" + model["name"] + "/latest")
         _cache_copy_atomic(manifest, target)
@@ -209,18 +317,7 @@ def stage_cached_model(cache, writable_models):
 
 def install_cached_runtime(cache, writable_runtime, *, ollama_version=None, cloudflared_version=None):
     """Extract the cached runtime locally and return absolute {ollama, cloudflared} paths."""
-    runtime = cache["manifest"].get("runtime", {})
-    if not isinstance(runtime, dict) or runtime.get("platform") != "linux-amd64":
-        raise CacheError("unsupported cached runtime platform")
-    components = {}
-    for name, expected_version in (("ollama", ollama_version), ("cloudflared", cloudflared_version)):
-        entry = runtime.get(name)
-        if not isinstance(entry, dict) or not isinstance(entry.get("version"), str) or not entry["version"]:
-            raise CacheError("cached runtime version missing")
-        if expected_version is not None and entry["version"] != expected_version:
-            raise CacheError("cached runtime version mismatch")
-        components[name] = _cache_file(cache, entry)
-    executable = _cache_relative(runtime["ollama"].get("executable"))
+    components, executable = validate_runtime_cache(cache, ollama_version=ollama_version, cloudflared_version=cloudflared_version)
     writable_runtime = _cache_output_root(cache, writable_runtime)
     os.makedirs(writable_runtime, exist_ok=True)
     staged = tempfile.mkdtemp(prefix="cached-runtime-", dir=os.path.abspath(writable_runtime))
@@ -266,15 +363,43 @@ def validate_image_cache(cache, *, repo=None, revision=None):
     return images
 
 
-def stage_cached_images(cache, comfy_models, *, repo=None, revision=None):
+def discover_image_cache(input_root="/content/drive/MyDrive/heretic-qwen-cache", *, repo=None, revision=None, max_depth=3):
+    """Find a valid image cache (standalone images.json or bundled cache.json)."""
+    for filename in ("images.json", "cache.json"):
+        for directory, files in _walk_cache_dirs(input_root, max_depth):
+            if filename not in files:
+                continue
+            try:
+                cache = _load_cache_json(directory, filename)
+                validate_image_cache(cache, repo=repo, revision=revision)
+                return cache
+            except (CacheError, OSError, ValueError, TypeError):
+                continue
+    return None
+
+
+def stage_cached_images(cache, comfy_models, *, repo=None, revision=None, copy_files=False, on_progress=None):
     """Return {HuggingFace_source_path: local_path} for staged ComfyUI model files."""
     images = validate_image_cache(cache, repo=repo, revision=revision)
     comfy_models = _cache_output_root(cache, comfy_models)
     result, created = {}, []
+    total = sum(entry["size"] for entry in images["files"])
+    copied = 0
+
+    def advance(chunk):
+        nonlocal copied
+        copied += chunk
+        if on_progress and total > 0:
+            on_progress(min(copied, total), total)
+
     try:
         for entry in images["files"]:
+            source = _cache_file(cache, entry)
             target = _cache_destination(comfy_models, entry["folder"] + "/" + entry["source_path"].rsplit("/", 1)[-1])
-            _cache_link(_cache_file(cache, entry), target, created)
+            if copy_files:
+                _cache_copy_large(source, target, entry["size"], on_chunk=advance)
+            else:
+                _cache_link(source, target, created)
             result[entry["source_path"]] = target
         return result
     except Exception:

@@ -102,11 +102,11 @@ export async function longInputSource({ env, params }) {
 /** One request reads one section, or (after all sections) writes the final answer. */
 export async function runLongInput({ env, ctx, request, params }) {
   const body = await readJsonObject(request, 1024);
-  if (body.consent !== true) throw badRequest("Confirm that processing may consume substantial Kaggle GPU usage.");
+  if (body.consent !== true) throw badRequest("Confirm that processing may consume substantial Colab GPU usage.");
   const chat = await requireChat(env.DB, params.id);
   const source = await getSource(env.DB, chat.id, params.source_id);
   const registered = await readTarget(env.DB);
-  if (!registered) throw new HttpError(503, "offline", "Start the Kaggle or Colab model server to read this input.");
+  if (!registered) throw new HttpError(503, "offline", "Start the Colab model server to read this input.");
   if (picturesHaveGpu(await readMode(env.DB, registered))) throw new HttpError(409, "image_mode", "Switch back to chat before processing this input.");
   const acquired = await GenerationLock.acquire(env.DB, chat.id, { operation: "long_input" });
   if (acquired.busy) throw new HttpError(409, "busy", "Another operation is using the model. Your reading progress is saved.", { busy: acquired.busy });

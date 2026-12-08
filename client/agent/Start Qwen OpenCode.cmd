@@ -23,8 +23,7 @@ if "%~1"=="" (
 )
 if errorlevel 1 (
   echo.
-  echo Setup stopped. No automatic retry is made if a Kaggle launch was uncertain.
-  echo Double-click again for guided setup, or use --help for advanced options.
+  echo Setup stopped. Double-click again for guided setup, or use --help for advanced options.
   pause
   exit /b 1
 )

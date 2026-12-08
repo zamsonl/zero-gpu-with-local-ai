@@ -26,7 +26,7 @@ export class FileRejected extends Error {}
 export async function readFile(file, { pictures = false } = {}) {
   if (isPicture(file)) {
     if (!pictures) {
-      throw new FileRejected(`${file.name} is a picture. Pictures need a running Qwen model with vision enabled. Start the updated Kaggle or Colab notebook.`);
+      throw new FileRejected(`${file.name} is a picture. Pictures need a running Qwen model with vision enabled. Start the updated Colab notebook.`);
     }
     if (file.size > MAX_PICTURE_BYTES) {
       throw new FileRejected(`${file.name} is ${formatBytes(file.size)}; pictures up to ${formatBytes(MAX_PICTURE_BYTES)} can be attached.`);

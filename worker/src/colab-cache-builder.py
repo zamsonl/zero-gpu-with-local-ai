@@ -1,0 +1,530 @@
+"""One-time CPU Google Colab cache builder for Google Drive.
+
+Builds a verified persistent cache in Google Drive (Colab's equivalent of a Kaggle Dataset),
+using the same schema-1 cache format validated by colab-cache.py:
+  <CACHE_DIR>/runtime/runtime.json        (shared Ollama 0.40.11 tar + cloudflared 2026.10.3)
+  <CACHE_DIR>/models/<profile>/cache.json (per-profile GGUF + BF16 projector + Ollama manifest)
+  <CACHE_DIR>/images/images.json          (optional official Comfy-Org Qwen-Image 2.1 files)
+
+Run on a FREE CPU Colab runtime (no GPU needed). Re-running is idempotent: verified files
+already present in Drive are skipped immediately.
+"""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+
+USER_AGENT = "heretic-qwen-colab-cache-builder/1"
+BLOCK = 4 * 1024 * 1024
+RANGE_CHUNK_BYTES = 128 * 1024 * 1024
+RANGE_WORKERS = 8
+RELEASE_BYTES = 32 * 1024 * 1024
+MODEL_NAME = "qwen3.8-hauhau"
+
+OLLAMA_VERSION = "0.40.11"
+OLLAMA_URL = "https://github.com/ollama/ollama/releases/download/v0.40.11/ollama-linux-amd64.tar.zst"
+OLLAMA_SIZE = 1508659610
+OLLAMA_SHA = "7bedab90dd122661be78798e9f0edf37fccf0cccf2699d2c58ea1a3afdc04b6d"
+
+CLOUDFLARED_VERSION = "2026.10.3"
+CLOUDFLARED_URL = "https://github.com/cloudflare/cloudflared/releases/download/2026.10.3/cloudflared-linux-amd64"
+CLOUDFLARED_SIZE = 40227721
+CLOUDFLARED_SHA = "053b80b0a23031a038fdbf3c073f59f82b8f1f152aa67971d7383ffafc0dbab0"
+
+IMAGE_REPO = "Comfy-Org/Qwen-Image-2.1"
+IMAGE_REVISION = "0217efd1d9c9452e84f6448903d6e21bfa171ffd"
+IMAGE_FILES = [
+    ("diffusion_models", "diffusion_models/qwen_image_2.1_int8_convrot.safetensors",
+     7256783064, "cb74113cb03faecd79611b01fd7fd642f0aa60d6f0b95086abee214d75eaa57d"),
+    ("text_encoders", "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+     9350798360, "8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f"),
+    ("vae", "vae/qwen_image_2.1_vae_bf16.safetensors",
+     675509688, "bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9"),
+    ("loras", "loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors",
+     913314512, "208dd43250e1e01467ba190572ae2e7107a7870ec1ff026bc65f791fa1e80e95"),
+]
+
+# Exact pinned profiles matching colab-server.py.
+PROFILES = {
+    "9b-q6": {
+        "label": "Qwen 9B Q6_K (Colab Free T4 16 GB)",
+        "repo": "HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive",
+        "revision": "0a41c68809d375475f954be12ba7c40efa56c2a9",
+        "quant": "Q6_K",
+        "cache_id": "colab-cache-v1-9b-q6-0a41c68809d3",
+        "files": [
+            ("model", "Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q6_K.gguf", "chat-model.gguf",
+             7359259008, "c0ba7beb68fd3fe47891bd549486d38dcf62d00817296ea314ad37017f5a4986"),
+            ("projector", "mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf", "chat-projector.gguf",
+             921704448, "05f662501f8bd45607b079723a3e238a4e888fd085a10a53f4057a0e250f6934"),
+        ],
+    },
+    "27b-iq3": {
+        "label": "Qwen 27B IQ3_M (T4/L4 override)",
+        "repo": "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF",
+        "revision": "993a5971fda8f30dd1b7eb2654792ba4415c7460",
+        "quant": "IQ3_M",
+        "cache_id": "colab-cache-v1-27b-iq3-993a5971fda8",
+        "files": [
+            ("model", "Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-IQ3_M.gguf", "chat-model.gguf",
+             12789303424, "3cc4a8a9e1903c12e1b5c25df8921e7989a425a4998d2bc7ab9a9f303cebb2fa"),
+            ("projector", "mmproj-Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-BF16.gguf", "chat-projector.gguf",
+             931146624, "5681b690bcb8eb10cd28d62d078cb4e01521a3ea4880a3fc7d54de72de2dd142"),
+        ],
+    },
+    "27b-q4": {
+        "label": "Qwen 27B Q4_K_P (Colab L4 24 GB)",
+        "repo": "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF",
+        "revision": "993a5971fda8f30dd1b7eb2654792ba4415c7460",
+        "quant": "Q4_K_P",
+        "cache_id": "colab-cache-v1-27b-q4-993a5971fda8",
+        "files": [
+            ("model", "Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf", "chat-model.gguf",
+             17923393664, "ba36dc3c2b2ff5e0aa5d71092a8894546996a6a119ae391803dda07cdc08516d"),
+            ("projector", "mmproj-Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-BF16.gguf", "chat-projector.gguf",
+             931146624, "5681b690bcb8eb10cd28d62d078cb4e01521a3ea4880a3fc7d54de72de2dd142"),
+        ],
+    },
+    "27b-q5": {
+        "label": "Qwen 27B Q5_K_P (Colab A100 40/80 GB)",
+        "repo": "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF",
+        "revision": "993a5971fda8f30dd1b7eb2654792ba4415c7460",
+        "quant": "Q5_K_P",
+        "cache_id": "colab-cache-v1-27b-q5-993a5971fda8",
+        "files": [
+            ("model", "Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-Q5_K_P.gguf", "chat-model.gguf",
+             20218177664, "a21e22af885bd2f7c430a72b550a78f5445966e6a72d3143b0950baa0bd6d411"),
+            ("projector", "mmproj-Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-BF16.gguf", "chat-projector.gguf",
+             931146624, "5681b690bcb8eb10cd28d62d078cb4e01521a3ea4880a3fc7d54de72de2dd142"),
+        ],
+    },
+}
+
+
+class CacheBuildError(RuntimeError):
+    pass
+
+
+def log(message):
+    print(time.strftime("%H:%M:%S"), message, flush=True)
+
+
+def release_written(handle, offset, length):
+    if length <= 0:
+        return
+    try:
+        handle.flush()
+        os.fdatasync(handle.fileno())
+        os.posix_fadvise(handle.fileno(), offset, length, os.POSIX_FADV_DONTNEED)
+    except (AttributeError, OSError):
+        pass
+
+
+def file_hash(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as source:
+        for block in iter(lambda: source.read(BLOCK), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def write_json(path, data):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def copy_streaming(source, destination, expected_size=None):
+    """Copy a large file to Drive in bounded chunks without filling container RAM."""
+    source, destination = Path(source), Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(destination.name + ".tmp")
+    written = released = 0
+    try:
+        with source.open("rb") as src, temporary.open("wb") as dst:
+            while True:
+                block = src.read(BLOCK)
+                if not block:
+                    break
+                dst.write(block)
+                written += len(block)
+                if written - released >= RELEASE_BYTES:
+                    release_written(dst, released, written - released)
+                    released = written
+            release_written(dst, released, written - released)
+        if expected_size is not None and written != expected_size:
+            raise CacheBuildError(f"Copy size mismatch for {destination.name}: {written} != {expected_size}")
+        temporary.replace(destination)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def hf_url(repo, revision, name):
+    return f"https://huggingface.co/{repo}/resolve/{revision}/{name}"
+
+
+def _fresh_range_url(origin, expected_size):
+    fresh = origin + ("&" if "?" in origin else "?") + "cachebust=" + str(time.time_ns())
+    request = urllib.request.Request(fresh, headers={
+        "User-Agent": USER_AGENT,
+        "Accept-Encoding": "identity",
+        "Range": "bytes=0-0",
+        "Cache-Control": "no-cache",
+    })
+    with urllib.request.urlopen(request, timeout=120) as response:
+        if response.status != 206 or response.headers.get("Content-Range") != f"bytes 0-0/{expected_size}":
+            raise CacheBuildError("Upstream source did not honor byte ranges")
+        if len(response.read(2)) != 1:
+            raise CacheBuildError("Invalid byte-range probe body")
+        return response.geturl()
+
+
+def download_verified(url, destination, expected_size, expected_sha, scratch_dir):
+    """Download into local scratch in parallel ranges, verify SHA256, then stream-copy to destination."""
+    destination = Path(destination)
+    if destination.exists() and destination.stat().st_size == expected_size:
+        log(f"Checking existing cached file {destination.name} ({expected_size / 1e9:.2f} GB)...")
+        if file_hash(destination) == expected_sha:
+            log(f"Reusing verified {destination.name}")
+            return destination
+        log(f"Existing {destination.name} failed SHA256 check; redownloading.")
+
+    scratch_dir = Path(scratch_dir)
+    scratch_dir.mkdir(parents=True, exist_ok=True)
+    local = scratch_dir / (destination.name + ".part")
+    log(f"Downloading {destination.name} ({expected_size / 1e9:.2f} GB)...")
+
+    if expected_size <= RANGE_CHUNK_BYTES:
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"})
+        with urllib.request.urlopen(request, timeout=300) as response, local.open("wb") as dst:
+            written = released = 0
+            while block := response.read(BLOCK):
+                dst.write(block)
+                written += len(block)
+                if written - released >= RELEASE_BYTES:
+                    release_written(dst, released, written - released)
+                    released = written
+            release_written(dst, released, written - released)
+    else:
+        with local.open("wb") as f:
+            f.truncate(expected_size)
+        ranges = [(start, min(start + RANGE_CHUNK_BYTES, expected_size) - 1) for start in range(0, expected_size, RANGE_CHUNK_BYTES)]
+        lock = threading.Lock()
+        url_box = [_fresh_range_url(url, expected_size)]
+        finished = [0]
+        last_log = [time.monotonic()]
+        errors = []
+
+        def worker():
+            while True:
+                with lock:
+                    if not ranges or errors:
+                        return
+                    start, end = ranges.pop()
+                for attempt in range(6):
+                    try:
+                        req = urllib.request.Request(url_box[0], headers={"Range": f"bytes={start}-{end}", "User-Agent": USER_AGENT, "Accept-Encoding": "identity"})
+                        with urllib.request.urlopen(req, timeout=180) as response, local.open("r+b") as f:
+                            f.seek(start)
+                            written = released = 0
+                            while chunk := response.read(1 << 20):
+                                f.write(chunk)
+                                written += len(chunk)
+                                if written - released >= RELEASE_BYTES:
+                                    release_written(f, start + released, written - released)
+                                    released = written
+                            release_written(f, start + released, written - released)
+                        if written != end - start + 1:
+                            raise IOError(f"short read ({written} of {end - start + 1})")
+                        with lock:
+                            finished[0] += written
+                            now = time.monotonic()
+                            if now - last_log[0] >= 15:
+                                last_log[0] = now
+                                log(f"  {destination.name}: {finished[0] / 1e9:.2f} / {expected_size / 1e9:.2f} GB")
+                        break
+                    except Exception as err:
+                        if isinstance(err, urllib.error.HTTPError) and err.code in (401, 403):
+                            with lock:
+                                url_box[0] = _fresh_range_url(url, expected_size)
+                        if attempt == 5:
+                            with lock:
+                                errors.append(f"Range {start}-{end} failed: {err}")
+                            return
+                        time.sleep(min(20, 2 ** attempt))
+
+        with ThreadPoolExecutor(max_workers=RANGE_WORKERS) as pool:
+            futures = [pool.submit(worker) for _ in range(RANGE_WORKERS)]
+            for future in futures:
+                future.result()
+        if errors:
+            local.unlink(missing_ok=True)
+            raise CacheBuildError(errors[0])
+
+    if not local.exists() or local.stat().st_size != expected_size:
+        local.unlink(missing_ok=True)
+        raise CacheBuildError(f"Downloaded size mismatch for {destination.name}")
+    log(f"Verifying SHA256 for {destination.name}...")
+    actual = file_hash(local)
+    if actual != expected_sha:
+        local.unlink(missing_ok=True)
+        raise CacheBuildError(f"SHA256 mismatch for {destination.name}: expected {expected_sha}, got {actual}")
+    log(f"Saving verified {destination.name} to cache...")
+    copy_streaming(local, destination, expected_size=expected_size)
+    local.unlink(missing_ok=True)
+    log(f"Cached {destination.name} ({expected_size / 1e9:.2f} GB)")
+    return destination
+
+
+def ollama_config_bytes(repo, quant, model_sha, projector_sha):
+    config = {"model_format": "gguf", "model_family": "qwen35", "model_families": ["qwen35"], "architecture": "amd64", "os": "linux"}
+    try:
+        req = urllib.request.Request(
+            f"https://huggingface.co/v2/{repo}/manifests/{quant}",
+            headers={"accept": "application/vnd.docker.distribution.manifest.v2+json", "user-agent": USER_AGENT},
+        )
+        with urllib.request.urlopen(req, timeout=30) as r:
+            manifest = json.loads(r.read())
+        blob_req = urllib.request.Request(
+            f"https://huggingface.co/v2/{repo}/blobs/{manifest['config']['digest']}",
+            headers={"user-agent": USER_AGENT},
+        )
+        with urllib.request.urlopen(blob_req, timeout=30) as r:
+            fetched = json.loads(r.read())
+        if isinstance(fetched, dict):
+            config = fetched
+    except Exception:
+        pass
+    config["file_type"] = quant
+    config["rootfs"] = {"type": "layers", "diff_ids": [f"sha256:{model_sha}", f"sha256:{projector_sha}"]}
+    return json.dumps(config, separators=(",", ":")).encode("utf-8")
+
+
+def build_runtime_cache(cache_root, scratch_dir):
+    runtime_dir = Path(cache_root) / "runtime"
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    runtime_json = runtime_dir / "runtime.json"
+
+    if runtime_json.exists() and "discover_runtime_cache" in globals():
+        try:
+            existing = discover_runtime_cache(str(runtime_dir), ollama_version=OLLAMA_VERSION, cloudflared_version=CLOUDFLARED_VERSION, max_depth=0)
+            if existing:
+                log(f"Runtime cache already ready (Ollama {OLLAMA_VERSION}, cloudflared {CLOUDFLARED_VERSION}); skipping.")
+                return existing
+        except Exception:
+            pass
+
+    ollama_tar = runtime_dir / "ollama-linux-amd64.tar"
+    if not ollama_tar.exists():
+        zst = Path(scratch_dir) / "ollama-linux-amd64.tar.zst"
+        download_verified(OLLAMA_URL, zst, OLLAMA_SIZE, OLLAMA_SHA, scratch_dir)
+        if not shutil.which("zstd"):
+            log("Installing zstd to unpack Ollama tarball...")
+            subprocess.run("apt-get -qq update && apt-get -qq install -y zstd", shell=True, check=True)
+        local_tar = Path(scratch_dir) / "ollama-linux-amd64.tar"
+        log("Decompressing Ollama archive to uncompressed tar (for fast GPU startup)...")
+        subprocess.run(["zstd", "-d", "-f", "-o", str(local_tar), str(zst)], check=True)
+        zst.unlink(missing_ok=True)
+        copy_streaming(local_tar, ollama_tar)
+        local_tar.unlink(missing_ok=True)
+
+    with tarfile.open(ollama_tar, "r:") as archive:
+        names = [m.name.lstrip("./") for m in archive.getmembers()]
+    executable = "bin/ollama" if "bin/ollama" in names else next((n for n in names if n.endswith("/ollama") or n == "ollama"), "bin/ollama")
+    ollama_sha = file_hash(ollama_tar)
+    ollama_size = ollama_tar.stat().st_size
+
+    cloudflared_dest = runtime_dir / "cloudflared"
+    download_verified(CLOUDFLARED_URL, cloudflared_dest, CLOUDFLARED_SIZE, CLOUDFLARED_SHA, scratch_dir)
+
+    manifest = {
+        "schema": 1,
+        "runtime_id": f"colab-runtime-ollama-{OLLAMA_VERSION}-cf-{CLOUDFLARED_VERSION}",
+        "built_at": datetime.now(timezone.utc).isoformat(),
+        "runtime": {
+            "platform": "linux-amd64",
+            "ollama": {
+                "version": OLLAMA_VERSION,
+                "path": "ollama-linux-amd64.tar",
+                "size": ollama_size,
+                "sha256": ollama_sha,
+                "executable": executable,
+                "source_url": OLLAMA_URL,
+            },
+            "cloudflared": {
+                "version": CLOUDFLARED_VERSION,
+                "path": "cloudflared",
+                "size": CLOUDFLARED_SIZE,
+                "sha256": CLOUDFLARED_SHA,
+                "source_url": CLOUDFLARED_URL,
+            },
+        },
+    }
+    write_json(runtime_json, manifest)
+    if "validate_runtime_cache" in globals():
+        validate_runtime_cache({"root": str(runtime_dir), "manifest": manifest}, ollama_version=OLLAMA_VERSION, cloudflared_version=CLOUDFLARED_VERSION)
+    log(f"Runtime cache verified at {runtime_dir}")
+    return manifest
+
+
+def build_model_cache(cache_root, profile_key, scratch_dir):
+    if profile_key not in PROFILES:
+        raise ValueError(f"Unknown profile {profile_key!r}. Choose from: {', '.join(PROFILES)}")
+    profile = PROFILES[profile_key]
+    model_dir = Path(cache_root) / "models" / profile_key
+    model_dir.mkdir(parents=True, exist_ok=True)
+
+    if (model_dir / "cache.json").exists() and "validate_cache" in globals():
+        try:
+            validate_cache(str(model_dir), repo=profile["repo"], quant=profile["quant"], model_name=MODEL_NAME)
+            log(f"Model cache for {profile_key} ({profile['label']}) already verified; skipping.")
+            return
+        except Exception:
+            pass
+
+    log(f"Building model cache for {profile_key}: {profile['label']}")
+    entries = []
+    by_role = {}
+    for role, upstream_path, cached_name, expected_size, expected_sha in profile["files"]:
+        dest = model_dir / cached_name
+        download_verified(hf_url(profile["repo"], profile["revision"], upstream_path), dest, expected_size, expected_sha, scratch_dir)
+        entry = {"role": role, "path": cached_name, "source_path": upstream_path, "size": expected_size, "sha256": expected_sha}
+        entries.append(entry)
+        by_role[role] = entry
+
+    cfg_bytes = ollama_config_bytes(profile["repo"], profile["quant"], by_role["model"]["sha256"], by_role["projector"]["sha256"])
+    cfg_sha = hashlib.sha256(cfg_bytes).hexdigest()
+    cfg_path = model_dir / "config.json"
+    cfg_path.write_bytes(cfg_bytes)
+    entries.append({"role": "config", "path": "config.json", "size": len(cfg_bytes), "sha256": cfg_sha})
+
+    ollama_manifest = {
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+        "config": {"mediaType": "application/vnd.docker.container.image.v1+json", "digest": f"sha256:{cfg_sha}", "size": len(cfg_bytes)},
+        "layers": [
+            {"mediaType": "application/vnd.ollama.image.model", "digest": f"sha256:{by_role['model']['sha256']}", "size": by_role["model"]["size"]},
+            {"mediaType": "application/vnd.ollama.image.projector", "digest": f"sha256:{by_role['projector']['sha256']}", "size": by_role["projector"]["size"]},
+        ],
+    }
+    manifest_bytes = (json.dumps(ollama_manifest, indent=2) + "\n").encode("utf-8")
+    manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
+    (model_dir / "manifest.json").write_bytes(manifest_bytes)
+
+    cache_doc = {
+        "schema": 1,
+        "cache_id": profile["cache_id"],
+        "built_at": datetime.now(timezone.utc).isoformat(),
+        "model": {
+            "name": MODEL_NAME,
+            "repo": profile["repo"],
+            "revision": profile["revision"],
+            "quant": profile["quant"],
+            "manifest": "manifest.json",
+            "manifest_sha256": manifest_sha,
+            "files": entries,
+        },
+    }
+    write_json(model_dir / "cache.json", cache_doc)
+    if "validate_cache" in globals():
+        validate_cache(str(model_dir), repo=profile["repo"], quant=profile["quant"], model_name=MODEL_NAME)
+    log(f"Model cache for {profile_key} verified at {model_dir}")
+
+
+def build_image_cache(cache_root, scratch_dir):
+    images_dir = Path(cache_root) / "images"
+    images_dir.mkdir(parents=True, exist_ok=True)
+    if (images_dir / "images.json").exists() and "discover_image_cache" in globals():
+        try:
+            existing = discover_image_cache(str(images_dir), repo=IMAGE_REPO, revision=IMAGE_REVISION, max_depth=0)
+            if existing:
+                log("Official Qwen-Image 2.1 cache already verified; skipping.")
+                return
+        except Exception:
+            pass
+
+    log("Building optional official Qwen-Image 2.1 cache (~18.2 GB)...")
+    files = []
+    for folder, source_path, expected_size, expected_sha in IMAGE_FILES:
+        rel = f"{folder}/{os.path.basename(source_path)}"
+        dest = images_dir / rel
+        download_verified(hf_url(IMAGE_REPO, IMAGE_REVISION, source_path), dest, expected_size, expected_sha, scratch_dir)
+        files.append({"folder": folder, "source_path": source_path, "path": rel, "size": expected_size, "sha256": expected_sha})
+
+    doc = {
+        "schema": 1,
+        "built_at": datetime.now(timezone.utc).isoformat(),
+        "images": {"repo": IMAGE_REPO, "revision": IMAGE_REVISION, "files": files},
+    }
+    write_json(images_dir / "images.json", doc)
+    if "validate_image_cache" in globals():
+        validate_image_cache({"root": str(images_dir), "manifest": doc}, repo=IMAGE_REPO, revision=IMAGE_REVISION)
+    log(f"Image cache verified at {images_dir}")
+
+
+def estimate_bytes(profiles, include_images=False):
+    total = OLLAMA_SIZE * 2 + CLOUDFLARED_SIZE  # uncompressed tar is larger than .tar.zst
+    for key in profiles:
+        total += sum(size for _r, _u, _c, size, _s in PROFILES[key]["files"])
+    if include_images:
+        total += sum(size for _f, _p, size, _s in IMAGE_FILES)
+    return total
+
+
+def build_cache(config=None):
+    cfg = {
+        "PROFILES": ["9b-q6"],
+        "INCLUDE_IMAGES": False,
+        "CACHE_DIR": "/content/drive/MyDrive/heretic-qwen-cache",
+        **(config or {}),
+    }
+    profiles = cfg["PROFILES"]
+    if isinstance(profiles, str):
+        profiles = [profiles]
+    if not isinstance(profiles, (list, tuple)) or not profiles:
+        raise ValueError("Set PROFILES to a non-empty list, e.g. ['9b-q6'] or ['27b-q5'].")
+    for key in profiles:
+        if key not in PROFILES:
+            raise ValueError(f"Unknown profile {key!r}. Choose from: {', '.join(PROFILES)}")
+
+    cache_dir = Path(cfg["CACHE_DIR"])
+    if str(cache_dir).startswith("/content/drive") and not Path("/content/drive/MyDrive").is_dir():
+        from google.colab import drive
+        log("Mounting Google Drive...")
+        drive.mount("/content/drive", force_remount=False)
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    needed = estimate_bytes(profiles, bool(cfg.get("INCLUDE_IMAGES")))
+    free = shutil.disk_usage(cache_dir).free
+    log(f"Target cache folder: {cache_dir}")
+    log(f"Estimated total size (if empty): {needed / 1e9:.1f} GB; Drive free space: {free / 1e9:.1f} GB")
+
+    scratch_dir = Path(tempfile.mkdtemp(prefix="heretic-colab-cache-"))
+    try:
+        build_runtime_cache(cache_dir, scratch_dir)
+        for key in profiles:
+            build_model_cache(cache_dir, key, scratch_dir)
+        if cfg.get("INCLUDE_IMAGES"):
+            build_image_cache(cache_dir, scratch_dir)
+    finally:
+        shutil.rmtree(scratch_dir, ignore_errors=True)
+
+    log("All selected Colab caches are built and verified in Google Drive!")
+    log("You can now switch to heretic-qwen-colab.ipynb on a GPU runtime and press Runtime → Run all.")
+
+
+if __name__ == "__main__":
+    build_cache(globals().get("CACHE_CONFIG"))

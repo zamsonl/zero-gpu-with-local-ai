@@ -1,4 +1,4 @@
-"""The notebook's web route (src/kaggle-web.py): what it refuses, that it connects to the address it
+"""The notebook's web route (src/colab-web.py): what it refuses, that it connects to the address it
 checked, redirects, the size cap, and the authenticated /_web/fetch route on the real stream proxy.
 Local servers only: names are resolved by a fake resolver to 127.0.0.1, never by DNS."""
 import http.server
@@ -11,8 +11,8 @@ import urllib.error
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-ns = {"__name__": "kaggle_web_test"}
-for name in ("kaggle-stream-proxy.py", "kaggle-jobs.py", "kaggle-web.py"):
+ns = {"__name__": "colab_web_test"}
+for name in ("colab-stream-proxy.py", "colab-jobs.py", "colab-web.py"):
     exec(compile((ROOT / "src" / name).read_text(encoding="utf-8"), name, "exec"), ns)
 WebRefused, web_fetch = ns["WebRefused"], ns["web_fetch"]
 KEY = "k" * 43

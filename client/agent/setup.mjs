@@ -5,117 +5,236 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
-import {launchOpenCode,openProjectFolder,openKaggleTokenPage,chooseBrowserChannel,recoveryNotebookUrl} from './opencode.mjs';
-import {cleanChildEnvironment,OPENCODE_VERSION,PLAYWRIGHT_MCP_VERSION} from './opencode-config.mjs';
-import {DEFAULT_CREDENTIAL_PATH,secureTokenStorageAvailable,forgetKaggleToken,loadSavedKaggleToken} from './credential-store.mjs';
-import {validateModelUrl,readOwnGpuQuota,findOldAgentNotebooks,removeOldAgentNotebooks} from './kaggle-session.mjs';
+import {launchOpenCode,openProjectFolder,openColabNotebookPage,chooseBrowserChannel} from './opencode.mjs';
+import {cleanChildEnvironment} from './opencode-config.mjs';
+import {DEFAULT_CREDENTIAL_PATH,secureKeyStorageAvailable,forgetRelayKey,loadSavedRelayKey} from './credential-store.mjs';
+import {requestColabShutdown,validColabUrl,validateRelayKey} from './colab-session.mjs';
 import {chooseModernFolder} from './folder-picker.mjs';
 
 const HERE=path.dirname(fileURLToPath(import.meta.url));
-const ACTIVE=new Set(['checking','installing','cache','queued','downloading','loading','connecting','ready','running','stopping']);
-const TITLES={idle:'Set up your coding workspace',checking:'Checking your local tools',installing:'Installing local tools',cache:'Preparing your private Kaggle cache',launching:'Starting your Kaggle notebook',queued:'Waiting for Kaggle startup',downloading:'Downloading the cloud runtime',loading:'Loading Qwen on the GPUs',connecting:'Connecting to Qwen',ready:'Opening OpenCode',running:'OpenCode is open',stopping:'Stopping your personal session',stopped:'Session closed',error:'Setup needs attention'};
-export function safeSetupText(value){return String(value??'').replace(/\bKGAT_[A-Za-z0-9_-]+\b/g,'[redacted]').replace(/\b[a-f0-9]{64}\b/gi,'[redacted]').replace(/https:\/\/[a-z0-9-]+\.trycloudflare\.com\S*/gi,'[private model connection]').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').slice(0,2000);}
+const TITLES={
+  idle:'Set up your coding workspace',
+  checking:'Checking your local tools',
+  installing:'Installing local tools',
+  connecting:'Connecting to Google Colab',
+  downloading:'Preparing model files on Colab',
+  loading:'Loading Qwen on Colab GPU',
+  ready:'Opening OpenCode',
+  running:'OpenCode is open',
+  stopping:'Closing local session',
+  stopped:'Session closed',
+  error:'Setup needs attention',
+};
+export function safeSetupText(value){
+  return String(value??'')
+    .replace(/\b[a-f0-9]{64}\b/gi,'[redacted]')
+    .replace(/https:\/\/[a-z0-9-]+\.trycloudflare\.com\S*/gi,'[private model connection]')
+    .replace(/[\u0000-\u0008\u000b-\u000c\u000e-\u001f\u007f]/g,'')
+    .slice(0,2000);
+}
 function failure(message,code='setup_error',status=400){return Object.assign(new Error(message),{code,status});}
 async function remembered(file=DEFAULT_CREDENTIAL_PATH){try{const s=await fs.lstat(file);return s.isFile()&&!s.isSymbolicLink()&&s.size>0&&s.size<=16384;}catch{return false;}}
-async function readPreferences(file){try{const stat=await fs.lstat(file);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>16384)return {};const v=JSON.parse(await fs.readFile(file,'utf8'));return {folder:typeof v.folder==='string'?v.folder.slice(0,32768):'',browser:v.browser!==false,resume:v.resume===true,modelUrl:typeof v.modelUrl==='string'?validateModelUrl(v.modelUrl):'',...(/^[A-Za-z0-9_-]{16,80}$/.test(v.pendingLaunch?.id||'')?{pendingLaunch:{id:v.pendingLaunch.id,modelUrl:validateModelUrl(v.pendingLaunch.modelUrl||'')}}:{})};}catch{return {};}}
+async function readPreferences(file){try{const stat=await fs.lstat(file);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>16384)return {};const v=JSON.parse(await fs.readFile(file,'utf8'));return {folder:typeof v.folder==='string'?v.folder.slice(0,32768):'',browser:v.browser!==false,resume:v.resume===true};}catch{return {};}}
 
 export async function createSetupController(deps={}){
   const preferenceFile=deps.preferenceFile||path.join(os.homedir(),'.qwen','setup-preferences.json');
   const preferences=await readPreferences(preferenceFile);
-  let pendingLaunch=preferences.pendingLaunch||null;
-  let state={phase:'idle',title:TITLES.idle,detail:pendingLaunch?'An earlier launch needs confirmation. Check the same saved launch before starting another notebook.':'Choose your project, connect Kaggle, then open OpenCode.',retrySameLaunch:!!pendingLaunch,folder:preferences.folder||'',browser:preferences.browser!==false,resume:preferences.resume===true,modelUrl:preferences.modelUrl||'',rememberedToken:await (deps.hasRememberedToken||remembered)(),secureStorageAvailable:secureTokenStorageAvailable(),canRetry:true,running:false,events:[],error:null};
-  let sequence=0,active=false,abort=null,launch=null,work=null,closed=false,uncertain=false,pickerAbort=null,lastProgress='';const listeners=new Map();
+  let state={
+    phase:'idle',
+    title:TITLES.idle,
+    detail:'Choose your project folder, start your Google Colab notebook, then open OpenCode.',
+    folder:preferences.folder||'',
+    browser:preferences.browser!==false,
+    resume:preferences.resume===true,
+    rememberedKey:await(deps.hasRememberedKey||remembered)(),
+    secureStorageAvailable:secureKeyStorageAvailable(),
+    canRetry:true,
+    running:false,
+    notebookUrl:'https://colab.research.google.com/',
+    modelInfo:null,
+    events:[],
+    error:null,
+  };
+  let sequence=0,active=false,abort=null,launch=null,work=null,closed=false,pickerAbort=null,lastProgress='';
+  const listeners=new Map();
   const snapshot=()=>structuredClone(state);
   const publish=()=>{for(const [listener,needsSnapshot] of listeners){try{listener(needsSnapshot?snapshot():undefined);}catch{}}};
-  const set=(patch)=>{state={...state,...patch};publish();};
-  const event=(text,{stage=state.phase,level='info',source}={})=>{const line=safeSetupText(text);if(!line)return;const previous=state.events.at(-1);if(previous?.text===line&&previous.level===level&&previous.stage===stage&&previous.source===source)return;state.events.push({id:++sequence,time:new Date().toISOString(),level,stage,text:line,...(source?{source}:{})});state.events=state.events.slice(-180);publish();};
+  const set=patch=>{state={...state,...patch};publish();};
+  const event=(text,{stage=state.phase,level='info',source}={})=>{
+    const line=safeSetupText(text);if(!line)return;
+    const previous=state.events.at(-1);
+    if(previous?.text===line&&previous.level===level&&previous.stage===stage&&previous.source===source)return;
+    state.events.push({id:++sequence,time:new Date().toISOString(),level,stage,text:line,...(source?{source}:{})});
+    state.events=state.events.slice(-180);publish();
+  };
   const progress=value=>{
     if(!value||closed)return;
     let phase=value.stage;
-    if(['folder','browser','token','consent'].includes(phase))phase='checking';
+    if(['folder','browser'].includes(phase))phase='checking';
     if(!(phase in TITLES))phase=state.phase;
     if(phase==='running')phase=state.running?'running':'ready';
     if(value.state==='error')phase='error';
     if(state.phase==='stopping'&&!['stopped','error'].includes(phase))return;
     const detail=safeSetupText(value.detail||TITLES[phase]);
-    const patch={phase,title:phase==='installing'&&value.source==='notebook'?'Preparing the cloud runtime':state.modelUrl&&phase==='loading'?'Loading your selected model on the GPUs':state.modelUrl&&phase==='connecting'?'Connecting to your selected model':TITLES[phase],detail,connection:value.connection||null,source:value.source||null,lastStage:value.stage,percent:Number.isFinite(value.percent)?Math.max(0,Math.min(100,value.percent)):null};
-    if(typeof value.owner==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(value.owner))patch.owner=value.owner;
-    if(typeof value.notebookUrl==='string'&&/^https:\/\/www\.kaggle\.com\/code\/[A-Za-z0-9_/-]+$/.test(value.notebookUrl))patch.notebookUrl=value.notebookUrl;
-    set(patch);const key=JSON.stringify([value.stage,value.state,detail,value.line||'',value.percent??null,value.connection||null,value.source||null]);if(key===lastProgress)return;lastProgress=key;event(value.line||detail,{stage:value.stage,level:value.state==='error'?'error':'info',source:value.source});
+    const patch={
+      phase,
+      title:phase==='installing'&&value.source==='notebook'?'Preparing Colab runtime':TITLES[phase],
+      detail,
+      connection:value.connection||null,
+      source:value.source||null,
+      lastStage:value.stage,
+      percent:Number.isFinite(value.percent)?Math.max(0,Math.min(100,value.percent)):null,
+    };
+    if(typeof value.notebookUrl==='string'){const ok=validColabUrl(value.notebookUrl);if(ok)patch.notebookUrl=ok;}
+    if(value.modelInfo&&typeof value.modelInfo==='object')patch.modelInfo=value.modelInfo;
+    set(patch);
+    const key=JSON.stringify([value.stage,value.state,detail,value.line||'',value.percent??null,value.connection||null,value.source||null]);
+    if(key===lastProgress)return;
+    lastProgress=key;
+    event(value.line||detail,{stage:value.stage,level:value.state==='error'?'error':'info',source:value.source});
   };
-  const savePreferences=async()=>{await fs.mkdir(path.dirname(preferenceFile),{recursive:true});const temporary=preferenceFile+'.'+randomBytes(8).toString('hex')+'.tmp';try{await fs.writeFile(temporary,JSON.stringify({version:1,folder:state.folder,browser:state.browser,resume:state.resume===true,modelUrl:state.modelUrl,...(pendingLaunch?{pendingLaunch}:{})})+'\n',{flag:'wx',mode:0o600});await fs.rename(temporary,preferenceFile);}finally{await fs.rm(temporary,{force:true}).catch(()=>{});}};
+  const savePreferences=async()=>{
+    await fs.mkdir(path.dirname(preferenceFile),{recursive:true});
+    const temporary=preferenceFile+'.'+randomBytes(8).toString('hex')+'.tmp';
+    try{await fs.writeFile(temporary,JSON.stringify({version:1,folder:state.folder,browser:state.browser,resume:state.resume===true})+'\n',{flag:'wx',mode:0o600});await fs.rename(temporary,preferenceFile);}
+    finally{await fs.rm(temporary,{force:true}).catch(()=>{});}
+  };
   const controller={
-    snapshot,subscribe(fn,{snapshot:needsSnapshot=true}={}){listeners.set(fn,needsSnapshot);return()=>listeners.delete(fn);},get busy(){return active;},get work(){return work;},get running(){return state.running;},
-    async folder(input={}){if(active||pickerAbort)throw failure('Stop the current setup before changing its project.','setup_busy',409);pickerAbort=new AbortController();try{if(input.path!==undefined&&(typeof input.path!=='string'||input.path.length>32768))throw failure('Choose an existing project folder.');const selected=input.path?.trim()||await(deps.chooseFolder||chooseModernFolder)({initialFolder:state.folder,signal:deps.signal?AbortSignal.any([deps.signal,pickerAbort.signal]):pickerAbort.signal});if(!selected||pickerAbort.signal.aborted)return {folder:state.folder,cancelled:true};const folder=await(deps.openFolder||openProjectFolder)(selected);set({folder});await savePreferences();return {folder,cancelled:false};}finally{pickerAbort=null;}},
-    // Old notebooks are counted first; nothing is deleted until the page asks again with remove.
-    async oldNotebooks(remove){
-      if(active)throw failure('Stop the current setup before removing notebooks.','setup_busy',409);
-      const token=await(deps.loadSavedToken||loadSavedKaggleToken)();
-      if(!token)throw failure('Save your Kaggle token in setup first; it is needed to find your old notebooks.','token_required',400);
-      if(!remove){const found=await(deps.findOldNotebooks||findOldAgentNotebooks)({token});return {...snapshot(),oldNotebooks:{count:found.old.length,kept:found.kept}};}
-      const done=await(deps.removeOldNotebooks||removeOldAgentNotebooks)({token}),plural=count=>count===1?'':'s';
-      event(done.removed.length?'Removed '+done.removed.length+' finished qwen-agent notebook'+plural(done.removed.length)+' older than one day from your Kaggle account.'+(done.failed.length?' '+done.failed.length+' could not be removed; try again later.':'')
-        :done.failed.length?'Kaggle did not remove '+done.failed.length+' old notebook'+plural(done.failed.length)+'. Try again later.':'No finished qwen-agent notebooks older than one day were found.');
-      return {...snapshot(),oldNotebooks:{removed:done.removed.length,failed:done.failed.length,kept:done.kept}};
+    snapshot,
+    subscribe(fn,{snapshot:needsSnapshot=true}={}){listeners.set(fn,needsSnapshot);return()=>listeners.delete(fn);},
+    get busy(){return active;},
+    get work(){return work;},
+    get running(){return state.running;},
+    async folder(input={}){
+      if(active||pickerAbort)throw failure('Stop the current setup before changing its project.','setup_busy',409);
+      pickerAbort=new AbortController();
+      try{
+        if(input.path!==undefined&&(typeof input.path!=='string'||input.path.length>32768))throw failure('Choose an existing project folder.');
+        const selected=input.path?.trim()||await(deps.chooseFolder||chooseModernFolder)({initialFolder:state.folder,signal:deps.signal?AbortSignal.any([deps.signal,pickerAbort.signal]):pickerAbort.signal});
+        if(!selected||pickerAbort.signal.aborted)return {folder:state.folder,cancelled:true};
+        const folder=await(deps.openFolder||openProjectFolder)(selected);
+        set({folder});await savePreferences();return {folder,cancelled:false};
+      }finally{pickerAbort=null;}
     },
-    async forgetToken(){if(active)throw failure('Stop the current setup before changing credentials.','setup_busy',409);await(deps.forgetToken||forgetKaggleToken)();set({rememberedToken:false});event('Saved Kaggle token removed. No notebook was started.');return snapshot();},
-    async openKaggle(){await(deps.openTokenPage||openKaggleTokenPage)({log:()=>{}});return {opened:true};},
-    terminalStarted(){if(!active||abort?.signal.aborted)return;set({phase:'running',title:TITLES.running,detail:'You can close this setup window. Exit OpenCode to stop your personal notebook.',running:true});event('OpenCode started in its own terminal. Your project and account history are retained.');},
+    async forgetKey(){
+      if(active)throw failure('Stop the current setup before changing credentials.','setup_busy',409);
+      await(deps.forgetKey||forgetRelayKey)();
+      set({rememberedKey:false});
+      event('Saved relay key removed.');
+      return snapshot();
+    },
+    async openColab(){
+      await(deps.openColabPage||openColabNotebookPage)(state.notebookUrl,{log:()=>{}});
+      return {opened:true,url:state.notebookUrl};
+    },
+    async shutdownColab(){
+      const session=launch?.session;
+      if(!session)throw failure('No connected Colab session to shut down.','not_connected',409);
+      await(deps.shutdownColab||requestColabShutdown)(session);
+      event('Shutdown requested for the Colab notebook. Also disconnect the runtime in Colab.');
+      return {ok:true};
+    },
+    terminalStarted(){
+      if(!active||abort?.signal.aborted)return;
+      set({phase:'running',title:TITLES.running,detail:'You can close this setup window. Your Colab notebook stays running until you stop it.',running:true});
+      event('OpenCode started in its own terminal. Your project history stays saved on this PC.');
+    },
     start(input){
       if(closed||active||pickerAbort)throw failure('A setup or coding session is already active.','setup_busy',409);
       if(!input||typeof input!=='object'||Array.isArray(input))throw failure('Supply your setup choices.');
-      for(const key of Object.keys(input))if(!['folder','token','rememberToken','browser','resume','installConsent','gpuConsent','modelUrl','confirmDeletedNotebooks'].includes(key))throw failure('Unsupported setup choice.');
-      if(input.confirmDeletedNotebooks!==undefined&&typeof input.confirmDeletedNotebooks!=='boolean')throw failure('Confirm deleted notebooks using the recovery checkbox.','invalid_recovery_confirmation');
-      if(input.confirmDeletedNotebooks===true&&(!pendingLaunch||state.error?.code!=='personal_notebook_inaccessible'||state.error.canConfirmDeleted!==true||!recoveryNotebookUrl(state.error.notebookUrl)))throw failure('Check the same launch first. Recovery is available only for the inaccessible old notebook shown in setup.','recovery_not_available',409);
+      for(const key of Object.keys(input))if(!['folder','relayKey','rememberKey','browser','resume','installConsent'].includes(key))throw failure('Unsupported setup choice.');
       if(typeof input.folder!=='string'||!input.folder.trim()||input.folder.length>32768)throw failure('Choose an existing project folder.','folder_required');
-      if(input.gpuConsent!==true)throw failure('Confirm using your own Kaggle GPU allowance before starting.','consent_required');
-      if(input.token!==undefined&&(typeof input.token!=='string'||input.token.length>300))throw failure('Enter your Kaggle token in the password field.','invalid_token');
-      let token=(input.token||'').trim();input.token='';
-      if(token&&!/^KGAT_[A-Za-z0-9_-]{16,251}$/.test(token))throw failure('Enter a modern Kaggle API token starting with KGAT_.','invalid_token');
-      if(!token&&!state.rememberedToken)throw failure('Enter your Kaggle API token, or create one using Open token settings.','token_required');
-      const modelUrl=validateModelUrl(input.modelUrl===undefined?'':input.modelUrl);
-      if(pendingLaunch&&pendingLaunch.modelUrl!==modelUrl)throw failure('Retry the pending launch with its original model before choosing another model. This prevents a duplicate notebook.','launch_model_pending',409);
-      const retrying=!!pendingLaunch;set({retrySameLaunch:retrying});
-      pendingLaunch??={id:randomBytes(16).toString('hex'),modelUrl};
-      lastProgress='';active=true;uncertain=false;abort=new AbortController();let blockedInstall=false;
-      set({phase:'checking',title:TITLES.checking,detail:'Validating the selected project and reviewed local tools.',folder:input.folder.trim(),modelUrl,browser:input.browser!==false,resume:input.resume===true,running:false,canRetry:false,error:null,notebookUrl:null,owner:null,percent:null,startedAt:new Date().toISOString(),endedAt:null});event('Setup started. GPU usage requires your confirmed personal account.');
-      const args=['--setup','--launch-id',pendingLaunch.id,'--folder',state.folder,...(modelUrl?['--model-url',modelUrl]:[]),...(!state.browser?['--no-browser']:[]),...(state.resume?['--continue']:[]),...(input.rememberToken===false?['--no-remember-token']:[]),...(input.confirmDeletedNotebooks===true?['--confirm-deleted-notebooks']:[])];
+      if(input.relayKey!==undefined&&(typeof input.relayKey!=='string'||input.relayKey.length>4096))throw failure('Enter your relay key in the password field.','invalid_key');
+      let relayKey=(input.relayKey||'').trim();input.relayKey='';
+      if(relayKey)relayKey=validateRelayKey(relayKey);
+      if(!relayKey&&!state.rememberedKey)throw failure('Enter your Qwen relay key (the same QWEN_RELAY_KEY used in Colab Secrets).','key_required');
+      lastProgress='';active=true;abort=new AbortController();let blockedInstall=false;
+      set({
+        phase:'checking',
+        title:TITLES.checking,
+        detail:'Validating the selected project and reviewed local tools.',
+        folder:input.folder.trim(),
+        browser:input.browser!==false,
+        resume:input.resume===true,
+        running:false,
+        canRetry:false,
+        error:null,
+        percent:null,
+        startedAt:new Date().toISOString(),
+        endedAt:null,
+      });
+      event('Setup started.');
+      const args=['--setup','--folder',state.folder,...(!state.browser?['--no-browser']:[]),...(state.resume?['--continue']:[]),...(input.rememberKey===false?['--no-remember-key']:[])];
       work=(async()=>{
         try{
-          // Persist the non-secret identity before any remote launch. Explicit
-          // retries, including after closing this UI, reconcile this same job.
           await savePreferences();
-          if(retrying)event('Retrying the saved launch reference. The connector checks the same notebook before any new allocation.');
-          const folder=await(deps.openFolder||openProjectFolder)(state.folder);set({folder});args[args.indexOf('--folder')+1]=folder;await savePreferences();
-          const launchDeps={...deps.launchDependencies,isInteractive:()=>true,signal:abort.signal,log:line=>event(line),onProgress:progress,readQuota:deps.readQuota||readOwnGpuQuota,
-            askSetup:async question=>{if(!question.startsWith('Install the missing reviewed local tools:'))return false;blockedInstall=input.installConsent!==true;return !blockedInstall;},
-            promptToken:async()=>token,confirmUsage:async()=>input.gpuConsent===true,
-            ...(token?{loadSavedToken:async()=>null}:{}),
+          const folder=await(deps.openFolder||openProjectFolder)(state.folder);
+          set({folder});args[args.indexOf('--folder')+1]=folder;await savePreferences();
+          const launchDeps={
+            ...deps.launchDependencies,
+            isInteractive:()=>true,
+            signal:abort.signal,
+            log:line=>event(line),
+            onProgress:progress,
+            askSetup:async question=>{
+              if(!question.startsWith('Install the missing reviewed local tools:'))return false;
+              blockedInstall=input.installConsent!==true;return !blockedInstall;
+            },
+            promptKey:async()=>relayKey,
+            ...(relayKey?{loadSavedKey:async()=>null}:{}),
             ...(deps.spawnTerminal?{spawnProcess:deps.spawnTerminal}:{}),
           };
-          launch=await(deps.launch||launchOpenCode)(args,launchDeps);token='';
-          set({rememberedToken:await(deps.hasRememberedToken||remembered)()});
-          if(!launch){pendingLaunch=null;await savePreferences();set({retrySameLaunch:false});set({phase:'stopped',title:TITLES.stopped,detail:abort.signal.aborted?'Setup cancelled. Shutdown was requested for any confirmed personal notebook.':blockedInstall?'Missing local tools need your approval. Select Allow installing missing local tools, then start again.':'Setup did not start a coding session. Review required tool installation and try again.',canRetry:true,running:false,endedAt:new Date().toISOString()});return;}
+          launch=await(deps.launch||launchOpenCode)(args,launchDeps);relayKey='';
+          set({rememberedKey:await(deps.hasRememberedKey||remembered)()});
+          if(!launch){
+            set({phase:'stopped',title:TITLES.stopped,detail:abort.signal.aborted?'Setup cancelled.':blockedInstall?'Missing local tools need your approval. Select Allow installing missing local tools, then start again.':'Setup did not start a coding session.',canRetry:true,running:false,endedAt:new Date().toISOString()});
+            return;
+          }
           if(abort.signal.aborted)await launch.close();
-          if(launch.session)set({owner:launch.session.owner,notebookUrl:launch.session.url,modelProfile:launch.session.model_profile||null});
-          if(!state.running&&!abort.signal.aborted)set({phase:'ready',title:TITLES.ready,detail:'Starting the reviewed OpenCode terminal with your private Qwen connection.'});
+          if(launch.session){
+            set({
+              notebookUrl:launch.session.colab_url||state.notebookUrl,
+              modelInfo:{size:launch.session.model_size||'Qwen',quant:launch.session.quant||'',num_ctx:launch.session.num_ctx},
+            });
+          }
+          if(!state.running&&!abort.signal.aborted)set({phase:'ready',title:TITLES.ready,detail:'Starting the reviewed OpenCode terminal connected to your Colab Qwen server.'});
           const result=await launch.done;
-          pendingLaunch=null;await savePreferences();set({retrySameLaunch:false});
-          set({phase:result?.code===0||abort.signal.aborted?'stopped':'error',title:result?.code===0||abort.signal.aborted?TITLES.stopped:TITLES.error,detail:result?.code===0||abort.signal.aborted?'OpenCode closed. Shutdown was requested; check Kaggle to confirm it stopped.':'OpenCode exited with an error. Shutdown was requested; review the event log and check Kaggle.',running:false,canRetry:true,endedAt:new Date().toISOString()});
+          set({
+            phase:result?.code===0||abort.signal.aborted?'stopped':'error',
+            title:result?.code===0||abort.signal.aborted?TITLES.stopped:TITLES.error,
+            detail:result?.code===0||abort.signal.aborted?'OpenCode closed. Your Colab notebook stays running until you stop it in Colab or from the website.':'OpenCode exited with an error. Review the activity log.',
+            running:false,
+            canRetry:true,
+            endedAt:new Date().toISOString(),
+          });
         }catch(error){
-          token='';uncertain=typeof error?.launchUncertain==='boolean'?error.launchUncertain:/unconfirmed|uncertain|did not confirm|could not be confirmed|check your own kaggle|launch confirmation|unreadable personal-session|invalid personal kaggle|invalid personal-session/i.test(error?.message||'')||error?.code==='kaggle_unknown';
-          try{set({rememberedToken:await(deps.hasRememberedToken||remembered)()});}catch{/* Keep the last known credential state if storage cannot be checked. */}
-          if(!uncertain)pendingLaunch=null;
-          await savePreferences().catch(()=>{});
+          relayKey='';
+          try{set({rememberedKey:await(deps.hasRememberedKey||remembered)()});}catch{}
           const message=safeSetupText(error?.message||'Setup failed. Review the last completed stage.');
-          const notebookUrl=error?.code==='personal_notebook_inaccessible'&&error.canConfirmDeleted===true?recoveryNotebookUrl(error.notebookUrl):null;
-          set({phase:abort.signal.aborted?'stopped':'error',title:abort.signal.aborted?TITLES.stopped:TITLES.error,detail:message+(uncertain?' Retry checks the same saved launch reference.':'')+(notebookUrl?' Recovery resets only stale unlaunched tracking after your confirmation and Kaggle checks; it does not delete Kaggle files.':''),retrySameLaunch:uncertain,running:false,canRetry:true,endedAt:new Date().toISOString(),...(notebookUrl?{notebookUrl}:{}),error:{message,code:typeof error?.code==='string'?error.code:'setup_failed',...(notebookUrl?{canConfirmDeleted:true,notebookUrl}:{})}});event(message,{stage:error?.stage||state.lastStage||state.phase,level:'error'});
-        }finally{token='';launch=null;active=false;publish();}
+          set({
+            phase:abort.signal.aborted?'stopped':'error',
+            title:abort.signal.aborted?TITLES.stopped:TITLES.error,
+            detail:message,
+            running:false,
+            canRetry:true,
+            endedAt:new Date().toISOString(),
+            error:{message,code:typeof error?.code==='string'?error.code:'setup_failed'},
+          });
+          event(message,{stage:error?.stage||state.lastStage||state.phase,level:'error'});
+        }finally{relayKey='';launch=null;active=false;publish();}
       })();
       return snapshot();
     },
-    async cancel(){pickerAbort?.abort();if(!active)return snapshot();set({phase:'stopping',title:TITLES.stopping,detail:'Cancelling local work and requesting shutdown of this personal notebook.'});abort.abort();await launch?.close();return snapshot();},
-    async close(){if(closed)return;await controller.cancel();await work;closed=true;listeners.clear();},
+    async cancel(){
+      pickerAbort?.abort();
+      if(!active)return snapshot();
+      set({phase:'stopping',title:TITLES.stopping,detail:'Stopping local setup.'});
+      abort.abort();await launch?.close();return snapshot();
+    },
+    async close(){
+      if(closed)return;
+      await controller.cancel();await work;closed=true;listeners.clear();
+    },
   };
   return controller;
 }
@@ -131,13 +250,14 @@ export function spawnTerminalHost({origin,capability,folder,spawnProcess=spawn,p
 }
 
 export async function startSetupServer(options={}){
-  const capability=randomBytes(32).toString('hex'),terminals=new Map(),clients=new Set();let origin,leaveAt=null,timer,publishTimer,lastPing=Date.now(),shutting=false;
+  const capability=randomBytes(32).toString('hex'),terminals=new Map(),clients=new Set();
+  let origin,leaveAt=null,timer,publishTimer,lastPing=Date.now(),shutting=false;
   const controller=await createSetupController({...options.controllerDependencies,spawnTerminal:(command,args,spawnOptions)=>{
     const hostKey=randomBytes(32).toString('hex');terminals.set(hostKey,{payload:{command,args,env:spawnOptions.env,cwd:spawnOptions.cwd,...(typeof spawnOptions.title==='string'?{title:spawnOptions.title}:{})},used:false});
     const child=(options.spawnTerminalHost||spawnTerminalHost)({origin,capability:hostKey,folder:spawnOptions.cwd});child.once('close',()=>terminals.delete(hostKey));child.once('error',()=>terminals.delete(hostKey));return child;
   }});
   const same=(a,b)=>{const x=Buffer.from(a||''),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);};
-  const read=async(req)=>{let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>65536)throw failure('Setup request exceeds its limit.','body_limit',413);chunks.push(chunk);}let value;try{value=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');}catch{throw failure('Expected a JSON setup request.');}if(!value||typeof value!=='object'||Array.isArray(value))throw failure('Expected setup choices.');return value;};
+  const read=async req=>{let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>65536)throw failure('Setup request exceeds its limit.','body_limit',413);chunks.push(chunk);}let value;try{value=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');}catch{throw failure('Expected a JSON setup request.');}if(!value||typeof value!=='object'||Array.isArray(value))throw failure('Expected setup choices.');return value;};
   const notify=()=>{if(publishTimer)return;publishTimer=setTimeout(()=>{publishTimer=null;const bytes='event: state\ndata: '+JSON.stringify(controller.snapshot())+'\n\n';for(const response of clients){if(response.writableLength>512*1024){response.destroy();continue;}response.write(bytes);}},100);};
   const unsubscribe=controller.subscribe(notify,{snapshot:false});
   const server=http.createServer(async(req,res)=>{
@@ -169,9 +289,9 @@ export async function startSetupServer(options={}){
       if(url.pathname==='/api/ping'){leaveAt=null;lastPing=Date.now();return json(200,{ok:true});}
       if(url.pathname==='/api/leave'){leaveAt=Date.now()+10000;return json(200,{ok:true});}
       if(url.pathname==='/api/folder')return json(200,await controller.folder(input));
-      if(url.pathname==='/api/open-kaggle')return json(200,await controller.openKaggle());
-      if(url.pathname==='/api/forget-token')return json(200,await controller.forgetToken());
-      if(url.pathname==='/api/old-notebooks')return json(200,await controller.oldNotebooks(input.remove===true));
+      if(url.pathname==='/api/open-colab')return json(200,await controller.openColab());
+      if(url.pathname==='/api/forget-key')return json(200,await controller.forgetKey());
+      if(url.pathname==='/api/shutdown-colab')return json(200,await controller.shutdownColab());
       if(url.pathname==='/api/start')return json(202,controller.start(input));
       if(url.pathname==='/api/cancel'){void controller.cancel();return json(202,controller.snapshot());}
       return json(404,{error:{message:'No such setup action.'}});

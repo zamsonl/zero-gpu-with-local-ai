@@ -68,8 +68,8 @@ export function longInputPlan({ draft = "", attachments = [], context = null } =
   return { needed, allowed: !reason, reason, totalChars, documentChars, estimatedSections: Math.max(1, Math.ceil(totalChars / ESTIMATED_SECTION_CHARS)) };
 }
 
-export function longInputWarning({ host = "kaggle", totalChars = 0, totalChunks = null, processedChunks = 0 } = {}) {
-  const provider = host === "colab" ? "Colab" : "Kaggle";
+export function longInputWarning({ totalChars = 0, totalChunks = null, processedChunks = 0 } = {}) {
+  const provider = "Colab";
   const estimated = totalChunks == null;
   const sections = Math.max(0, (totalChunks ?? Math.max(1, Math.ceil(totalChars / ESTIMATED_SECTION_CHARS))) - processedChunks);
   const passes = `${estimated ? "About " : ""}${sections.toLocaleString()} ${sections === 1 ? "reading section" : "reading sections"}, then one answer. ${estimated ? "The section count is an estimate; it is confirmed after upload. " : ""}`;

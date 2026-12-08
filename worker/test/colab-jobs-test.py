@@ -1,6 +1,6 @@
 """Local-only tests of the reconnectable Ollama job transport.
 
-Run from worker/: python test/kaggle-jobs-test.py
+Run from worker/: python test/colab-jobs-test.py
 No external network, tunnel, model, GPU or production source changes are used.
 """
 
@@ -110,8 +110,8 @@ class AsyncProposalTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         source_dir = Path(__file__).resolve().parents[1] / "src"
-        cls.namespace = {"__name__": "kaggle_jobs_under_test"}
-        for source in (source_dir / "kaggle-stream-proxy.py", source_dir / "kaggle-jobs.py"):
+        cls.namespace = {"__name__": "colab_jobs_under_test"}
+        for source in (source_dir / "colab-stream-proxy.py", source_dir / "colab-jobs.py"):
             exec(compile(source.read_text(encoding="utf-8"), str(source), "exec"), cls.namespace)
         cls.namespace["http"] = lambda *args, **kwargs: None
 

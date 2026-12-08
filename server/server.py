@@ -1,4 +1,4 @@
-# No GPU? Run a big open model on a free Kaggle or Colab GPU and chat with it from anywhere.
+# No GPU? Run a big open model on a Google Colab GPU and chat with it from anywhere.
 #
 # This script runs inside the notebook. It installs Ollama and a Cloudflare tunnel, downloads the
 # model (while the install runs), loads it with the largest context that fits entirely on the
@@ -28,13 +28,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DEFAULTS = {
     # Any of: an Ollama library model ("qwen3:30b", "gemma3:27b"), a Hugging Face GGUF
     # ("hf.co/<user>/<repo>:<quant>"), or "auto" for the uncensored Qwen 3.8 27B in the size that
-    # suits the GPU (Q5_K_P on Kaggle's two T4s, IQ3_M on Colab's one).
+    # suits the GPU (Q5_K_P on A100 40-80 GB, Q4_K_P on L4 24 GB, IQ3_M on a free T4 16 GB).
     "MODEL": "auto",
     # What the chat app calls the model. Empty: worked out from MODEL.
     "LABEL": "",
     # Tokens of conversation the model keeps in mind. "auto": the most that stays on the GPU(s).
     "CONTEXT": "auto",
-    # Shut down after this many minutes without a request (saves Kaggle's weekly GPU hours).
+    # Shut down after this many minutes without a request (saves Colab compute units).
     # 0 keeps it running until the session ends.
     "IDLE_MINUTES": 45,
     # The key every request must carry. Empty: the secret NO_GPU_KEY if you added one (so the key
@@ -45,9 +45,13 @@ DEFAULTS = {
 }
 AUTO_MODEL = "hf.co/HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF"
 AUTO_LABEL = "Qwen 3.8 27B Uncensored"
-# Context sizes worth trying for the auto model, measured on the real GPUs: Q5_K_P holds 80K
-# entirely on Kaggle's two T4s (96K and up spill to the CPU).
-AUTO_CONTEXTS = {"Q5_K_P": [81920, 65536, 49152, 32768], "IQ3_M": [32768, 24576, 16384, 8192]}
+# Context sizes worth trying for the auto model on Colab GPUs: Q5_K_P fits up to 98K on A100,
+# Q4_K_P fits up to 65K on L4 24 GB, and IQ3_M fits up to 32K on a T4 16 GB.
+AUTO_CONTEXTS = {
+    "Q5_K_P": [98304, 81920, 65536, 49152, 32768],
+    "Q4_K_P": [65536, 49152, 32768, 24576, 16384],
+    "IQ3_M": [32768, 24576, 16384, 8192],
+}
 
 OLLAMA = "http://127.0.0.1:11434"
 PORT = 8765
@@ -57,7 +61,7 @@ OLLAMA_LOG = f"{LOG_DIR}/ollama.log"
 TUNNEL_LOG = f"{LOG_DIR}/cloudflared.log"
 USER_AGENT = "no-gpu-local-ai/1"
 STARTED = time.time()
-MAX_RUNTIME_S = 11 * 3600 + 45 * 60  # Kaggle ends sessions at 12 h; sign off a little before
+MAX_RUNTIME_S = 11 * 3600 + 45 * 60  # Colab sessions typically end around 12 h; sign off a little before
 DOWNLOAD_WORKERS = 16
 CHUNK_BYTES = 128 * 1024 * 1024
 # Context sizes tried, largest first, until the model fits entirely on the GPU(s).
@@ -123,8 +127,6 @@ class Background:
 
 
 def platform():
-    if os.environ.get("KAGGLE_KERNEL_RUN_TYPE"):
-        return "kaggle"
     if os.environ.get("COLAB_RELEASE_TAG") or "google.colab" in sys.modules:
         return "colab"
     return "other"
@@ -140,13 +142,7 @@ def gpus():
 
 
 def secret(name):
-    """A notebook secret, from Kaggle's Add-ons → Secrets or Colab's key icon; None if absent."""
-    try:
-        from kaggle_secrets import UserSecretsClient
-
-        return UserSecretsClient().get_secret(name) or None
-    except Exception:
-        pass
+    """A notebook secret, from Colab's key icon (Secrets); None if absent."""
     try:
         from google.colab import userdata
 
@@ -177,8 +173,8 @@ def install():
 
 
 def models_dir():
-    """Ollama's store on the disk with the most room (never /kaggle/working, which Kaggle saves)."""
-    roots = [d for d in ("/kaggle/tmp", "/tmp", "/content") if os.path.isdir(d)]
+    """Ollama's store on the disk with the most room."""
+    roots = [d for d in ("/content", "/tmp") if os.path.isdir(d)]
     root = max(roots, key=lambda d: shutil.disk_usage(d).free)
     path = os.path.join(root, "ollama-models")
     os.makedirs(os.path.join(path, "blobs"), exist_ok=True)
@@ -216,7 +212,12 @@ def resolve_model(machine_gpus):
     label = config["LABEL"].strip()
     if model == "auto":
         total = sum(mem for _, mem in machine_gpus)
-        quant = "Q5_K_P" if total >= 28_000 else "IQ3_M"
+        if total >= 28_000:
+            quant = "Q5_K_P"
+        elif total >= 20_000:
+            quant = "Q4_K_P"
+        else:
+            quant = "IQ3_M"
         return f"{AUTO_MODEL}:{quant}", label or f"{AUTO_LABEL} ({quant})"
     return model, label or model.split("/")[-1]
 
@@ -713,7 +714,7 @@ def main():
     where = platform()
     machine_gpus = gpus()
     if not machine_gpus:
-        raise RuntimeError("No GPU found. On Kaggle: Settings → Accelerator → GPU T4 x2. On Colab: Runtime → Change runtime type → T4 GPU.")
+        raise RuntimeError("No GPU found. On Google Colab: Runtime → Change runtime type → T4, L4 or A100 GPU.")
     State.key = (config["KEY"] or secret("NO_GPU_KEY") or secrets.token_urlsafe(18)).strip()
     model, label = resolve_model(machine_gpus)
     log(f"Starting on {where}: {', '.join(name for name, _ in machine_gpus)}; model {model}")
@@ -764,7 +765,7 @@ def stop_processes():
 
 
 def release(where):
-    """Hands the GPU back: Colab's runtime is let go; a Kaggle background run simply ends here."""
+    """Hands the GPU back so Colab stops counting compute units."""
     if where == "colab":
         try:
             from google.colab import runtime
@@ -772,8 +773,6 @@ def release(where):
             runtime.unassign()
         except Exception:
             pass
-    elif where == "kaggle" and os.environ.get("KAGGLE_KERNEL_RUN_TYPE") == "Interactive":
-        log("This is an interactive Kaggle session: stop it (Power button, top right) to save GPU hours.")
 
 
 if __name__ == "__main__":

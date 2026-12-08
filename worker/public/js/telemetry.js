@@ -1,13 +1,10 @@
 // The instrument readouts. The header shows the estimated next input and reply speeds
-// (a sparkline of the recent ones). In the sidebar: the model badge, the Kaggle GPU time left this
-// week (Kaggle's own count, status.kaggle_quota) and when an idle server will shut itself down. On the
-// start screen: the same facts as tiles. Fed by the server status and the open chat's messages.
+// (a sparkline of the recent ones). In the sidebar: the model badge and when an idle Colab server
+// will shut itself down. Fed by the server status and the open chat's messages.
 
 import { h } from "./dom.js";
 
 const SPARK_POINTS = 16;
-// Less Kaggle GPU time than this left for the week shows as a warning.
-const QUOTA_LOW_S = 3 * 3600;
 const EFFORT_NAMES = { true: "Deep", medium: "Balanced", low: "Quick", false: "Off" };
 
 /** "8.2K" for token counts. */
@@ -19,34 +16,6 @@ export function tokensShort(n) {
 /** What the saved `think` value of a reply was called in the picker. */
 export function effortName(think) {
   return EFFORT_NAMES[String(think)] ?? null;
-}
-
-/** "7 h 48 min", "45 min", "30 h" for a number of seconds (rounded down to the minute). */
-export function hoursMinutes(seconds) {
-  const minutes = Math.max(0, Math.floor(seconds / 60));
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return hours && rest ? `${hours} h ${rest} min` : hours ? `${hours} h` : `${rest} min`;
-}
-
-/** "resets Sat 21 Nov, 08:00": Kaggle's weekly reset, in the viewer's own time. */
-export function quotaReset(iso) {
-  const date = new Date(iso ?? "");
-  if (Number.isNaN(date.getTime())) return "";
-  const weekday = date.toLocaleDateString(undefined, { weekday: "short" });
-  const month = date.toLocaleDateString(undefined, { month: "short" });
-  const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-  return `resets ${weekday} ${date.getDate()} ${month}, ${time}`;
-}
-
-/**
- * The Kaggle GPU time left, as the page shows it: `{ text: "7 h 48 min", of: "30 h", share, low,
- * resets }`, or null when Kaggle hasn't said (or isn't set up).
- */
-export function quotaLeft(quota) {
-  if (!quota || !(quota.total_s > 0) || !Number.isFinite(quota.remaining_s)) return null;
-  const remaining = Math.max(0, quota.remaining_s);
-  return { text: hoursMinutes(remaining), of: hoursMinutes(quota.total_s), share: remaining / quota.total_s, low: remaining < QUOTA_LOW_S, resets: quotaReset(quota.refreshes_at) };
 }
 
 export class Telemetry {
@@ -62,7 +31,6 @@ export class Telemetry {
     this.badge = document.getElementById("brand-badge");
     this.meters = document.getElementById("meters");
     status.addEventListener("change", () => this.render());
-    // The idle countdown moves between status polls.
     setInterval(() => this.#renderMeters(), 15_000);
   }
 
@@ -121,22 +89,15 @@ export class Telemetry {
 
   #renderBadge() {
     const quant = this.#status.status?.quant;
-    const size = this.#status.status?.model_size || "27B";
+    const size = this.#status.status?.model_size || "Colab";
     this.badge.textContent = quant ? `${size} · ${quant}` : size;
-    this.badge.title = quant ? `The server runs the ${size} model at ${quant}` : `The ${size} model`;
+    this.badge.title = quant ? `The Colab server runs ${size} at ${quant}` : "Google Colab server";
     this.badge.hidden = !this.#status.status;
   }
 
   #renderMeters() {
     const status = this.#status.status;
     const rows = [];
-    const left = quotaLeft(status?.kaggle_quota);
-    if (left) {
-      const quota = status.kaggle_quota;
-      const gpu = meter("Kaggle GPU left", `${left.text} of ${left.of}`, left.share, left.low ? "warn" : "accent", left.resets);
-      gpu.title = `Kaggle's own count for this account: ${hoursMinutes(quota.used_s)} used.${left.resets ? ` It ${left.resets} (your time).` : ""}${quota.fetched_at ? ` Checked with Kaggle at ${new Date(quota.fetched_at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}.` : ""}`;
-      rows.push(gpu);
-    }
     if (status?.idle_shutdown_at && status.server === "ready") {
       const left = Math.max(0, Date.parse(status.idle_shutdown_at) - Date.now());
       const minutes = Math.ceil(left / 60_000);
@@ -147,12 +108,12 @@ export class Telemetry {
     this.meters.hidden = rows.length === 0;
   }
 
-  /** The start screen's tiles, when it is showing. */
+  /** The start screen's tiles, if shown. */
   #renderTiles() {
     const tiles = document.querySelector(".empty-tiles");
     if (!tiles) return;
     const status = this.#status.status;
-    const host = status?.host === "kaggle" ? "Kaggle 2×T4" : status?.host === "colab" ? "Colab GPU" : "No server";
+    const host = "Colab GPU";
     const up = status?.server === "ready" || status?.server === "idle";
     const pictures = status?.server === "images";
     const set = (name, value, note) => {
@@ -162,13 +123,11 @@ export class Telemetry {
       tile.querySelector(".tile-note").textContent = note;
     };
     if (pictures) set("server", host, "Making pictures; chat is paused");
-    else if (status?.server === "reconnecting") set("server", "Reconnecting", "The notebook is still running; its connection is coming back");
-    else set("server", up ? host : status?.boot && status.boot.stage !== "failed" ? "Starting" : "Offline", up ? "Ready to answer" : status?.can_start ? "Start it from the banner below" : "Start the notebook");
+    else if (status?.server === "reconnecting") set("server", "Reconnecting", "The Colab notebook is still running; its connection is coming back");
+    else set("server", up ? host : status?.boot && status.boot.stage !== "failed" ? "Starting" : "Offline", up ? "Ready to answer" : "Start the Colab notebook");
     const active = up || pictures;
     set("memory", active && status?.num_ctx ? `${status.num_ctx.toLocaleString()} tokens` : "—", active ? "Total window, shared by input and replies" : "Confirmed when the server connects");
     set("pictures", active ? (status?.vision ? "On" : "Off") : "—", active && status?.vision ? "Attach a picture to ask about it" : active ? "Text, code and PDFs" : "Vision is checked when chat starts");
-    const left = quotaLeft(status?.kaggle_quota);
-    set("gpu", left ? `${left.text} left` : "—", left ? `Kaggle GPU time of ${left.of}${left.resets ? `; ${left.resets}` : ""}` : status?.can_start ? "Waiting for Kaggle's count" : "Kaggle isn't set up");
   }
 }
 
@@ -184,7 +143,6 @@ function meter(name, value, share, tone, note = "") {
   );
 }
 
-/** Points for a 48×16 polyline through `values`, scaled to their own range. */
 function sparkline(values) {
   if (values.length === 1) values = [values[0], values[0]];
   const min = Math.min(...values);

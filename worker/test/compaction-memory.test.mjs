@@ -17,7 +17,7 @@ test("strict structured notes require useful content and exactly seven bounded c
 
 test("two compactions retain legacy text, exact values, source references and chronological corrections", () => {
   const legacy = "Legacy facts: project code ORBIT_913; do not publish the database.\r\nKeep this whitespace.  ";
-  const path = String.raw`[message 12] Edit C:\Users\ExampleUser\qwen-relay\worker\src\kaggle-server.py.`;
+  const path = String.raw`[message 12] Edit C:\Users\ExampleUser\qwen-relay\worker\src\colab-server.py.`;
   const first = mergeMemory(legacy, parse({
     artifacts: [path], facts: ["[message 13] Context 98,304; batch 256; code ALPHA_409."],
     decisions: ["[message 14] Delivery deadline is 29 October at 18:00 MYT."],

@@ -1,4 +1,4 @@
-"""Offline startup tests: python test/kaggle-runtime-test.py.
+"""Offline startup tests: python test/colab-runtime-test.py.
 
 For Linux notebook execution, prepend RUNTIME_SOURCE containing helper + server
 source. GPU/process/network boundaries are mocked; cache filesystem work is real.
@@ -21,7 +21,7 @@ def runtime_namespace():
     source = globals().get("RUNTIME_SOURCE")
     if source is None:
         src = Path(__file__).resolve().parent.parent / "src"
-        source = "\n".join((src / name).read_text(encoding="utf-8") for name in ("notebook-log.py", "kaggle-cache.py", "kaggle-server.py"))
+        source = "\n".join((src / name).read_text(encoding="utf-8") for name in ("notebook-log.py", "colab-cache.py", "colab-runtime.py"))
     for marker, value in {
         "__RELAY__": '"https://relay.invalid"', "__LAUNCH_TOKEN__": '"test-token"',
         "__QUANT__": '"Q5_K_P"', "__CONTEXTS__": "[81920]", "__VISION__": "True",
@@ -47,9 +47,13 @@ class RuntimeTests(unittest.TestCase):
         self.cache = {"root": str(self.root), "manifest": self.metadata}
         discover = self.runtime["discover_cache"]
         self.runtime.update({
-            "discover_cache": lambda **kwargs: discover(str(self.root.parent), **kwargs),
+            "CACHE_ROOT": str(self.root.parent),
+            "CACHE_MODE": "symlink",
+            "discover_cache": lambda root=None, **kwargs: discover(str(self.root.parent), **kwargs),
             "models_dir": lambda: (str(self.models), 100 << 30),
             "report": Mock(), "log": Mock(), "start_ollama": Mock(),
+            "watch_memory": Mock(),
+            "apply_remembered_fit": Mock(),
             "NotebookLogReporter": Mock(),
             "start_tunnel": Mock(return_value="https://example.trycloudflare.com"),
             "start_stream_proxy": Mock(),
@@ -137,7 +141,12 @@ class RuntimeTests(unittest.TestCase):
         self.runtime["http"].assert_called_once_with("POST", "http://127.0.0.1:11434/api/show", {"model": self.runtime["MODEL"]}, timeout=120)
         self.runtime["serve"].assert_called_once_with(81920, True, "Q5_K_P", "https://example.trycloudflare.com")
 
-        self.runtime["install_async_job_routes"].assert_called_once_with(self.runtime["start_stream_proxy"].return_value, max_job_seconds=7200, max_stream_seconds=300)
+        self.runtime["install_async_job_routes"].assert_called_once_with(
+            self.runtime["start_stream_proxy"].return_value,
+            max_job_seconds=7200,
+            max_stream_seconds=300,
+            control_token=self.runtime["CONTROL_KEY"],
+        )
         self.assertIs(self.runtime["OWNER_JOBS"], self.runtime["install_async_job_routes"].return_value)
         self.runtime["start_stream_proxy"].return_value.shutdown.assert_called_once()
         self.runtime["start_stream_proxy"].return_value.server_close.assert_called_once()
@@ -166,7 +175,12 @@ class RuntimeTests(unittest.TestCase):
         self.runtime["sees_pictures"].assert_called_once_with(81920)
         self.runtime["http"].assert_not_called()
         self.runtime["serve"].assert_called_once_with(81920, True, "Q5_K_P", "https://example.trycloudflare.com")
-        self.runtime["install_async_job_routes"].assert_called_once_with(self.runtime["start_stream_proxy"].return_value, max_job_seconds=7200, max_stream_seconds=300)
+        self.runtime["install_async_job_routes"].assert_called_once_with(
+            self.runtime["start_stream_proxy"].return_value,
+            max_job_seconds=7200,
+            max_stream_seconds=300,
+            control_token=self.runtime["CONTROL_KEY"],
+        )
         self.assertIs(self.runtime["OWNER_JOBS"], self.runtime["install_async_job_routes"].return_value)
 
     def test_unreadable_cached_model_unlinks_owned_links_before_downloading(self):
@@ -212,6 +226,7 @@ class RuntimeTests(unittest.TestCase):
             runtime["get_model"]("/unused", fetched)
         runtime["pull_fallback"].assert_not_called()
         runtime["CACHE_ID"] = ""
+        runtime["STRICT_PROFILE"] = False
         self.assertEqual(runtime["get_model"]("/unused", fetched), "IQ3_M")
         runtime["pull_fallback"].assert_called_once()
 
@@ -229,7 +244,7 @@ class LoadStartupTests(unittest.TestCase):
                 launch = process.call_args
                 launch.kwargs["stdout"].close()
         environment = launch.kwargs["env"]
-        self.assertEqual(environment["OLLAMA_LOAD_TIMEOUT"], "10m")
+        self.assertEqual(environment["OLLAMA_LOAD_TIMEOUT"], "15m")
         self.assertEqual(environment["OLLAMA_KV_CACHE_TYPE"], "q8_0")
         self.assertEqual(environment["OLLAMA_NUM_PARALLEL"], "1")
         self.assertEqual(environment["OLLAMA_MODELS"], "/cached-models")
@@ -257,40 +272,23 @@ class LoadStartupTests(unittest.TestCase):
             self.assertEqual(request["options"]["num_batch"], 256)
         self.assertEqual((runtime["MODEL"], runtime["QUANT"], runtime["PROFILE_ID"]), original_profile)
 
-    def test_personal_cold_load_and_warmup_allow_two_hours_without_changing_profile(self):
-        runtime = self.runtime
-        runtime["AGENT_ONLY"] = True
-        runtime["BATCH_SIZE"] = 256
-        with tempfile.TemporaryDirectory(prefix="qwen-agent-load-", dir=Path.cwd()) as directory:
-            runtime["OLLAMA_LOG"] = str(Path(directory) / "ollama.log")
-            with patch("subprocess.Popen") as process:
-                runtime["start_ollama"]("/cached-models")
-                launch = process.call_args
-                launch.kwargs["stdout"].close()
-            self.assertEqual(launch.kwargs["env"]["OLLAMA_LOAD_TIMEOUT"], "2h")
-            runtime["http"].reset_mock()
-            runtime["http"].return_value = {"models": [{"name": runtime["MODEL"], "size": 100, "size_vram": 100}]}
-            self.assertTrue(runtime["load"](98304))
-            loaded = next(call for call in runtime["http"].call_args_list if call.args[0] == "POST")
-            self.assertEqual(loaded.kwargs["timeout"], 7200)
-            self.assertEqual(loaded.args[2]["options"], {"num_ctx": 98304, "num_batch": 256})
-
-    def test_personal_serve_reports_active_job_lease_and_applies_scoped_stop(self):
+    def test_colab_serve_reports_active_job_lease_and_applies_scoped_stop(self):
         from types import SimpleNamespace
         runtime = self.runtime
         owner = "12345678-1234-1234-1234-123456789abc"
         jobs = Mock()
         jobs.active_generations.return_value = [owner]
-        relay = Mock(side_effect=lambda method, path, *args: {"registered": True, "client_active": True,
-                         "client_idle_seconds": 0, "stop_generations": [owner]} if method == "GET" else {})
-        runtime.update({"AGENT_ONLY": True, "PERSONAL_JOBS": jobs, "relay": relay,
+        jobs.busy.return_value = True
+        relay = Mock(side_effect=lambda method, path, *args: {"registered": True, "stop_generations": [owner]} if method == "GET" else {})
+        runtime.update({"OWNER_JOBS": jobs, "relay": relay,
                         "STARTED": 1000, "MAX_RUNTIME_S": 1000, "requests_served": lambda: 0,
                         "gpu_busy": lambda: False, "PICTURES": Mock(),
                         "time": SimpleNamespace(time=lambda: 1000, sleep=Mock(side_effect=[None, KeyboardInterrupt]))})
         with self.assertRaises(KeyboardInterrupt):
-            runtime["serve"](98304, False, "Q5_K_P", "https://example.trycloudflare.com")
+            runtime["serve"](98304, True, "Q5_K_P", "https://example.trycloudflare.com")
         registration = relay.call_args_list[0].args[2]
         self.assertTrue(registration["job_control"])
+        self.assertEqual(registration["control_key"], runtime["CONTROL_KEY"])
         self.assertEqual(registration["job_max_leg_seconds"], 300)
         command = next(call.args[1] for call in relay.call_args_list if call.args[0] == "GET")
         self.assertIn("&active_generation=" + owner, command)
@@ -310,8 +308,9 @@ class LoadStartupTests(unittest.TestCase):
 
         jobs = Mock()
         jobs.busy.return_value = True
+        jobs.active_generations.return_value = []
         relay = Mock(side_effect=lambda method, path, *args: {"registered": True, "idle_minutes": 45} if method == "GET" else {})
-        runtime.update({"AGENT_ONLY": False, "OWNER_JOBS": jobs, "relay": relay,
+        runtime.update({"OWNER_JOBS": jobs, "relay": relay,
                         "STARTED": 1000, "MAX_RUNTIME_S": 3 * 3600, "requests_served": lambda: 0,
                         "gpu_busy": lambda: False, "PICTURES": Mock(), "reachable": lambda _url: "ok",
                         "time": SimpleNamespace(time=lambda: now[0], sleep=tick)})
@@ -320,7 +319,7 @@ class LoadStartupTests(unittest.TestCase):
         self.assertEqual(jobs.busy.call_count, 2)
         registration = relay.call_args_list[0].args[2]
         self.assertEqual(registration["job_max_leg_seconds"], 300)
-        self.assertNotIn("job_control", registration)
+        self.assertTrue(registration["job_control"])
         commands = [call.args[1] for call in relay.call_args_list if call.args[0] == "GET"]
         self.assertEqual(len(commands), 2)
         self.assertTrue(all("&idle=0" in command for command in commands))
@@ -486,7 +485,7 @@ class ServeLifecycleTests(unittest.TestCase):
         self.setUp()
         self.reply = HTTPError("https://relay.invalid/_relay/command", 401, "Unauthorized", None, None)
         self.serve()
-        self.assertSignedOff("replaced", detail="newer run")
+        self.assertSignedOff("replaced", detail="stopped accepting")
         self.assertEqual(len(self.commands), 3)
 
     def test_registration_is_retried_with_a_growing_wait(self):
@@ -582,7 +581,7 @@ class ServeLifecycleTests(unittest.TestCase):
                 self.assertFalse(any(url.startswith(self.URL) for url in seen), "a local failure must not test or replace the tunnel")
 
     def test_a_crash_outside_serving_still_signs_off_from_the_entry_point(self):
-        source = (Path(__file__).resolve().parent.parent / "src" / "kaggle-server.py").read_text(encoding="utf-8")
+        source = (Path(__file__).resolve().parent.parent / "src" / "colab-runtime.py").read_text(encoding="utf-8")
         entry = source[source.index('if __name__ == "__main__":'):].replace('if __name__ == "__main__":', "if True:", 1)
         runtime = self.runtime
         relay = Mock(return_value={})

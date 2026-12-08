@@ -1,6 +1,6 @@
 """Loopback Ollama proxy that keeps an NDJSON response alive during prefill.
 
-This file is also concatenated before kaggle-server.py in a single namespace.
+This file is also concatenated before colab-runtime.py in a single namespace.
 Keep imports and implementation names private to avoid that script's globals.
 """
 

@@ -1,4 +1,4 @@
-// Optional installed-OpenCode seam check. Uses loopback only, never Kaggle.
+// Optional installed-OpenCode seam check. Uses loopback only.
 // QWEN_OPENCODE_EXE selects the reviewed local executable.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -6,7 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {createOpenCodeRuntime,MODEL,MODEL_ID,PROVIDER_ID} from '../../client/agent/opencode-config.mjs';
-import {RELAY_ORIGIN} from '../../client/agent/kaggle-session.mjs';
+import {RELAY_ORIGIN} from '../../client/agent/colab-session.mjs';
 import {HttpError} from '../src/http.js';
 
 const executable=process.env.QWEN_OPENCODE_EXE;
@@ -43,9 +43,8 @@ for(const mode of ['sdk-deadline','sdk-delivery-grace','streamed-deadline','http
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   try{
-    const id='native_timeout_'+mode.replaceAll('-','_')+'_123456';
     const slot=String(results.length);
-    runtime=await createOpenCodeRuntime({session_id:id,key:'local_fixture_key_12345678901234567890',relay:RELAY_ORIGIN+'/_agent/'+id,owner:'fixture',host:'kaggle',expires_at:new Date(Date.now()+3600000).toISOString(),url:'https://www.kaggle.com/code/fixture/qwen-agent-'+id},{baseDirectory:path.join(root,slot,'t'),stateDirectory:path.join(root,slot,'h'),projectFolder:root});
+    runtime=await createOpenCodeRuntime({key:'local_fixture_key_12345678901234567890',relay:RELAY_ORIGIN,host:'colab',num_ctx:98304,num_batch:256,model_size:'27B',quant:'Q5_K_P'},{baseDirectory:path.join(root,slot,'t'),stateDirectory:path.join(root,slot,'h'),projectFolder:root});
     runtime.config.provider[PROVIDER_ID].options.baseURL='http://127.0.0.1:'+server.address().port+'/v1';
     runtime.config.provider[PROVIDER_ID].options.timeout=mode==='sdk-deadline'?1000:mode==='sdk-delivery-grace'?1800:10000;
     runtime.config.permission={'*':'deny'};

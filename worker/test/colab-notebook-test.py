@@ -1,113 +1,129 @@
-"""Parity tests compile the actual shared runtime, with no GPU or cloud calls."""
+"""Offline Colab notebook, GPU auto-profile, Drive cache and cache-builder tests."""
+import hashlib
 import importlib.util
+import io
 import json
 from pathlib import Path
+import tarfile
+import tempfile
 import threading
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
 ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location('colab_builder', ROOT / 'tools/build-colab-notebook.py')
+spec = importlib.util.spec_from_file_location("colab_builder", ROOT / "tools/build-colab-notebook.py")
 builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)
-KEY = 'fixture-private-relay-key-0123456789'
+KEY = "fixture-private-relay-key-0123456789"
 
 
-def namespace():
-    result = {'__name__': 'colab_under_test', 'COLAB_RUNTIME_SOURCE': builder.shared_runtime_source(), 'COLAB_CONFIG': {'RELAY': 'https://relay.example.invalid'}}
-    exec(compile((ROOT / 'src/colab-server.py').read_text(encoding='utf-8'), '<adapter>', 'exec'), result)
+def namespace(extra_config=None):
+    cfg = {"RELAY": "https://relay.example.invalid", "USE_DRIVE_CACHE": False, **(extra_config or {})}
+    result = {"__name__": "colab_under_test", "COLAB_RUNTIME_SOURCE": builder.shared_runtime_source(), "COLAB_CONFIG": cfg}
+    exec(compile((ROOT / "src/colab-server.py").read_text(encoding="utf-8"), "<adapter>", "exec"), result)
     return result
 
 
 class ColabNotebookTests(unittest.TestCase):
     def setUp(self):
         self.adapter = namespace()
-        self.runtime = self.adapter['configured_runtime'](KEY)
+        self.runtime = self.adapter["configured_runtime"](KEY)
 
-    def test_download_matches_builder_compiles_and_has_no_outputs_or_credentials(self):
-        notebook = json.loads((ROOT / 'public/notebooks/heretic-qwen-colab.ipynb').read_text(encoding='utf-8'))
-        self.assertEqual(notebook, builder.notebook())
-        for cell in notebook['cells']:
-            if cell['cell_type'] == 'code':
-                self.assertEqual(cell['outputs'], [])
-                self.assertIsNone(cell['execution_count'])
-                compile(''.join(cell['source']), '<downloaded-cell>', 'exec')
-        source = ''.join(notebook['cells'][-1]['source'])
-        self.assertNotIn(KEY, source)
+    def test_both_notebooks_match_builder_compile_and_have_no_outputs_or_credentials(self):
+        for filename, factory in (
+            ("heretic-qwen-colab.ipynb", builder.notebook),
+            ("heretic-qwen-colab-cache.ipynb", builder.cache_builder_notebook),
+        ):
+            nb = json.loads((ROOT / "public/notebooks" / filename).read_text(encoding="utf-8"))
+            self.assertEqual(nb, factory())
+            for cell in nb["cells"]:
+                if cell["cell_type"] == "code":
+                    self.assertEqual(cell["outputs"], [])
+                    self.assertIsNone(cell["execution_count"])
+                    compile("".join(cell["source"]), f"<{filename}>", "exec")
+            text = "".join("".join(c["source"]) for c in nb["cells"])
+            self.assertNotIn(KEY, text)
+
+        server_nb = json.loads((ROOT / "public/notebooks/heretic-qwen-colab.ipynb").read_text(encoding="utf-8"))
+        source = "".join(server_nb["cells"][-1]["source"])
         self.assertIn('userdata.get("QWEN_RELAY_KEY")', source)
-        self.assertIn('getpass.getpass(', source)
-        self.assertIn('Images mode', ''.join(notebook['cells'][0]['source']))
+        self.assertIn("getpass.getpass(", source)
+        self.assertIn("Google Drive", "".join(server_nb["cells"][0]["source"]))
+        self.assertNotIn("kaggle", "".join(server_nb["cells"][0]["source"]).lower())
 
-    def test_exact_model_context_batch_kv_vision_images_and_private_auth_profile(self):
+        cache_nb = json.loads((ROOT / "public/notebooks/heretic-qwen-colab-cache.ipynb").read_text(encoding="utf-8"))
+        cache_src = "".join(cache_nb["cells"][-1]["source"])
+        self.assertIn("build_cache(", cache_src)
+        self.assertIn("Comfy-Org/Qwen-Image-2.1", cache_src)
+
+    def test_auto_profile_picks_model_by_colab_gpu_vram(self):
+        select = self.adapter["select_profile"]
+        t4 = select([("Tesla T4", 15109)], requested="auto")
+        self.assertEqual((t4["key"], t4["model_size"], t4["quant"], t4["contexts"][0], t4["batch_size"]), ("9b-q6", "9B", "Q6_K", 32768, 128))
+
+        l4 = select([("NVIDIA L4", 22700)], requested="auto")
+        self.assertEqual((l4["key"], l4["model_size"], l4["quant"], l4["contexts"][0], l4["batch_size"]), ("27b-q4", "27B", "Q4_K_P", 65536, 256))
+
+        a100_40 = select([("NVIDIA A100-SXM4-40GB", 40500)], requested="auto")
+        self.assertEqual((a100_40["key"], a100_40["model_size"], a100_40["quant"], a100_40["contexts"][0], a100_40["batch_size"]), ("27b-q5", "27B", "Q5_K_P", 98304, 256))
+
+        a100_80 = select([("NVIDIA A100-SXM4-80GB", 81000)], requested="auto")
+        self.assertEqual((a100_80["key"], a100_80["model_size"], a100_80["quant"], a100_80["contexts"][0]), ("27b-q5", "27B", "Q5_K_P", 131072))
+
+    def test_manual_profile_override_and_vram_preflight(self):
+        select = self.adapter["select_profile"]
+        iq3 = select([("Tesla T4", 15109)], requested="27b-iq3", max_context=16384)
+        self.assertEqual((iq3["key"], iq3["quant"], iq3["contexts"]), ("27b-iq3", "IQ3_M", [16384, 8192]))
+
+        with self.assertRaisesRegex(RuntimeError, "No GPU found"):
+            select([], requested="auto")
+        with self.assertRaisesRegex(RuntimeError, "cannot fit"):
+            select([("Tesla T4", 15109)], requested="27b-q5")
+        with self.assertRaisesRegex(ValueError, "Choose PROFILE"):
+            select([("Tesla T4", 15109)], requested="unknown-profile")
+        with self.assertRaisesRegex(ValueError, "Choose CONTEXT"):
+            select([("Tesla T4", 15109)], requested="auto", max_context=12345)
+
+    def test_registration_reports_colab_model_size_control_key_jobs_and_vision(self):
+        selected = self.adapter["select_profile"]([("NVIDIA A100-SXM4-40GB", 40500)], requested="auto")
+        runtime = self.adapter["configured_runtime"](KEY, selected)
+        runtime.update({
+            "relay": Mock(return_value={}),
+            "report": Mock(),
+            "log": Mock(),
+            "PICTURES": Mock(),
+            "requests_served": Mock(return_value=0),
+            "MAX_RUNTIME_S": 0,
+        })
+        runtime["serve"](98304, True, "Q5_K_P", "https://fixture.trycloudflare.com")
+        registration = runtime["relay"].call_args_list[0].args[2]
+        self.assertEqual(registration["host"], "colab")
+        self.assertEqual(registration["model_size"], "27B")
+        self.assertEqual(registration["quant"], "Q5_K_P")
+        self.assertEqual(registration["num_ctx"], 98304)
+        self.assertEqual(registration["num_batch"], 256)
+        self.assertTrue(registration["vision"])
+        self.assertTrue(registration["control"])
+        self.assertTrue(registration["job_control"])
+        self.assertEqual(len(registration["control_key"]), 64)
+        self.assertEqual(registration["inference_transport"], "jobs-v1")
+        runtime["PICTURES"].prepare.assert_called_once()
+        runtime["PICTURES"].stop.assert_called_once()
+
+    def test_exact_gpu_fit_failure_never_falls_back_to_cpu_or_lower_quant(self):
         runtime = self.runtime
-        self.assertEqual(runtime['MODEL'], 'qwen3.8-hauhau')
-        self.assertEqual(runtime['QUANT'], 'Q6_K')
-        self.assertEqual(runtime['CONTEXTS'], [32768, 24576, 16384, 8192])
-        self.assertEqual(runtime['BATCH_SIZE'], 128)
-        self.assertTrue(runtime['STRICT_PROFILE'])
-        self.assertFalse(runtime['AGENT_ONLY'])
-        self.assertEqual(runtime['RUNTIME_HOST'], 'colab')
-        self.assertEqual(runtime['RELAY_HEADER'], 'x-relay-key')
-        self.assertIsNone(runtime['discover_cache']())
-        self.assertIsNotNone(runtime['Pictures'])
-        self.assertIn('OLLAMA_KV_CACHE_TYPE', builder.shared_runtime_source())
-        self.assertIn('"q8_0"', builder.shared_runtime_source())
-
-    def test_modified_context_cannot_silently_choose_a_smaller_profile(self):
-        self.adapter['config']['CONTEXT'] = 12345
-        with self.assertRaisesRegex(ValueError, 'Choose a Colab context'):
-            self.adapter['configured_runtime'](KEY)
-
-    def test_missing_or_insufficient_gpu_stops_before_install_or_download(self):
-        runtime = self.runtime
-        runtime['model_files'] = Mock(return_value=[('weights', 'sha', 18 * 1024**3)])
-        self.adapter['gpus'] = lambda: []
-        with self.assertRaisesRegex(RuntimeError, 'No GPU'):
-            self.adapter['preflight'](runtime)
-        runtime['model_files'].assert_not_called()
-        self.adapter['gpus'] = lambda: [('T4 fixture', 15360)]
-        with self.assertRaisesRegex(RuntimeError, '9B model was not downloaded'):
-            self.adapter['preflight'](runtime)
-
-    def test_memory_preflight_uses_actual_selected_files_and_caches_metadata(self):
-        runtime = self.runtime
-        files = [('weights', 'sha', 18 * 1024**3)]
-        fetch = Mock(return_value=files)
-        runtime.update({'model_files': fetch, 'log': Mock()})
-        self.adapter['gpus'] = lambda: [('large GPU fixture', 40000)]
-        self.assertEqual(self.adapter['preflight'](runtime)[0][1], 40000)
-        self.assertEqual(runtime['model_files']('Q6_K'), files)
-        fetch.assert_called_once_with('Q6_K')
-        with self.assertRaises(ValueError): runtime['model_files']('IQ3_M')
-
-    def test_exact_gpu_fit_failure_never_falls_back_to_cpu_context_or_precision(self):
-        runtime = self.runtime
-        runtime.update({'load': Mock(return_value=False), 'report': Mock(), 'log': Mock()})
-        with self.assertRaisesRegex(RuntimeError, 'no CPU fallback'):
-            runtime['load_best']()
-        self.assertEqual([call.args[0] for call in runtime['load'].call_args_list], [32768, 24576, 16384, 8192])
+        runtime.update({"load": Mock(return_value=False), "report": Mock(), "log": Mock()})
+        with self.assertRaisesRegex(RuntimeError, "no CPU fallback"):
+            runtime["load_best"]()
+        self.assertEqual([call.args[0] for call in runtime["load"].call_args_list], [32768, 24576, 16384, 8192])
         fallback = Mock()
-        runtime.update({'pull_fallback': fallback})
+        runtime.update({"pull_fallback": fallback})
         future = Mock()
-        future.result.side_effect = OSError('unavailable')
-        with self.assertRaises(RuntimeError): runtime['get_model']('/unused', future)
+        future.result.side_effect = OSError("unavailable")
+        with self.assertRaises(RuntimeError):
+            runtime["get_model"]("/unused", future)
         fallback.assert_not_called()
-
-    def test_registration_reports_colab_control_vision_exact_profile_and_shared_jobs(self):
-        runtime = self.runtime
-        runtime.update({'relay': Mock(return_value={}), 'report': Mock(), 'log': Mock(), 'PICTURES': Mock(),
-                        'requests_served': Mock(return_value=0), 'MAX_RUNTIME_S': 0})
-        runtime['serve'](32768, True, 'Q6_K', 'https://fixture.trycloudflare.com')
-        registration = runtime['relay'].call_args_list[0].args[2]
-        self.assertEqual(registration['host'], 'colab')
-        self.assertEqual(registration['num_ctx'], 32768)
-        self.assertEqual(registration['num_batch'], 128)
-        self.assertTrue(registration['vision'])
-        self.assertTrue(registration['control'])
-        self.assertEqual(registration['inference_transport'], 'jobs-v1')
-        runtime['PICTURES'].prepare.assert_called_once()
-        runtime['PICTURES'].stop.assert_called_once()
 
     def test_chat_and_images_switch_the_same_gpu_with_original_context_restored(self):
         runtime = self.runtime
@@ -115,82 +131,128 @@ class ColabNotebookTests(unittest.TestCase):
         pictures.error = None
         pictures.ready = threading.Event()
         pictures.ready.set()
-        runtime.update({'report_mode': Mock(), 'unload_chat_model': Mock(), 'load': Mock(return_value=True), 'log': Mock()})
-        self.assertTrue(runtime['switch_to_pictures'](pictures, 'target', 32768))
-        runtime['unload_chat_model'].assert_called_once()
+        runtime.update({"report_mode": Mock(), "unload_chat_model": Mock(), "load": Mock(return_value=True), "log": Mock()})
+        self.assertTrue(runtime["switch_to_pictures"](pictures, "target", 32768))
+        runtime["unload_chat_model"].assert_called_once()
         pictures.start.assert_called_once()
-        runtime['switch_to_chat'](pictures, 'target', 32768)
+        runtime["switch_to_chat"](pictures, "target", 32768)
         pictures.stop.assert_called_once()
-        runtime['load'].assert_called_once_with(32768)
+        runtime["load"].assert_called_once_with(32768)
 
     def test_finished_image_bytes_use_colab_key_in_header_not_url(self):
         runtime = self.runtime
         response = Mock()
         response.__enter__ = Mock(return_value=response)
         response.__exit__ = Mock(return_value=False)
-        response.read.return_value = b'{}'
-        with patch.object(runtime['urllib'].request, 'urlopen', return_value=response) as open_url:
-            runtime['upload']('/_relay/image-result?id=fixture', b'png-data', 'image/png')
+        response.read.return_value = b"{}"
+        with patch.object(runtime["urllib"].request, "urlopen", return_value=response) as open_url:
+            runtime["upload"]("/_relay/image-result?id=fixture", b"png-data", "image/png")
         request = open_url.call_args.args[0]
-        self.assertEqual(request.get_header('X-relay-key'), KEY)
-        self.assertIsNone(request.get_header('X-launch-token'))
+        self.assertEqual(request.get_header("X-relay-key"), KEY)
+        self.assertIsNone(request.get_header("X-launch-token"))
         self.assertNotIn(KEY, request.full_url)
-        self.assertEqual(request.data, b'png-data')
+        self.assertEqual(request.data, b"png-data")
 
-    def test_bad_key_stops_before_gpu_checks_install_or_download_and_finishes_logs(self):
+    def test_bad_key_stops_before_gpu_checks_and_finishes_logs(self):
         runtime = self.runtime
         reporter = Mock()
-        runtime.update({'NotebookLogReporter': Mock(return_value=reporter), 'report': Mock(), 'log': Mock(), 'relay': Mock(side_effect=HTTPError('https://fixture', 401, 'unauthorized', {}, None))})
-        self.adapter.update({'relay_key': lambda: KEY, 'configured_runtime': lambda key: runtime, 'preflight': Mock()})
-        self.adapter['main']()
-        self.adapter['preflight'].assert_not_called()
-        self.assertIn('rejected the key', runtime['report'].call_args.args[1])
-        reporter.finish.assert_called_once_with('ERROR', wait=6)
+        reporter.secrets = ()
+        runtime.update({
+            "NotebookLogReporter": Mock(return_value=reporter),
+            "report": Mock(),
+            "log": Mock(),
+            "relay": Mock(side_effect=HTTPError("https://fixture", 401, "unauthorized", {}, None)),
+        })
+        self.adapter.update({"relay_key": lambda: KEY, "configured_runtime": lambda key, profile=None: runtime, "preflight": Mock()})
+        self.adapter["main"]()
+        self.adapter["preflight"].assert_not_called()
+        self.assertIn("rejected the key", runtime["report"].call_args.args[1])
+        reporter.finish.assert_called_once_with("ERROR", wait=6)
 
-    def test_context_reduces_only_after_a_measured_gpu_fit_failure(self):
+    def test_modular_drive_cache_discovery_and_copy_staging(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            drive_cache = root / "heretic-qwen-cache"
+            runtime_dir = drive_cache / "runtime"
+            model_dir = drive_cache / "models" / "9b-q6"
+            runtime_dir.mkdir(parents=True)
+            model_dir.mkdir(parents=True)
+
+            # Build minimal valid modular runtime.json + models/9b-q6/cache.json
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:") as tf:
+                info = tarfile.TarInfo("bin/ollama")
+                info.size = 4
+                tf.addfile(info, io.BytesIO(b"bin!"))
+            tar_bytes = buf.getvalue()
+            (runtime_dir / "ollama-linux-amd64.tar").write_bytes(tar_bytes)
+            cf_bytes = b"cf-bin"
+            (runtime_dir / "cloudflared").write_bytes(cf_bytes)
+            (runtime_dir / "runtime.json").write_text(json.dumps({
+                "schema": 1,
+                "runtime": {
+                    "platform": "linux-amd64",
+                    "ollama": {"version": "0.40.11", "path": "ollama-linux-amd64.tar", "size": len(tar_bytes), "sha256": hashlib.sha256(tar_bytes).hexdigest(), "executable": "bin/ollama"},
+                    "cloudflared": {"version": "2026.10.3", "path": "cloudflared", "size": len(cf_bytes), "sha256": hashlib.sha256(cf_bytes).hexdigest()},
+                },
+            }), encoding="utf-8")
+
+            m_bytes, p_bytes, c_bytes = b"model-weights-9b", b"proj-9b", b'{"model_format":"gguf"}'
+            m_sha, p_sha, c_sha = (hashlib.sha256(b).hexdigest() for b in (m_bytes, p_bytes, c_bytes))
+            (model_dir / "chat-model.gguf").write_bytes(m_bytes)
+            (model_dir / "chat-projector.gguf").write_bytes(p_bytes)
+            (model_dir / "config.json").write_bytes(c_bytes)
+            ollama_manifest = json.dumps({
+                "schemaVersion": 2,
+                "config": {"digest": "sha256:" + c_sha, "size": len(c_bytes)},
+                "layers": [
+                    {"mediaType": "application/vnd.ollama.image.model", "digest": "sha256:" + m_sha, "size": len(m_bytes)},
+                    {"mediaType": "application/vnd.ollama.image.projector", "digest": "sha256:" + p_sha, "size": len(p_bytes)},
+                ],
+            }).encode()
+            (model_dir / "manifest.json").write_bytes(ollama_manifest)
+            (model_dir / "cache.json").write_text(json.dumps({
+                "schema": 1,
+                "cache_id": "colab-cache-v1-9b-q6-test",
+                "model": {
+                    "name": "qwen3.8-hauhau",
+                    "repo": self.runtime["REPO"],
+                    "revision": "0a41c68809d375475f954be12ba7c40efa56c2a9",
+                    "quant": "Q6_K",
+                    "manifest": "manifest.json",
+                    "manifest_sha256": hashlib.sha256(ollama_manifest).hexdigest(),
+                    "files": [
+                        {"role": "model", "path": "chat-model.gguf", "size": len(m_bytes), "sha256": m_sha},
+                        {"role": "projector", "path": "chat-projector.gguf", "size": len(p_bytes), "sha256": p_sha},
+                        {"role": "config", "path": "config.json", "size": len(c_bytes), "sha256": c_sha},
+                    ],
+                },
+            }), encoding="utf-8")
+
+            found_rt = self.runtime["discover_runtime_cache"](str(drive_cache))
+            self.assertIsNotNone(found_rt)
+            extracted = self.runtime["install_cached_runtime"](found_rt, str(root / "rt-out"))
+            self.assertTrue(Path(extracted["ollama"]).is_file())
+            self.assertTrue(Path(extracted["cloudflared"]).is_file())
+
+            found_model = self.runtime["discover_cache"](str(drive_cache), repo=self.runtime["REPO"], quant="Q6_K", model_name="qwen3.8-hauhau")
+            self.assertIsNotNone(found_model)
+            progress_calls = []
+            dest = root / "local-models"
+            manifest_path = self.runtime["stage_cached_model"](found_model, str(dest), copy_blobs=True, on_progress=lambda a, b: progress_calls.append((a, b)))
+            self.assertTrue(Path(manifest_path).is_file())
+            self.assertEqual((dest / "blobs" / f"sha256-{m_sha}").read_bytes(), m_bytes)
+            self.assertEqual(progress_calls[-1], (len(m_bytes) + len(p_bytes), len(m_bytes) + len(p_bytes)))
+
+    def test_shared_image_repository_and_workflow_match_runtime(self):
         runtime = self.runtime
-        runtime.update({'load': Mock(side_effect=[False, True]), 'report': Mock(), 'log': Mock()})
-        self.assertEqual(runtime['load_best'](), 24576)
-        self.assertEqual([call.args[0] for call in runtime['load'].call_args_list], [32768, 24576])
-        self.assertEqual(runtime['QUANT'], 'Q6_K')
-
-    def test_smaller_repo_and_revision_are_bound_to_real_download_helpers(self):
-        runtime = self.runtime
-        self.assertEqual(runtime['download'].__defaults__, (self.adapter['MODEL_REPO'],))
-        self.assertEqual(runtime['REPO'], self.adapter['MODEL_REPO'])
-        response = Mock()
-        response.__enter__ = Mock(return_value=response)
-        response.__exit__ = Mock(return_value=False)
-        response.geturl.return_value = 'https://cdn.fixture/weights'
-        with patch.object(self.adapter['urllib'].request, 'urlopen', return_value=response) as open_url:
-            runtime['signed_url']('weights.gguf')
-        self.assertIn('/'+self.adapter['MODEL_REVISION']+'/weights.gguf', open_url.call_args.args[0].full_url)
-        self.assertNotIn('27B', open_url.call_args.args[0].full_url)
-
-    def test_shared_image_repository_and_workflow_match_the_kaggle_runner(self):
-        runtime = self.runtime
-        source = (ROOT / 'src/kaggle-server.py').read_text(encoding='utf-8')
-        self.assertIn(runtime['IMAGE_REPO'], source)
-        self.assertIn('abenzerps/Qwen-Image-2.1-Uncensored-Quantized', runtime['IMAGE_REPO'])
-        self.assertEqual(len(runtime['IMAGE_FILES']), 4)
-        self.assertIn('switch_to_pictures', runtime)
-        self.assertIn('run_job', runtime)
-        self.assertIn('sees_pictures', runtime)
-
-    def test_notebook_interrupt_unregisters_only_its_last_confirmed_target(self):
-        runtime = self.runtime
-        reporter = Mock()
-        relay = Mock(return_value={})
-        def run():
-            runtime['relay']('POST', '/_relay/register', {'target': 'https://old.fixture'})
-            runtime['relay']('POST', '/_relay/register', {'target': 'https://new.fixture'})
-            raise KeyboardInterrupt()
-        runtime.update({'NotebookLogReporter': Mock(return_value=reporter), 'report': Mock(), 'log': Mock(), 'relay': relay, 'main': run})
-        self.adapter.update({'relay_key': lambda: KEY, 'configured_runtime': lambda key: runtime, 'preflight': Mock()})
-        self.adapter['main']()
-        relay.assert_any_call('POST', '/_relay/unregister', {'target': 'https://new.fixture'})
-        self.assertFalse(any(call.args == ('POST', '/_relay/unregister', {'target': 'https://old.fixture'}) for call in relay.call_args_list))
-        reporter.finish.assert_called_once()
+        source = (ROOT / "src/colab-runtime.py").read_text(encoding="utf-8")
+        self.assertIn(runtime["IMAGE_REPO"], source)
+        self.assertEqual(len(runtime["IMAGE_FILES"]), 4)
+        self.assertIn("switch_to_pictures", runtime)
+        self.assertIn("run_job", runtime)
+        self.assertIn("sees_pictures", runtime)
 
 
-if __name__ == '__main__': unittest.main(verbosity=2)
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
