@@ -462,18 +462,19 @@ def build_runtime_cache(cache_root, scratch_dir):
             pass
 
     ollama_tar = runtime_dir / "ollama-linux-amd64.tar"
-    if not ollama_tar.exists():
-        zst = Path(scratch_dir) / "ollama-linux-amd64.tar.zst"
-        download_verified(OLLAMA_URL, zst, OLLAMA_SIZE, OLLAMA_SHA, scratch_dir)
-        if not shutil.which("zstd"):
-            log("Installing zstd to unpack Ollama tarball...")
-            subprocess.run("apt-get -qq update && apt-get -qq install -y zstd", shell=True, check=True)
-        local_tar = Path(scratch_dir) / "ollama-linux-amd64.tar"
-        log("Decompressing Ollama archive to uncompressed tar (for fast GPU startup)...")
-        subprocess.run(["zstd", "-d", "-f", "-o", str(local_tar), str(zst)], check=True)
-        zst.unlink(missing_ok=True)
-        copy_streaming(local_tar, ollama_tar)
-        local_tar.unlink(missing_ok=True)
+    if ollama_tar.exists():
+        log(f"Replacing outdated or unverified {ollama_tar.name} with Ollama {OLLAMA_VERSION}...")
+    zst = Path(scratch_dir) / "ollama-linux-amd64.tar.zst"
+    download_verified(OLLAMA_URL, zst, OLLAMA_SIZE, OLLAMA_SHA, scratch_dir)
+    if not shutil.which("zstd"):
+        log("Installing zstd to unpack Ollama tarball...")
+        subprocess.run("apt-get -qq update && apt-get -qq install -y zstd", shell=True, check=True)
+    local_tar = Path(scratch_dir) / "ollama-linux-amd64.tar"
+    log("Decompressing Ollama archive to uncompressed tar (for fast GPU startup)...")
+    subprocess.run(["zstd", "-d", "-f", "-o", str(local_tar), str(zst)], check=True)
+    zst.unlink(missing_ok=True)
+    copy_streaming(local_tar, ollama_tar)
+    local_tar.unlink(missing_ok=True)
 
     with tarfile.open(ollama_tar, "r:") as archive:
         names = [m.name.lstrip("./") for m in archive.getmembers()]
