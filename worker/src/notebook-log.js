@@ -1,5 +1,6 @@
 // Bounded authenticated Colab notebook operational-log ingestion.
 import { HttpError, json, readJsonObject, text } from "./http.js";
+import { endBoot } from "./server-control.js";
 import { HOSTS } from "./target.js";
 
 export const LOG_MAX_LINES = 400;
@@ -67,7 +68,10 @@ export async function reportNotebookLog(request, env) {
       const result = row
         ? await env.DB.prepare("UPDATE state SET v = ?1, updated_at = ?2 WHERE k = ?3 AND v = ?4").bind(raw, next.updated_at, key, row.v).run()
         : await env.DB.prepare("INSERT OR IGNORE INTO state (k, v, updated_at) VALUES (?1, ?2, ?3)").bind(key, raw, next.updated_at).run();
-      if (result.meta.changes) return json({ ok: true });
+      if (result.meta.changes) {
+        if (next.status !== "RUNNING") await endBoot(env.DB, batch.host, { keepFailed: true });
+        return json({ ok: true });
+      }
     }
     return text("log busy; retry\n", 503);
   } catch (err) {

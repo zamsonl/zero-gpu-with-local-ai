@@ -549,6 +549,11 @@ def main():
     except KeyboardInterrupt:
         interrupted = True
         runtime["log"]("Colab was stopped from the notebook")
+        if not registered_target:
+            try:
+                runtime["report"]("failed", "Stopped in the Colab notebook.")
+            except Exception:
+                pass
     except Exception as error:
         final_status = "ERROR"
         if isinstance(error, urllib.error.HTTPError) and error.code in (401, 403):

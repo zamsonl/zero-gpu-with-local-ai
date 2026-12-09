@@ -53,7 +53,11 @@ export async function currentBoot(db, registered) {
   const boot = await readState(db, "boot");
   if (!boot) return null;
   const at = Date.parse(boot.at);
-  if (boot.stage !== "failed" && !(Date.now() - at < BOOT_FRESH_MS)) return null;
+  if (boot.stage !== "failed") {
+    if (!(Date.now() - at < BOOT_FRESH_MS)) return null;
+    const log = await readState(db, `server_log:${boot.host || "colab"}`);
+    if (log && log.status && log.status !== "RUNNING" && Date.parse(log.updated_at) >= at) return null;
+  }
   if (registered && Date.parse(registered.at) >= at) return null;
   return {
     host: "colab",

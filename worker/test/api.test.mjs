@@ -481,6 +481,24 @@ describe("open stack", () => {
       await call(open, "POST", "/_relay/unregister", { body: { target: open.mock.url }, headers: withKey });
       const after = (await call(open, "GET", "/v1/status")).json;
       assert.deepEqual([after.server, after.boot], ["unregistered", null]);
+
+      // A notebook session that ends before registration clears non-failed start-up progress.
+      await progress({ host: "colab", stage: "installing", detail: "Checking Colab GPU and selecting model profile" });
+      assert.equal((await call(open, "GET", "/v1/status")).json.boot?.stage, "installing");
+      const logEnd = await call(open, "POST", "/_relay/log", {
+        body: {
+          host: "colab",
+          run_id: `boot-stop-${Date.now()}`,
+          started_at: new Date().toISOString(),
+          seq: 0,
+          lines: ["Colab was stopped from the notebook", "Notebook session ended."],
+          status: "COMPLETE",
+        },
+        headers: withKey,
+      });
+      assert.equal(logEnd.status, 200, logEnd.text);
+      assert.equal((await call(open, "GET", "/v1/status")).json.boot, null);
+
       await register(open, open.mock.url);
     });
 

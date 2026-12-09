@@ -452,7 +452,7 @@ export class StatusView {
         h("p", { class: "banner-text", text }),
         !failed ? h("p", { class: "banner-text", text: "Saved Google Drive cache files are reused when available. GPU loading can still take a minute or two." }) : null,
         bar,
-        h("div", { class: "banner-meta" }, steps, h("span", { class: "banner-timer", "aria-live": "off" })),
+        h("div", { class: "banner-meta" }, steps, !failed ? h("span", { class: "banner-timer", "aria-live": "off" }) : null),
         this.#liveLog(this.colabOpenedAt || null),
       ),
       actions,
