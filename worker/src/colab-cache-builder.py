@@ -2,8 +2,8 @@
 
 Builds a verified persistent cache in Google Drive (Colab's equivalent of a Kaggle Dataset),
 using the same schema-1 cache format validated by colab-cache.py:
-  <CACHE_DIR>/runtime/runtime.json        (shared Ollama 0.40.11 tar + cloudflared 2026.10.3)
-  <CACHE_DIR>/models/<profile>/cache.json (per-profile GGUF + BF16 projector + Ollama manifest)
+  <CACHE_DIR>/runtime/runtime.json        (shared Ollama 0.40.21 tar + cloudflared 2026.10.3)
+  <CACHE_DIR>/models/<profile>/cache.json (per-profile GGUF + optional projector/params + Ollama manifest)
   <CACHE_DIR>/images/images.json          (optional official Comfy-Org Qwen-Image 2.1 files)
 
 Run on a FREE CPU Colab runtime (no GPU needed). Re-running is idempotent: verified files
@@ -11,6 +11,7 @@ already present in Drive are skipped immediately.
 """
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import getpass
 import hashlib
 import json
 import os
@@ -66,6 +67,32 @@ QWEN4_DEFAULT_PARAMS = {
 
 # Exact pinned profiles matching colab-server.py.
 PROFILES = {
+    "orcarouter-31g": {
+        "label": "Orcarouter Qwen4 35B-A3B Abliterated Mix-31G (Colab A100 40 GB · up to 256K ctx)",
+        "family": "qwen4exp",
+        "repo": "orcarouter/Qwen4-35B-A3B-abliterated-GGUF",
+        "revision": "5096b5c5e4365edd6c1e93947c01273948280a37",
+        "quant": "Mix-31G",
+        "gated": True,
+        "cache_id": "colab-cache-v2-orcarouter-31g-5096b5c5e436",
+        "files": [
+            ("model", "Qwen4-35B-A3B-abliterated-Mix-31G.gguf", "chat-model.gguf",
+             30881001728, None),
+        ],
+    },
+    "orcarouter-33g": {
+        "label": "Orcarouter Qwen4 35B-A3B Abliterated Mix-33G (Colab A100 80 GB · up to 256K ctx)",
+        "family": "qwen4exp",
+        "repo": "orcarouter/Qwen4-35B-A3B-abliterated-GGUF",
+        "revision": "5096b5c5e4365edd6c1e93947c01273948280a37",
+        "quant": "Mix-33G",
+        "gated": True,
+        "cache_id": "colab-cache-v2-orcarouter-33g-5096b5c5e436",
+        "files": [
+            ("model", "Qwen4-35B-A3B-abliterated-Mix-33G.gguf", "chat-model.gguf",
+             33102024960, None),
+        ],
+    },
     "qwen4-q5": {
         "label": "Qwen4 35B-A3B Q5_K_M (Colab A100 40 GB)",
         "family": "qwen4exp",
@@ -222,7 +249,45 @@ def hf_url(repo, revision, name):
     return f"https://huggingface.co/{repo}/resolve/{revision}/{name}"
 
 
-def _fresh_range_url(origin, expected_size):
+def hf_token(required=False):
+    value = ""
+    try:
+        from google.colab import userdata
+        value = userdata.get("HF_TOKEN") or ""
+    except Exception:
+        pass
+    if not value:
+        value = os.environ.get("HF_TOKEN", "")
+    if not value and required:
+        value = getpass.getpass("Hugging Face token for gated repo (add HF_TOKEN in Colab Secrets to remember it): ")
+    value = value.strip() if isinstance(value, str) else ""
+    if required and not value:
+        raise CacheBuildError(
+            "This model is gated on Hugging Face. Click Agree on its Hugging Face page, "
+            "then add HF_TOKEN in Colab Secrets (key icon on the left) and turn on Notebook access."
+        )
+    return value
+
+
+def resolve_hf_lfs(repo, revision, filename, token):
+    req = urllib.request.Request(
+        f"https://huggingface.co/api/models/{repo}/tree/{revision}?recursive=1",
+        headers={"User-Agent": USER_AGENT},
+    )
+    if token:
+        req.add_unredirected_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        tree = json.loads(resp.read())
+    entry = next((item for item in tree if item.get("path") == filename and item.get("lfs")), None)
+    if not entry or not entry["lfs"].get("oid") or "*" in entry["lfs"]["oid"]:
+        raise CacheBuildError(
+            f"Hugging Face masked metadata for gated repo {repo}. "
+            "Click Agree on its Hugging Face page and add HF_TOKEN in Colab Secrets."
+        )
+    return int(entry["lfs"]["size"]), entry["lfs"]["oid"]
+
+
+def _fresh_range_url(origin, expected_size, auth_token=""):
     fresh = origin + ("&" if "?" in origin else "?") + "cachebust=" + str(time.time_ns())
     request = urllib.request.Request(fresh, headers={
         "User-Agent": USER_AGENT,
@@ -230,6 +295,8 @@ def _fresh_range_url(origin, expected_size):
         "Range": "bytes=0-0",
         "Cache-Control": "no-cache",
     })
+    if auth_token and origin.startswith("https://huggingface.co/"):
+        request.add_unredirected_header("Authorization", f"Bearer {auth_token}")
     with urllib.request.urlopen(request, timeout=120) as response:
         if response.status != 206 or response.headers.get("Content-Range") != f"bytes 0-0/{expected_size}":
             raise CacheBuildError("Upstream source did not honor byte ranges")
@@ -238,7 +305,7 @@ def _fresh_range_url(origin, expected_size):
         return response.geturl()
 
 
-def download_verified(url, destination, expected_size, expected_sha, scratch_dir):
+def download_verified(url, destination, expected_size, expected_sha, scratch_dir, auth_token=""):
     """Download into local scratch in parallel ranges, verify SHA256, then stream-copy to destination."""
     destination = Path(destination)
     if destination.exists() and destination.stat().st_size == expected_size:
@@ -255,6 +322,8 @@ def download_verified(url, destination, expected_size, expected_sha, scratch_dir
 
     if expected_size <= RANGE_CHUNK_BYTES:
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"})
+        if auth_token and url.startswith("https://huggingface.co/"):
+            request.add_unredirected_header("Authorization", f"Bearer {auth_token}")
         with urllib.request.urlopen(request, timeout=300) as response, local.open("wb") as dst:
             written = released = 0
             while block := response.read(BLOCK):
@@ -269,7 +338,7 @@ def download_verified(url, destination, expected_size, expected_sha, scratch_dir
             f.truncate(expected_size)
         ranges = [(start, min(start + RANGE_CHUNK_BYTES, expected_size) - 1) for start in range(0, expected_size, RANGE_CHUNK_BYTES)]
         lock = threading.Lock()
-        url_box = [_fresh_range_url(url, expected_size)]
+        url_box = [_fresh_range_url(url, expected_size, auth_token=auth_token)]
         finished = [0]
         last_log = [time.monotonic()]
         errors = []
@@ -305,7 +374,7 @@ def download_verified(url, destination, expected_size, expected_sha, scratch_dir
                     except Exception as err:
                         if isinstance(err, urllib.error.HTTPError) and err.code in (401, 403):
                             with lock:
-                                url_box[0] = _fresh_range_url(url, expected_size)
+                                url_box[0] = _fresh_range_url(url, expected_size, auth_token=auth_token)
                         if attempt == 5:
                             with lock:
                                 errors.append(f"Range {start}-{end} failed: {err}")
@@ -461,11 +530,14 @@ def build_model_cache(cache_root, profile_key, scratch_dir):
             pass
 
     log(f"Building model cache for {profile_key}: {profile['label']}")
+    token = hf_token(required=True) if profile.get("gated") else hf_token(required=False)
     entries = []
     by_role = {}
     for role, upstream_path, cached_name, expected_size, expected_sha in profile["files"]:
+        if expected_sha is None:
+            expected_size, expected_sha = resolve_hf_lfs(profile["repo"], profile["revision"], upstream_path, token)
         dest = model_dir / cached_name
-        download_verified(hf_url(profile["repo"], profile["revision"], upstream_path), dest, expected_size, expected_sha, scratch_dir)
+        download_verified(hf_url(profile["repo"], profile["revision"], upstream_path), dest, expected_size, expected_sha, scratch_dir, auth_token=token)
         entry = {"role": role, "path": cached_name, "source_path": upstream_path, "size": expected_size, "sha256": expected_sha}
         entries.append(entry)
         by_role[role] = entry
@@ -569,7 +641,7 @@ def estimate_bytes(profiles, include_images=False):
 
 def build_cache(config=None):
     cfg = {
-        "PROFILES": ["9b-q6"],
+        "PROFILES": ["orcarouter-31g"],
         "INCLUDE_IMAGES": False,
         "CACHE_DIR": "/content/drive/MyDrive/heretic-qwen-cache",
         **(config or {}),
@@ -578,7 +650,7 @@ def build_cache(config=None):
     if isinstance(profiles, str):
         profiles = [profiles]
     if not isinstance(profiles, (list, tuple)) or not profiles:
-        raise ValueError("Set PROFILES to a non-empty list, e.g. ['9b-q6'] or ['27b-q5'].")
+        raise ValueError("Set PROFILES to a non-empty list, e.g. ['orcarouter-31g'] or ['9b-q6'].")
     for key in profiles:
         if key not in PROFILES:
             raise ValueError(f"Unknown profile {key!r}. Choose from: {', '.join(PROFILES)}")

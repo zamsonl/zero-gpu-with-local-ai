@@ -1,5 +1,6 @@
 """Colab adapter for Heretic Qwen: auto-selects model profile by GPU VRAM, mounts Google Drive cache."""
 import getpass
+import json
 import os
 import re
 import shutil
@@ -12,11 +13,49 @@ from urllib.parse import urlsplit
 
 RELAY = ""
 RELAY_KEY = ""
-ALLOWED_CONTEXTS = (8192, 16384, 24576, 32768, 49152, 65536, 81920, 98304, 131072)
+ALLOWED_CONTEXTS = (8192, 16384, 24576, 32768, 49152, 65536, 81920, 98304, 131072, 163840, 196608, 262144)
 DEFAULT_CACHE_DIR = "/content/drive/MyDrive/heretic-qwen-cache"
 
 # Pinned model profiles matching the Colab CPU cache builder (colab-cache-builder.py).
 PROFILES = {
+    "orcarouter-31g": {
+        "label": "Orcarouter Qwen4 35B-A3B Mix-31G",
+        "model_size": "35B",
+        "family": "qwen4exp",
+        "gated": True,
+        "has_projector": False,
+        "allow_host_engram": True,
+        "min_vram_gib": 24,
+        "min_ollama_version": "0.40.21",
+        "repo": "orcarouter/Qwen4-35B-A3B-abliterated-GGUF",
+        "revision": "5096b5c5e4365edd6c1e93947c01273948280a37",
+        "quant": "Mix-31G",
+        "batch_size": 256,
+        "contexts": [262144, 196608, 163840, 131072, 98304, 81920, 65536, 49152, 32768],
+        "default_context": 262144,
+        "files": [
+            ("Qwen4-35B-A3B-abliterated-Mix-31G.gguf", None, 30881001728),
+        ],
+    },
+    "orcarouter-33g": {
+        "label": "Orcarouter Qwen4 35B-A3B Mix-33G",
+        "model_size": "35B",
+        "family": "qwen4exp",
+        "gated": True,
+        "has_projector": False,
+        "allow_host_engram": True,
+        "min_vram_gib": 26,
+        "min_ollama_version": "0.40.21",
+        "repo": "orcarouter/Qwen4-35B-A3B-abliterated-GGUF",
+        "revision": "5096b5c5e4365edd6c1e93947c01273948280a37",
+        "quant": "Mix-33G",
+        "batch_size": 256,
+        "contexts": [262144, 196608, 163840, 131072, 98304, 81920, 65536, 49152, 32768],
+        "default_context": 262144,
+        "files": [
+            ("Qwen4-35B-A3B-abliterated-Mix-33G.gguf", None, 33102024960),
+        ],
+    },
     "qwen4-q5": {
         "label": "Qwen4 35B-A3B Q5_K_M",
         "model_size": "35B",
@@ -29,8 +68,8 @@ PROFILES = {
         "revision": "92d5a6c6dd014ae2b13dfb5a29a1e192dcf483f5",
         "quant": "Q5_K_M",
         "batch_size": 256,
-        "contexts": [131072, 98304, 81920, 65536, 49152, 32768, 24576, 16384, 8192],
-        "default_context": 98304,
+        "contexts": [196608, 163840, 131072, 98304, 81920, 65536, 49152, 32768, 24576, 16384, 8192],
+        "default_context": 131072,
         "files": [
             ("Qwen4-35B-A3B-Heretic-Q5_K_M.gguf", "71b6b7ec78be533acae3a724298c07ade0d27ac3194b1c3c92a45e8659887cd2", 39557738208),
         ],
@@ -47,8 +86,8 @@ PROFILES = {
         "revision": "92d5a6c6dd014ae2b13dfb5a29a1e192dcf483f5",
         "quant": "Q6_K",
         "batch_size": 256,
-        "contexts": [131072, 98304, 81920, 65536, 49152, 32768],
-        "default_context": 131072,
+        "contexts": [262144, 196608, 131072, 98304, 81920, 65536, 49152, 32768],
+        "default_context": 196608,
         "files": [
             ("Qwen4-35B-A3B-Heretic-Q6_K.gguf", "9d289449d1b341f4863915445f3bc568593beefb156f49e8134e2a6f84e94812", 51009597152),
         ],
@@ -65,8 +104,8 @@ PROFILES = {
         "revision": "92d5a6c6dd014ae2b13dfb5a29a1e192dcf483f5",
         "quant": "Q4_K_M",
         "batch_size": 256,
-        "contexts": [131072, 98304, 65536, 49152, 32768, 24576, 16384],
-        "default_context": 98304,
+        "contexts": [262144, 196608, 131072, 98304, 65536, 49152, 32768, 24576, 16384],
+        "default_context": 196608,
         "files": [
             ("Qwen4-35B-A3B-Heretic-Q4_K_M.gguf", "412000bbbca3f164ba0912a88ee0b6e24758221f40274ca7c73871738c2276d5", 36007915232),
         ],
@@ -142,8 +181,8 @@ PROFILES = {
 }
 
 config = {
-    "PROFILE": "auto",  # "auto" | "qwen4-q5" | "qwen4-q6" | "qwen4-q4" | "9b-q6" | "27b-iq3" | "27b-q4" | "27b-q5"
-    "CONTEXT": None,  # None uses the selected profile's GPU-appropriate default max
+    "PROFILE": "auto",  # "auto" | "orcarouter-31g" | "orcarouter-33g" | "qwen4-q5" | "qwen4-q6" | "qwen4-q4" | "9b-q6" | "27b-q4" | "27b-q5"
+    "CONTEXT": None,  # None uses the selected profile's GPU-appropriate default max (up to 262144 on A100)
     "MODEL_DIR": "/content/ollama-models",
     "USE_DRIVE_CACHE": True,
     "CACHE_DIR": DEFAULT_CACHE_DIR,
@@ -176,6 +215,27 @@ def relay_key():
     return value.strip()
 
 
+def hf_token(required=False):
+    """Read HF_TOKEN from Colab Secrets, env, or hidden prompt (used only for gated HF repos on cache miss)."""
+    value = ""
+    try:
+        from google.colab import userdata
+        value = userdata.get("HF_TOKEN") or ""
+    except Exception:
+        pass
+    if not value:
+        value = os.environ.get("HF_TOKEN", "")
+    if not value and required:
+        value = getpass.getpass("Hugging Face token for gated repo (add HF_TOKEN in Colab Secrets to remember it): ")
+    value = value.strip() if isinstance(value, str) else ""
+    if required and not value:
+        raise RuntimeError(
+            "This model is gated on Hugging Face. Click Agree on its Hugging Face page, "
+            "then add HF_TOKEN in Colab Secrets (key icon on the left) and turn on Notebook access."
+        )
+    return value
+
+
 def gpus():
     try:
         result = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.free", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=30, check=True)
@@ -199,11 +259,11 @@ def select_profile(machine, requested="auto", max_context=None):
 
     if requested == "auto":
         if available_gib >= 55:
-            key = "qwen4-q6"
-            auto_max_ctx = 131072
+            key = "orcarouter-33g"
+            auto_max_ctx = 262144
         elif available_gib >= 30:
-            key = "qwen4-q5"
-            auto_max_ctx = 98304
+            key = "orcarouter-31g"
+            auto_max_ctx = 262144
         elif available_gib >= 20.5:
             key = "27b-q4"
             auto_max_ctx = 65536
@@ -214,11 +274,11 @@ def select_profile(machine, requested="auto", max_context=None):
             raise RuntimeError(f"Only {available_gib:.1f} GiB GPU memory is free. Select a Colab GPU with at least 12 GiB VRAM (T4, L4 or A100).")
     else:
         key = requested
-        auto_max_ctx = 131072 if key in ("qwen4-q5", "qwen4-q6", "27b-q5") and available_gib >= 45 else PROFILES[key]["default_context"]
+        auto_max_ctx = 262144 if key in ("orcarouter-31g", "orcarouter-33g", "qwen4-q6", "qwen4-q4") and available_gib >= 30 else PROFILES[key]["default_context"]
 
     profile = PROFILES[key]
     if profile.get("allow_host_engram"):
-        min_vram_gib = profile.get("min_vram_gib", 26)
+        min_vram_gib = profile.get("min_vram_gib", 24)
         if available_gib < min_vram_gib:
             raise RuntimeError(
                 f"{profile['label']} cannot fit: {available_gib:.1f} GiB GPU memory is free, while core GPU layers need "
@@ -292,7 +352,7 @@ def models_dir():
     return selected, shutil.disk_usage(selected).free
 
 
-def configured_runtime(key, selected_profile=None):
+def configured_runtime(key, selected_profile=None, token=""):
     cache_mode = config.get("CACHE_MODE", "auto")
     if cache_mode not in ("auto", "copy", "symlink"):
         raise ValueError("Choose CACHE_MODE as 'auto', 'copy' or 'symlink'.")
@@ -307,10 +367,12 @@ def configured_runtime(key, selected_profile=None):
     revision = profile["revision"]
     quant = profile["quant"]
     pinned_files = list(profile["files"])
+    is_gated = bool(profile.get("gated"))
 
     runtime.update({
         "RELAY": config.get("RELAY") or RELAY,
         "LAUNCH_TOKEN": key,
+        "HF_TOKEN": token or "",
         "RUNTIME_HOST": "colab",
         "RELAY_HEADER": "x-relay-key",
         "STRICT_PROFILE": True,
@@ -338,6 +400,18 @@ def configured_runtime(key, selected_profile=None):
     download, signed = runtime["download"], runtime["signed_url"]
     runtime["download"] = lambda files, dest_for, repo=repo, **kwargs: download(files, dest_for, repo=repo, **kwargs)
 
+    def ensure_hf_token():
+        if runtime["HF_TOKEN"]:
+            return runtime["HF_TOKEN"]
+        if not is_gated:
+            return ""
+        found = hf_token(required=True)
+        runtime["HF_TOKEN"] = found
+        oplog = runtime.get("OPLOG")
+        if oplog is not None and hasattr(oplog, "secrets"):
+            oplog.secrets = tuple(set(oplog.secrets) | {found})
+        return found
+
     def signed_url(name, target_repo=repo):
         if target_repo != repo:
             return signed(name, target_repo)
@@ -345,6 +419,9 @@ def configured_runtime(key, selected_profile=None):
             f"https://huggingface.co/{target_repo}/resolve/{revision}/{name}",
             headers={"range": "bytes=0-0", "user-agent": runtime["USER_AGENT"]},
         )
+        tok = ensure_hf_token()
+        if tok:
+            request.add_unredirected_header("Authorization", f"Bearer {tok}")
         with urllib.request.urlopen(request, timeout=60) as response:
             return response.geturl()
 
@@ -353,7 +430,30 @@ def configured_runtime(key, selected_profile=None):
     def model_files(requested_quant):
         if requested_quant != quant:
             raise ValueError("Unexpected Colab precision.")
-        return list(pinned_files)
+        resolved = []
+        tree = None
+        for name, sha, size in pinned_files:
+            if sha is None:
+                if tree is None:
+                    tok = ensure_hf_token()
+                    req = urllib.request.Request(
+                        f"https://huggingface.co/api/models/{repo}/tree/{revision}?recursive=1",
+                        headers={"user-agent": runtime["USER_AGENT"]},
+                    )
+                    if tok:
+                        req.add_unredirected_header("Authorization", f"Bearer {tok}")
+                    with urllib.request.urlopen(req, timeout=60) as resp:
+                        tree = json.loads(resp.read())
+                entry = next((item for item in tree if item.get("path") == name and item.get("lfs")), None)
+                if not entry or not entry["lfs"].get("oid") or "*" in entry["lfs"]["oid"]:
+                    raise RuntimeError(
+                        f"Hugging Face masked metadata for gated repo {repo}. "
+                        "Click Agree on its Hugging Face page and add HF_TOKEN in Colab Secrets."
+                    )
+                sha = entry["lfs"]["oid"]
+                size = int(entry["lfs"]["size"])
+            resolved.append((name, sha, size))
+        return resolved
 
     runtime["model_files"] = model_files
 
@@ -403,10 +503,14 @@ def main():
         probe_runtime["relay"]("GET", "/_relay/command")
         probe_runtime["report"]("installing", "Checking Colab GPU and selecting model profile")
         machine, selected = preflight(probe_runtime)
-        runtime = configured_runtime(RELAY_KEY, selected)
+        existing_hf = hf_token(required=False) if selected.get("gated") else ""
+        runtime = configured_runtime(RELAY_KEY, selected, token=existing_hf)
         runtime["OPLOG"] = reporter
         runtime["NotebookLogReporter"] = lambda *args, **kwargs: reporter
-        reporter.secrets = tuple(set(reporter.secrets) | {runtime["WEB_KEY"], runtime["CONTROL_KEY"]})
+        extra_secrets = {runtime["WEB_KEY"], runtime["CONTROL_KEY"]}
+        if existing_hf:
+            extra_secrets.add(existing_hf)
+        reporter.secrets = tuple(set(reporter.secrets) | extra_secrets)
         runtime["log"](f"GPU detected: {selected['gpu_summary']}")
         vision_note = "vision, " if selected.get("has_projector", True) else ""
         runtime["log"](
@@ -450,7 +554,8 @@ def main():
         if isinstance(error, urllib.error.HTTPError) and error.code in (401, 403):
             message = "The relay rejected the key. Check the QWEN_RELAY_KEY Colab secret."
         else:
-            message = runtime["notebook_log_redact"](str(error), (RELAY_KEY,))
+            secrets_to_strip = (RELAY_KEY, runtime.get("HF_TOKEN") or "")
+            message = runtime["notebook_log_redact"](str(error), tuple(s for s in secrets_to_strip if s))
         runtime["report"]("failed", runtime["public"](message))
         runtime["log"](message)
     finally:

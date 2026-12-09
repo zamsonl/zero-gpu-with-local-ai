@@ -37,6 +37,7 @@ MODEL_FAMILY = "qwen35"
 HAS_PROJECTOR = True
 ALLOW_HOST_ENGRAM = False
 MIN_OLLAMA_VERSION = None
+HF_TOKEN = ""
 FALLBACK_QUANT = "IQ3_M"
 QWEN4_DEFAULT_PARAMS = {
     "draft_num_predict": 4,
@@ -351,6 +352,8 @@ def signed_url(name, repo=REPO):
         f"https://huggingface.co/{repo}/resolve/main/{name}",
         headers={"range": "bytes=0-0", "user-agent": USER_AGENT},
     )
+    if HF_TOKEN:
+        request.add_unredirected_header("Authorization", f"Bearer {HF_TOKEN}")
     with urllib.request.urlopen(request, timeout=60) as response:
         return response.geturl()
 
