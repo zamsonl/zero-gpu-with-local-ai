@@ -12,6 +12,17 @@ import { api } from "./api.js";
 const READY_POLL_MS = 15_000;
 const WAITING_POLL_MS = 5_000;
 const REQUEST_TIMEOUT_MS = 15_000;
+const PRESENCE_HEARTBEAT_MS = 25_000;
+
+function makeTabId() {
+  try {
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return "tab_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  }
+}
 
 /** Stages of a wait, in order. */
 export const STAGES = ["offline", "loading", "ready"];
@@ -26,13 +37,30 @@ export class ServerStatus extends EventTarget {
 
   #timer = null;
   #inflight = null;
+  #tabId = makeTabId();
+  #lastPresenceAt = 0;
 
   start() {
     window.addEventListener("focus", () => this.refresh());
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") this.refresh();
     });
+    window.addEventListener("pagehide", () => {
+      if (this.#isLiveServer(this.status?.server)) api.presence?.(this.#tabId, "closed", { keepalive: true });
+    });
     return this.refresh();
+  }
+
+  #isLiveServer(server) {
+    return server === "ready" || server === "idle" || server === "images" || server === "reconnecting";
+  }
+
+  #pingPresence(server) {
+    if (!this.#isLiveServer(server) || typeof api.presence !== "function") return;
+    const now = Date.now();
+    if (now - this.#lastPresenceAt < PRESENCE_HEARTBEAT_MS) return;
+    this.#lastPresenceAt = now;
+    api.presence(this.#tabId, "open");
   }
 
   /** Fetches the status now (joining a fetch already in flight) and schedules the next poll. */
@@ -69,6 +97,7 @@ export class ServerStatus extends EventTarget {
     }
     const connected = this.#track(next.server);
     this.status = next;
+    this.#pingPresence(next.server);
     this.#emit();
     if (connected) this.dispatchEvent(new Event("connected"));
   }
@@ -142,6 +171,8 @@ export function describeStop(stop) {
     }
     case "requested":
       return { title: "The website asked it to stop.", short: "stopped from this site" };
+    case "browser_closed":
+      return { title: "Disconnected automatically after the browser closed.", short: "browser closed" };
     case "replaced":
       return { title: "Another Colab server took over from it.", short: "replaced" };
     case "runtime_limit":

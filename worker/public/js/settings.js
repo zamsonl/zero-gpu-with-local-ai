@@ -214,11 +214,19 @@ function serverSection() {
   });
   const idleId = uid("idle");
   const idle = select(idleId, IDLE);
+  const closeId = uid("close-disconnect");
+  const closeToggle = h("input", { type: "checkbox", id: closeId });
   const fields = h(
     "div",
     { class: "settings-fields" },
     field(linkId, "Colab notebook", "Link opened by Open Colab. Paste your uploaded Google Drive Colab notebook URL here (leave blank for the default).", link),
-    field(idleId, "Shut down when idle", "The Colab notebook stops its model server after this much inactivity. Also disconnect the runtime in Colab to release its GPU allocation.", idle),
+    field(idleId, "Shut down when idle", "The Colab notebook stops and releases its GPU runtime after this much inactivity.", idle),
+    h(
+      "div",
+      { class: "settings-field" },
+      h("label", { class: "settings-check", for: closeId }, closeToggle, "Disconnect Colab when browser closes"),
+      h("p", { class: "settings-hint", text: "Automatically stops and releases the Colab GPU ~20 seconds after all open tabs of this site are closed (while no reply or OpenCode task is running)." }),
+    ),
   );
   fields.hidden = true;
   const el = section("Server", "Saved on the server. Applies on every device.", fields);
@@ -227,13 +235,18 @@ function serverSection() {
     fill(values) {
       link.value = values.colab_url ?? "";
       setSelect(idle, values.idle_minutes == null ? "" : String(values.idle_minutes), (v) => `After ${v} minutes`);
+      closeToggle.checked = values.disconnect_on_close === true;
       fields.hidden = false;
     },
     unavailable() {
       el.hidden = true;
     },
     read() {
-      return { colab_url: link.value.trim(), idle_minutes: idle.value === "" ? null : Number(idle.value) };
+      return {
+        colab_url: link.value.trim(),
+        idle_minutes: idle.value === "" ? null : Number(idle.value),
+        disconnect_on_close: closeToggle.checked,
+      };
     },
   };
 }

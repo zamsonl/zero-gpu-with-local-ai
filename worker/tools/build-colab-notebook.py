@@ -57,30 +57,32 @@ def notebook():
 Runs **Heretic Qwen** on Google Colab with persistent **Google Drive caching** (no redownloading models or Ollama on every new VM), automatic GPU profile selection, vision, web search, **Qwen-Image 2.1 Images mode**, live operational logs, website shutdown controls, and **local OpenCode coding agent** support.
 
 ### Automatic GPU profiles (`PROFILE = "auto"`)
-- **T4 (16 GB VRAM, Colab free tier)** → **Qwen3.5 9B Q6_K**, up to 32K context, batch 128, q8_0 KV
-- **L4 (24 GB VRAM, Google AI Pro / Colab Pro)** → **Qwen3.8 27B Q4_K_P**, up to 65K context, batch 256, q8_0 KV
-- **A100 / H100 (40–80 GB VRAM, Google AI Pro / Colab Pro)** → **Qwen3.8 27B Q5_K_P**, up to 98K–131K context, batch 256, q8_0 KV
-- You can also set `PROFILE` explicitly (`"9b-q6"`, `"27b-iq3"`, `"27b-q4"`, or `"27b-q5"`).
+- **A100 (40 GB VRAM, Google AI Pro / Colab Pro)** → **Qwen4 35B-A3B Q5_K_M**, up to 98K context, batch 256, q8_0 KV (core MoE layers 100% on GPU, Engram lookup in Host RAM)
+- **A100 / H100 (80 GB VRAM)** → **Qwen4 35B-A3B Q6_K**, up to 131K context, batch 256, q8_0 KV
+- **L4 (24 GB VRAM)** → **Qwen3.8 27B Q4_K_P**, up to 65K context, batch 256, q8_0 KV (or set `PROFILE = "qwen4-q4"` for Qwen4 35B-A3B Q4_K_M)
+- **T4 (16 GB VRAM, free tier)** → **Qwen3.5 9B Q6_K**, up to 32K context, batch 128, q8_0 KV
+- You can also set `PROFILE` explicitly (`"qwen4-q5"`, `"qwen4-q6"`, `"qwen4-q4"`, `"27b-q5"`, `"27b-q4"`, `"27b-iq3"`, or `"9b-q6"`).
 
-> **Tip — Google AI Pro (student pricing ~RM 24/month):** Students can get **Google AI Pro** at student pricing (around **RM 24/month** in Malaysia; regional pricing and eligibility apply), which unlocks better Colab GPUs (**L4 24 GB** and **A100 40–80 GB**), more compute units, and extra Google Drive storage for caching the larger 27B models. Free Colab T4 still works for the 9B profile.
+> **Tip — Google AI Pro (student pricing ~RM 24/month):** Students can get **Google AI Pro** at student pricing (around **RM 24/month** in Malaysia; regional pricing and eligibility apply), unlocking **A100 (40 GB)** / **L4 (24 GB)** GPUs for **Qwen4 35B-A3B Q5_K_M**, more compute units, and 2 TB Google Drive storage for caching models persistently.
 
 ### First-time setup
-1. *(Optional, recommended)* Run **`heretic-qwen-colab-cache.ipynb`** once on a **free CPU runtime** to save Ollama, cloudflared, and your chosen model(s) into Google Drive (`/content/drive/MyDrive/heretic-qwen-cache`). Every future GPU run reuses that cache automatically.
+1. *(Optional, recommended)* Run **`heretic-qwen-colab-cache.ipynb`** once on a **free CPU runtime** to save Ollama `0.40.21`, `cloudflared`, and your chosen model(s) into Google Drive (`/content/drive/MyDrive/heretic-qwen-cache`). Every future GPU run reuses that cache automatically.
 2. Select a **GPU runtime** (`Runtime → Change runtime type`).
-3. In Colab **Secrets** (the key icon in the left sidebar), add **`QWEN_RELAY_KEY`** with your relay key and turn on notebook access. Otherwise the server cell prompts in a hidden input.
+3. In Colab **Secrets** (the key icon in the left sidebar), add **`QWEN_RELAY_KEY`** with the same random `RELAY_KEY` you created in Cloudflare (`npx wrangler secret put RELAY_KEY`) and turn on **Notebook access**. Otherwise the server cell prompts in a hidden input.
 4. Choose **Runtime → Run all** (`Ctrl+F9`) and keep the tab open. Return to the website (or start the local OpenCode helper).
 
-Stop the cell and disconnect the Colab runtime when finished to stop using Colab compute units.
+On clean shutdown (website **Shut down**, idle timeout, or optional **Disconnect when browser closes** in Settings), the notebook automatically releases the Colab GPU runtime (`UNASSIGN_ON_STOP = True`) so it stops using compute units.
 """
     configuration = """# Configure profile, context cap and Google Drive cache.
 COLAB_CONFIG = {
     "RELAY": __DEPLOYMENT_ORIGIN__,  # Your relay URL; asked interactively if blank.
-    "PROFILE": "auto",               # "auto" | "9b-q6" | "27b-iq3" | "27b-q4" | "27b-q5"
+    "PROFILE": "auto",               # "auto" | "qwen4-q5" | "qwen4-q6" | "qwen4-q4" | "9b-q6" | "27b-q4" | "27b-q5"
     "CONTEXT": None,                 # None = profile default max; or e.g. 32768, 65536, 98304, 131072
     "USE_DRIVE_CACHE": True,         # Mount Google Drive and reuse cached runtime/models if present.
     "CACHE_DIR": "/content/drive/MyDrive/heretic-qwen-cache",
     "CACHE_MODE": "auto",            # "auto" copies Drive files to local SSD for fast loading; or "symlink".
     "MODEL_DIR": "/content/ollama-models",  # Reused by reruns in this VM.
+    "UNASSIGN_ON_STOP": True,        # Automatically release the Colab GPU runtime when stopped.
 }
 """
     configuration = configuration.replace("__DEPLOYMENT_ORIGIN__", repr(deployment_origin()))
@@ -109,21 +111,23 @@ Run this notebook **once** on a **free CPU runtime** (`Runtime → Change runtim
 When you later start **`heretic-qwen-colab.ipynb`** on a GPU runtime, it mounts Google Drive and reuses your saved Ollama runtime, `cloudflared`, and model files — skipping Hugging Face and GitHub downloads on every fresh Colab VM.
 
 ### Storage sizes
-- **Shared runtime** (Ollama + cloudflared, stored once): **~3.5 GB**
-- **`"9b-q6"`** (Colab Free T4 16 GB): **+8.3 GB** (fits on free 15 GB Google Drive with runtime)
-- **`"27b-iq3"`** (T4/L4 manual override): **+13.7 GB**
-- **`"27b-q4"`** (Google AI Pro / Colab Pro L4 24 GB): **+18.9 GB**
-- **`"27b-q5"`** (Google AI Pro / Colab Pro A100 40–80 GB): **+21.2 GB**
+- **Shared runtime** (Ollama `0.40.21` + `cloudflared`, stored once): **~3.7 GB**
+- **`"qwen4-q5"`** (A100 40 GB — Qwen4 35B-A3B Q5_K_M, highest quality for A100 40 GB): **+39.6 GB**
+- **`"qwen4-q6"`** (A100 80 GB — Qwen4 35B-A3B Q6_K): **+51.0 GB**
+- **`"qwen4-q4"`** (A100 40 GB / L4 24 GB — Qwen4 35B-A3B Q4_K_M): **+36.0 GB**
+- **`"9b-q6"`** (Free T4 16 GB — Qwen3.5 9B Q6_K, fits free 15 GB Drive): **+8.3 GB**
+- **`"27b-q4"`** (L4 24 GB — Qwen3.8 27B Q4_K_P): **+18.9 GB**
+- **`"27b-q5"`** (A100 — Qwen3.8 27B Q5_K_P): **+21.2 GB**
 - **`INCLUDE_IMAGES = True`** (optional official Qwen-Image 2.1, shared): **+18.2 GB**
 
-> **Tip:** Free Google Drive (15 GB) fits the shared runtime + `"9b-q6"`. If you want to cache the larger 27B profiles or image model and run them on **L4** or **A100** GPUs, **Google AI Pro** (around **RM 24/month with student pricing** in Malaysia; regional pricing and eligibility vary) includes extra Google Drive storage alongside better Colab GPUs and more compute units.
+> **Tip — Google AI Pro (student pricing ~RM 24/month):** Free Google Drive (15 GB) fits the shared runtime + `"9b-q6"`. To cache **Qwen4 35B-A3B (`qwen4-q5`, 39.6 GB)** and run it on an **A100 40 GB** GPU, **Google AI Pro** (~RM 24/month student price in Malaysia; regional pricing and eligibility vary) includes extra Google Drive storage alongside A100/L4 GPUs and more compute units.
 
 Re-running this notebook is safe and idempotent: already-verified files in Drive are skipped automatically, so you can add more profiles or image models later.
 """
     configuration = """# Choose which model profiles to save in Google Drive.
 CACHE_CONFIG = {
-    "PROFILES": ["9b-q6"],   # Any subset of: "9b-q6", "27b-iq3", "27b-q4", "27b-q5"
-    "INCLUDE_IMAGES": False, # Set True to also cache official Qwen-Image 2.1 (~18.2 GB)
+    "PROFILES": ["qwen4-q5"], # Any subset of: "qwen4-q5", "qwen4-q6", "qwen4-q4", "9b-q6", "27b-q4", "27b-q5", "27b-iq3"
+    "INCLUDE_IMAGES": False,  # Set True to also cache official Qwen-Image 2.1 (~18.2 GB)
     "CACHE_DIR": "/content/drive/MyDrive/heretic-qwen-cache",
 }
 """

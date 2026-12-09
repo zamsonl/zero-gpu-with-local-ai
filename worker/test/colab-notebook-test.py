@@ -66,10 +66,13 @@ class ColabNotebookTests(unittest.TestCase):
         self.assertEqual((l4["key"], l4["model_size"], l4["quant"], l4["contexts"][0], l4["batch_size"]), ("27b-q4", "27B", "Q4_K_P", 65536, 256))
 
         a100_40 = select([("NVIDIA A100-SXM4-40GB", 40500)], requested="auto")
-        self.assertEqual((a100_40["key"], a100_40["model_size"], a100_40["quant"], a100_40["contexts"][0], a100_40["batch_size"]), ("27b-q5", "27B", "Q5_K_P", 98304, 256))
+        self.assertEqual((a100_40["key"], a100_40["model_size"], a100_40["quant"], a100_40["contexts"][0], a100_40["batch_size"]), ("qwen4-q5", "35B", "Q5_K_M", 98304, 256))
+        self.assertEqual(a100_40["family"], "qwen4exp")
+        self.assertFalse(a100_40["has_projector"])
+        self.assertTrue(a100_40["allow_host_engram"])
 
         a100_80 = select([("NVIDIA A100-SXM4-80GB", 81000)], requested="auto")
-        self.assertEqual((a100_80["key"], a100_80["model_size"], a100_80["quant"], a100_80["contexts"][0]), ("27b-q5", "27B", "Q5_K_P", 131072))
+        self.assertEqual((a100_80["key"], a100_80["model_size"], a100_80["quant"], a100_80["contexts"][0]), ("qwen4-q6", "35B", "Q6_K", 131072))
 
     def test_manual_profile_override_and_vram_preflight(self):
         select = self.adapter["select_profile"]
@@ -80,6 +83,8 @@ class ColabNotebookTests(unittest.TestCase):
             select([], requested="auto")
         with self.assertRaisesRegex(RuntimeError, "cannot fit"):
             select([("Tesla T4", 15109)], requested="27b-q5")
+        with self.assertRaisesRegex(RuntimeError, "cannot fit"):
+            select([("Tesla T4", 15109)], requested="qwen4-q5")
         with self.assertRaisesRegex(ValueError, "Choose PROFILE"):
             select([("Tesla T4", 15109)], requested="unknown-profile")
         with self.assertRaisesRegex(ValueError, "Choose CONTEXT"):
@@ -96,14 +101,14 @@ class ColabNotebookTests(unittest.TestCase):
             "requests_served": Mock(return_value=0),
             "MAX_RUNTIME_S": 0,
         })
-        runtime["serve"](98304, True, "Q5_K_P", "https://fixture.trycloudflare.com")
+        runtime["serve"](98304, False, "Q5_K_M", "https://fixture.trycloudflare.com")
         registration = runtime["relay"].call_args_list[0].args[2]
         self.assertEqual(registration["host"], "colab")
-        self.assertEqual(registration["model_size"], "27B")
-        self.assertEqual(registration["quant"], "Q5_K_P")
+        self.assertEqual(registration["model_size"], "35B")
+        self.assertEqual(registration["quant"], "Q5_K_M")
         self.assertEqual(registration["num_ctx"], 98304)
         self.assertEqual(registration["num_batch"], 256)
-        self.assertTrue(registration["vision"])
+        self.assertFalse(registration["vision"])
         self.assertTrue(registration["control"])
         self.assertTrue(registration["job_control"])
         self.assertEqual(len(registration["control_key"]), 64)
@@ -243,6 +248,87 @@ class ColabNotebookTests(unittest.TestCase):
             self.assertTrue(Path(manifest_path).is_file())
             self.assertEqual((dest / "blobs" / f"sha256-{m_sha}").read_bytes(), m_bytes)
             self.assertEqual(progress_calls[-1], (len(m_bytes) + len(p_bytes), len(m_bytes) + len(p_bytes)))
+
+    def test_qwen4_text_only_cache_native_manifest_and_engram_gpu_fit(self):
+        selected = self.adapter["select_profile"]([("NVIDIA A100-SXM4-40GB", 40500)], requested="auto")
+        runtime = self.adapter["configured_runtime"](KEY, selected)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. Verify native Qwen4 Ollama manifest + params layer written without projector
+            models = root / "ollama-models"
+            (models / "blobs").mkdir(parents=True)
+            model_bytes = b"qwen4-weights"
+            model_sha = hashlib.sha256(model_bytes).hexdigest()
+            runtime["http"] = Mock(return_value={})
+            runtime["install_manifest"](str(models), [("Qwen4-35B-A3B-Heretic-Q5_K_M.gguf", model_sha, len(model_bytes))], "Q5_K_M")
+            manifest = json.loads((models / "manifests/registry.ollama.ai/library/qwen3.8-hauhau/latest").read_text("utf-8"))
+            layer_types = [l["mediaType"] for l in manifest["layers"]]
+            self.assertEqual(layer_types, ["application/vnd.ollama.image.model", "application/vnd.ollama.image.params"])
+            cfg_sha = manifest["config"]["digest"].split(":", 1)[1]
+            cfg = json.loads((models / "blobs" / f"sha256-{cfg_sha}").read_text("utf-8"))
+            self.assertEqual((cfg["model_family"], cfg["renderer"], cfg["parser"], cfg["requires"]), ("qwen4exp", "qwen4", "qwen4", "0.40.21"))
+
+            # 2. Verify text-only Qwen4 cache (model + config + params, no projector) validates & stages cleanly
+            cache_dir = root / "drive-cache" / "models" / "qwen4-q5"
+            cache_dir.mkdir(parents=True)
+            (cache_dir / "chat-model.gguf").write_bytes(model_bytes)
+            cfg_bytes = (models / "blobs" / f"sha256-{cfg_sha}").read_bytes()
+            (cache_dir / "config.json").write_bytes(cfg_bytes)
+            params_sha = manifest["layers"][1]["digest"].split(":", 1)[1]
+            params_bytes = (models / "blobs" / f"sha256-{params_sha}").read_bytes()
+            (cache_dir / "params.json").write_bytes(params_bytes)
+            manifest_bytes = json.dumps(manifest).encode("utf-8")
+            (cache_dir / "manifest.json").write_bytes(manifest_bytes)
+            (cache_dir / "cache.json").write_text(json.dumps({
+                "schema": 1,
+                "cache_id": "colab-cache-v2-qwen4-q5-test",
+                "model": {
+                    "name": "qwen3.8-hauhau",
+                    "repo": selected["repo"],
+                    "revision": selected["revision"],
+                    "quant": "Q5_K_M",
+                    "manifest": "manifest.json",
+                    "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+                    "files": [
+                        {"role": "model", "path": "chat-model.gguf", "size": len(model_bytes), "sha256": model_sha},
+                        {"role": "config", "path": "config.json", "size": len(cfg_bytes), "sha256": cfg_sha},
+                        {"role": "params", "path": "params.json", "size": len(params_bytes), "sha256": params_sha},
+                    ],
+                },
+            }), encoding="utf-8")
+            found = runtime["discover_cache"](str(root / "drive-cache"), repo=selected["repo"], quant="Q5_K_M", model_name="qwen3.8-hauhau")
+            self.assertIsNotNone(found)
+            staged_models = root / "staged-models"
+            staged_manifest = runtime["stage_cached_model"](found, str(staged_models), copy_blobs=True)
+            self.assertTrue(Path(staged_manifest).is_file())
+            self.assertEqual((staged_models / "blobs" / f"sha256-{params_sha}").read_bytes(), params_bytes)
+
+            # 3. Verify ALLOW_HOST_ENGRAM accepts full transformer GPU offload even when Engram sits in Host RAM
+            ollama_log = root / "ollama.log"
+            ollama_log.write_text("", encoding="utf-8")
+            runtime["OLLAMA_LOG"] = str(ollama_log)
+            runtime["log"] = Mock()
+
+            def fake_http_full(method, url, body=None, **kw):
+                if url.endswith("/api/generate"):
+                    with ollama_log.open("a", encoding="utf-8") as f:
+                        f.write("llm_load_tensors: offloaded 41/41 layers to GPU\n")
+                    return {}
+                return {"models": [{"name": "qwen3.8-hauhau:latest", "size_vram": 26_000_000_000, "size": 41_000_000_000}]}
+
+            runtime["http"] = fake_http_full
+            self.assertTrue(runtime["load"](98304))
+
+            # Partial transformer offload (e.g. 30/41) must still be rejected
+            def fake_http_partial(method, url, body=None, **kw):
+                if url.endswith("/api/generate"):
+                    with ollama_log.open("a", encoding="utf-8") as f:
+                        f.write("llm_load_tensors: offloaded 30/41 layers to GPU\n")
+                    return {}
+                return {"models": [{"name": "qwen3.8-hauhau:latest", "size_vram": 20_000_000_000, "size": 41_000_000_000}]}
+
+            runtime["http"] = fake_http_partial
+            self.assertFalse(runtime["load"](98304))
 
     def test_shared_image_repository_and_workflow_match_runtime(self):
         runtime = self.runtime

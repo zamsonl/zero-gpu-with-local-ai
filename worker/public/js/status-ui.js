@@ -188,7 +188,7 @@ export class StatusView {
         "span",
         { class: "host-option-text" },
         h("span", { class: "host-option-title" }, "Open Google Colab"),
-        h("span", { class: "host-option-meta", text: "Auto GPU profile · T4 9B / L4 27B Q4 / A100 27B Q5 · Google Drive cache" }),
+        h("span", { class: "host-option-meta", text: "Auto GPU profile · T4 9B / L4 27B Q4 / A100 Qwen4 35B Q5 · Google Drive cache" }),
         h("span", {
           class: "host-option-note",
           text: "Press Runtime → Run all and keep the Colab tab open. Reuses your Google Drive model & runtime cache automatically.",

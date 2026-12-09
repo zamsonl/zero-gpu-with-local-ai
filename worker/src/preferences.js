@@ -30,6 +30,7 @@ export function defaultPreferences(env) {
     max_reply_tokens: null, // null: 32768 thinking / 16384 without on large contexts; 10240 / 4096 on small ones
     history_chars: null, // null: as much as fits the server's context (see prompt.js historyBudget)
     idle_minutes: null, // null: DEFAULT_IDLE_MINUTES; 0: never shut down on its own
+    disconnect_on_close: false, // true: stop & release Colab ~20 s after all browser tabs close (while idle)
     colab_url: "", // the Colab notebook Open Colab goes to; "" falls back to COLAB_URL
   };
 }
@@ -98,6 +99,9 @@ function validate(key, value) {
       return number(key, value, LIMITS.history_chars, { integer: true });
     case "idle_minutes":
       return value === LIMITS.idle_minutes.off ? 0 : number(key, value, LIMITS.idle_minutes, { integer: true });
+    case "disconnect_on_close":
+      if (typeof value !== "boolean") throw badRequest('"disconnect_on_close" must be true or false.');
+      return value;
     case "colab_url":
       return colabNotebook(value);
   }

@@ -17,9 +17,66 @@ DEFAULT_CACHE_DIR = "/content/drive/MyDrive/heretic-qwen-cache"
 
 # Pinned model profiles matching the Colab CPU cache builder (colab-cache-builder.py).
 PROFILES = {
+    "qwen4-q5": {
+        "label": "Qwen4 35B-A3B Q5_K_M",
+        "model_size": "35B",
+        "family": "qwen4exp",
+        "has_projector": False,
+        "allow_host_engram": True,
+        "min_vram_gib": 26,
+        "min_ollama_version": "0.40.21",
+        "repo": "synthetic0x/Qwen4-35B-A3B-Heretic-GGUF",
+        "revision": "92d5a6c6dd014ae2b13dfb5a29a1e192dcf483f5",
+        "quant": "Q5_K_M",
+        "batch_size": 256,
+        "contexts": [131072, 98304, 81920, 65536, 49152, 32768, 24576, 16384, 8192],
+        "default_context": 98304,
+        "files": [
+            ("Qwen4-35B-A3B-Heretic-Q5_K_M.gguf", "71b6b7ec78be533acae3a724298c07ade0d27ac3194b1c3c92a45e8659887cd2", 39557738208),
+        ],
+    },
+    "qwen4-q6": {
+        "label": "Qwen4 35B-A3B Q6_K",
+        "model_size": "35B",
+        "family": "qwen4exp",
+        "has_projector": False,
+        "allow_host_engram": True,
+        "min_vram_gib": 34,
+        "min_ollama_version": "0.40.21",
+        "repo": "synthetic0x/Qwen4-35B-A3B-Heretic-GGUF",
+        "revision": "92d5a6c6dd014ae2b13dfb5a29a1e192dcf483f5",
+        "quant": "Q6_K",
+        "batch_size": 256,
+        "contexts": [131072, 98304, 81920, 65536, 49152, 32768],
+        "default_context": 131072,
+        "files": [
+            ("Qwen4-35B-A3B-Heretic-Q6_K.gguf", "9d289449d1b341f4863915445f3bc568593beefb156f49e8134e2a6f84e94812", 51009597152),
+        ],
+    },
+    "qwen4-q4": {
+        "label": "Qwen4 35B-A3B Q4_K_M",
+        "model_size": "35B",
+        "family": "qwen4exp",
+        "has_projector": False,
+        "allow_host_engram": True,
+        "min_vram_gib": 21,
+        "min_ollama_version": "0.40.21",
+        "repo": "synthetic0x/Qwen4-35B-A3B-Heretic-GGUF",
+        "revision": "92d5a6c6dd014ae2b13dfb5a29a1e192dcf483f5",
+        "quant": "Q4_K_M",
+        "batch_size": 256,
+        "contexts": [131072, 98304, 65536, 49152, 32768, 24576, 16384],
+        "default_context": 98304,
+        "files": [
+            ("Qwen4-35B-A3B-Heretic-Q4_K_M.gguf", "412000bbbca3f164ba0912a88ee0b6e24758221f40274ca7c73871738c2276d5", 36007915232),
+        ],
+    },
     "9b-q6": {
         "label": "Qwen 9B Q6_K",
         "model_size": "9B",
+        "family": "qwen35",
+        "has_projector": True,
+        "allow_host_engram": False,
         "repo": "HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive",
         "revision": "0a41c68809d375475f954be12ba7c40efa56c2a9",
         "quant": "Q6_K",
@@ -34,6 +91,9 @@ PROFILES = {
     "27b-iq3": {
         "label": "Qwen 27B IQ3_M",
         "model_size": "27B",
+        "family": "qwen35",
+        "has_projector": True,
+        "allow_host_engram": False,
         "repo": "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF",
         "revision": "993a5971fda8f30dd1b7eb2654792ba4415c7460",
         "quant": "IQ3_M",
@@ -48,6 +108,9 @@ PROFILES = {
     "27b-q4": {
         "label": "Qwen 27B Q4_K_P",
         "model_size": "27B",
+        "family": "qwen35",
+        "has_projector": True,
+        "allow_host_engram": False,
         "repo": "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF",
         "revision": "993a5971fda8f30dd1b7eb2654792ba4415c7460",
         "quant": "Q4_K_P",
@@ -62,6 +125,9 @@ PROFILES = {
     "27b-q5": {
         "label": "Qwen 27B Q5_K_P",
         "model_size": "27B",
+        "family": "qwen35",
+        "has_projector": True,
+        "allow_host_engram": False,
         "repo": "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF",
         "revision": "993a5971fda8f30dd1b7eb2654792ba4415c7460",
         "quant": "Q5_K_P",
@@ -76,12 +142,13 @@ PROFILES = {
 }
 
 config = {
-    "PROFILE": "auto",  # "auto" | "9b-q6" | "27b-iq3" | "27b-q4" | "27b-q5"
+    "PROFILE": "auto",  # "auto" | "qwen4-q5" | "qwen4-q6" | "qwen4-q4" | "9b-q6" | "27b-iq3" | "27b-q4" | "27b-q5"
     "CONTEXT": None,  # None uses the selected profile's GPU-appropriate default max
     "MODEL_DIR": "/content/ollama-models",
     "USE_DRIVE_CACHE": True,
     "CACHE_DIR": DEFAULT_CACHE_DIR,
     "CACHE_MODE": "auto",  # "auto" | "copy" | "symlink"
+    "UNASSIGN_ON_STOP": True,  # Release Colab GPU runtime automatically on clean shutdown
     **(globals().get("COLAB_CONFIG") or {}),
 }
 
@@ -122,7 +189,8 @@ def select_profile(machine, requested="auto", max_context=None):
     if not machine:
         raise RuntimeError("No GPU found. In Colab, open Runtime → Change runtime type and select a GPU (T4, L4 or A100).")
     if requested != "auto" and requested not in PROFILES:
-        raise ValueError("Choose PROFILE as 'auto', '9b-q6', '27b-iq3', '27b-q4' or '27b-q5'.")
+        valid = ", ".join(f"'{k}'" for k in ("auto", *PROFILES))
+        raise ValueError(f"Choose PROFILE as one of: {valid}.")
     if max_context is not None and max_context not in ALLOWED_CONTEXTS:
         raise ValueError("Choose CONTEXT as None or one of: " + ", ".join(str(n) for n in ALLOWED_CONTEXTS))
 
@@ -130,9 +198,12 @@ def select_profile(machine, requested="auto", max_context=None):
     available_gib = available_bytes / (1024 ** 3)
 
     if requested == "auto":
-        if available_gib >= 30:
-            key = "27b-q5"
-            auto_max_ctx = 131072 if available_gib >= 45 else 98304
+        if available_gib >= 55:
+            key = "qwen4-q6"
+            auto_max_ctx = 131072
+        elif available_gib >= 30:
+            key = "qwen4-q5"
+            auto_max_ctx = 98304
         elif available_gib >= 20.5:
             key = "27b-q4"
             auto_max_ctx = 65536
@@ -143,15 +214,23 @@ def select_profile(machine, requested="auto", max_context=None):
             raise RuntimeError(f"Only {available_gib:.1f} GiB GPU memory is free. Select a Colab GPU with at least 12 GiB VRAM (T4, L4 or A100).")
     else:
         key = requested
-        auto_max_ctx = 131072 if key == "27b-q5" and available_gib >= 45 else PROFILES[key]["default_context"]
+        auto_max_ctx = 131072 if key in ("qwen4-q5", "qwen4-q6", "27b-q5") and available_gib >= 45 else PROFILES[key]["default_context"]
 
     profile = PROFILES[key]
-    weights = sum(size for _name, _sha, size in profile["files"])
-    if available_bytes < weights + (1 << 30):
-        raise RuntimeError(
-            f"{profile['label']} cannot fit: {available_bytes / 1e9:.1f} GB GPU memory is free, while model files alone need "
-            f"{weights / 1e9:.1f} GB before context and runtime overhead. Select a larger Colab GPU or set PROFILE='auto'. No weights were downloaded."
-        )
+    if profile.get("allow_host_engram"):
+        min_vram_gib = profile.get("min_vram_gib", 26)
+        if available_gib < min_vram_gib:
+            raise RuntimeError(
+                f"{profile['label']} cannot fit: {available_gib:.1f} GiB GPU memory is free, while core GPU layers need "
+                f"at least {min_vram_gib} GiB VRAM. Select a larger Colab GPU or set PROFILE='auto'. No weights were downloaded."
+            )
+    else:
+        weights = sum(size for _name, _sha, size in profile["files"])
+        if available_bytes < weights + (1 << 30):
+            raise RuntimeError(
+                f"{profile['label']} cannot fit: {available_bytes / 1e9:.1f} GB GPU memory is free, while model files alone need "
+                f"{weights / 1e9:.1f} GB before context and runtime overhead. Select a larger Colab GPU or set PROFILE='auto'. No weights were downloaded."
+            )
 
     cap = max_context if max_context is not None else auto_max_ctx
     contexts = [n for n in profile["contexts"] if n <= cap]
@@ -192,6 +271,18 @@ def mount_drive_cache(log_fn):
     return ""
 
 
+def release_colab_runtime():
+    """Unassign the Colab VM so compute units stop immediately after clean shutdown."""
+    if not config.get("UNASSIGN_ON_STOP", True):
+        return False
+    try:
+        from google.colab import runtime as colab_runtime
+        colab_runtime.unassign()
+        return True
+    except Exception:
+        return False
+
+
 def models_dir():
     selected = config.get("MODEL_DIR")
     if not isinstance(selected, str) or not os.path.isabs(selected):
@@ -227,6 +318,10 @@ def configured_runtime(key, selected_profile=None):
         "QUANT": quant,
         "FALLBACK_QUANT": quant,
         "MODEL_SIZE": profile["model_size"],
+        "MODEL_FAMILY": profile.get("family", "qwen35"),
+        "HAS_PROJECTOR": profile.get("has_projector", True),
+        "ALLOW_HOST_ENGRAM": profile.get("allow_host_engram", False),
+        "MIN_OLLAMA_VERSION": profile.get("min_ollama_version"),
         "CONTEXTS": list(profile["contexts"]),
         "BATCH_SIZE": profile["batch_size"],
         "PROFILE_ID": profile["profile_id"],
@@ -235,7 +330,7 @@ def configured_runtime(key, selected_profile=None):
         "CACHE_MODE": cache_mode,
         "KNOWN_VISION": None,
         "models_dir": models_dir,
-        "USER_AGENT": "heretic-qwen-colab/3",
+        "USER_AGENT": "heretic-qwen-colab/4",
         "STARTED": time.time(),
     })
 
@@ -299,6 +394,7 @@ def main():
     )
     probe_runtime["OPLOG"] = reporter
     final_status = "COMPLETE"
+    interrupted = False
     registered_target = None
     runtime = probe_runtime
     started = []
@@ -312,9 +408,10 @@ def main():
         runtime["NotebookLogReporter"] = lambda *args, **kwargs: reporter
         reporter.secrets = tuple(set(reporter.secrets) | {runtime["WEB_KEY"], runtime["CONTROL_KEY"]})
         runtime["log"](f"GPU detected: {selected['gpu_summary']}")
+        vision_note = "vision, " if selected.get("has_projector", True) else ""
         runtime["log"](
             f"Colab profile: {selected['label']}, up to {selected['contexts'][0]:,} context, "
-            f"batch {selected['batch_size']}, q8_0 KV; chat, vision, web search, Images and OpenCode."
+            f"batch {selected['batch_size']}, q8_0 KV; chat, {vision_note}web search, Images and OpenCode."
         )
         cache_dir = mount_drive_cache(runtime["log"])
         runtime["CACHE_ROOT"] = cache_dir
@@ -346,6 +443,7 @@ def main():
         )
         runtime["main"]()
     except KeyboardInterrupt:
+        interrupted = True
         runtime["log"]("Colab was stopped from the notebook")
     except Exception as error:
         final_status = "ERROR"
@@ -378,6 +476,8 @@ def main():
             except Exception:
                 pass
         reporter.finish(final_status, wait=6)
+        if final_status == "COMPLETE" and not interrupted:
+            release_colab_runtime()
 
 
 if __name__ == "__main__":

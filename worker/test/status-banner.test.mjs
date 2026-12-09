@@ -121,6 +121,7 @@ test('the banner says why the server stopped, in plain words, instead of the gen
     [{reason:'crashed',detail:"RuntimeError: Ollama didn't start"},"The Colab notebook crashed: RuntimeError: Ollama didn't start."],
     [{reason:'terminated',detail:"Colab ended the notebook's session"},"Colab ended the notebook's session."],
     [{reason:'replaced'},'Another Colab server took over from it.'],
+    [{reason:'browser_closed'},'Disconnected automatically after the browser closed.'],
     [{reason:'start_failed',detail:'Missing GPU'},'It stopped while starting: Missing GPU.'],
   ];
   for(const [stop,title] of cases){

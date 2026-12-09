@@ -95,12 +95,13 @@ def _cache_model(cache):
     if not all(isinstance(model.get(key), str) and model[key] for key in ("repo", "revision", "quant")):
         raise CacheError("model identity is incomplete")
     files = model.get("files")
-    if not isinstance(files, list) or len(files) != 3 or any(not isinstance(item, dict) for item in files):
-        raise CacheError("model cache needs model, projector and config files")
+    if not isinstance(files, list) or not (2 <= len(files) <= 4) or any(not isinstance(item, dict) for item in files):
+        raise CacheError("model cache needs model and config files (with optional projector and params)")
     by_role = {item.get("role"): item for item in files}
-    if set(by_role) != {"model", "projector", "config"}:
+    allowed_roles = {"model", "projector", "config", "params"}
+    if len(by_role) != len(files) or not {"model", "config"}.issubset(by_role) or not set(by_role).issubset(allowed_roles):
         raise CacheError("invalid model cache roles")
-    paths = {role: _cache_file(cache, item, hash_small=role == "config") for role, item in by_role.items()}
+    paths = {role: _cache_file(cache, item, hash_small=role in ("config", "params")) for role, item in by_role.items()}
     manifest_path = _cache_inside(cache["root"], model.get("manifest"))
     if not os.path.isfile(manifest_path) or os.path.getsize(manifest_path) > 1024 * 1024:
         raise CacheError("model manifest missing or too large")
@@ -110,12 +111,14 @@ def _cache_model(cache):
         manifest = json.load(source)
     if not isinstance(manifest, dict):
         raise CacheError("invalid Ollama manifest")
-    expected_types = {
+    role_media = {
         "model": "application/vnd.ollama.image.model",
         "projector": "application/vnd.ollama.image.projector",
+        "params": "application/vnd.ollama.image.params",
     }
+    expected_types = {role: media_type for role, media_type in role_media.items() if role in by_role}
     layers = manifest.get("layers")
-    if manifest.get("schemaVersion") != 2 or not isinstance(layers, list) or len(layers) != 2:
+    if manifest.get("schemaVersion") != 2 or not isinstance(layers, list) or len(layers) != len(expected_types):
         raise CacheError("unsupported Ollama manifest")
     for role, media_type in expected_types.items():
         entry = by_role[role]
@@ -289,7 +292,8 @@ def stage_cached_model(cache, writable_models, *, copy_blobs=False, on_progress=
     model, entries, sources, manifest = _cache_model(cache)
     writable_models = _cache_output_root(cache, writable_models)
     created = []
-    total = sum(entries[role]["size"] for role in ("model", "projector"))
+    large_roles = [role for role in ("model", "projector") if role in entries]
+    total = sum(entries[role]["size"] for role in large_roles)
     copied = 0
 
     def advance(chunk):
@@ -299,13 +303,15 @@ def stage_cached_model(cache, writable_models, *, copy_blobs=False, on_progress=
             on_progress(min(copied, total), total)
 
     try:
-        for role in ("model", "projector"):
+        for role in large_roles:
             target = _cache_destination(writable_models, "blobs/sha256-" + entries[role]["sha256"])
             if copy_blobs:
                 _cache_copy_large(sources[role], target, entries[role]["size"], on_chunk=advance)
             else:
                 _cache_link(sources[role], target, created)
-        _cache_copy_atomic(sources["config"], _cache_destination(writable_models, "blobs/sha256-" + entries["config"]["sha256"]))
+        for small_role in ("config", "params"):
+            if small_role in entries:
+                _cache_copy_atomic(sources[small_role], _cache_destination(writable_models, "blobs/sha256-" + entries[small_role]["sha256"]))
         target = _cache_destination(writable_models, "manifests/registry.ollama.ai/library/" + model["name"] + "/latest")
         _cache_copy_atomic(manifest, target)
         return target

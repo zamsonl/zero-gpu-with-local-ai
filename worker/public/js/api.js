@@ -31,7 +31,7 @@ export function whenSignInNeeded(callback) {
   signInNeeded = callback;
 }
 
-async function request(path, { method = "GET", body, signal } = {}) {
+async function request(path, { method = "GET", body, signal, keepalive } = {}) {
   const headers = {};
   if (body !== undefined) headers["content-type"] = "application/json";
   const key = relayKey.get();
@@ -45,6 +45,7 @@ async function request(path, { method = "GET", body, signal } = {}) {
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
       cache: "no-store",
+      ...(keepalive ? { keepalive: true } : {}),
     });
   } catch (err) {
     if (signal?.aborted) throw err;
@@ -97,6 +98,10 @@ export const api = {
 
   /** Asks the running Colab notebook to shut down. */
   shutdownServer: () => request("/v1/server/shutdown", { method: "POST" }).then(json),
+
+  /** Reports whether this browser tab is open or closing (used by optional auto-disconnect). */
+  presence: (tabId, state, { keepalive = false } = {}) =>
+    request("/v1/server/presence", { method: "POST", body: { tab_id: tabId, state }, keepalive }).then(json).catch(() => {}),
 
   /** Gives the GPUs to "chat" or "images" (the notebook runs one at a time). */
   setMode: (mode) => request("/v1/server/mode", { method: "POST", body: { mode } }).then(json),

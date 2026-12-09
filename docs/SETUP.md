@@ -4,7 +4,7 @@ For simple browser chat, use [Quick Start](QUICKSTART.md). It needs no website d
 
 **You will need:** a Cloudflare account (Workers, D1, R2), your own Google account with Google Colab & Google Drive, and a computer with Node.js 20+ (plus Python 3.11+ if rebuilding packages or running tests). Model inference runs on your Google Colab GPU. Follow one section at a time and keep credentials private.
 
-> **Tip — Google AI Pro (student pricing ~RM 24/month):** Free Google Colab (T4 16 GB) works cleanly with the automatic **Qwen3.5 9B Q6_K** profile (fits inside a free 15 GB Google Drive along with the cached runtime). If you want **better GPUs** (**L4 24 GB** for Qwen3.8 27B Q4_K_P up to 65K context, or **A100 40–80 GB** for Qwen3.8 27B Q5_K_P up to 98K–131K context), more compute units, and ample Google Drive storage for caching the larger 27B and image models, **Google AI Pro** is available around **RM 24/month with student pricing** in Malaysia (pricing and student eligibility vary by region).
+> **Tip — Google AI Pro (student pricing ~RM 24/month):** Free Google Colab (T4 16 GB) works cleanly with the automatic **Qwen3.5 9B Q6_K** profile (fits inside a free 15 GB Google Drive along with the cached runtime). If you want **better GPUs** (**A100 40 GB** for **Qwen4 35B-A3B `Q5_K_M`** up to 98K context, or **L4 24 GB** for Qwen3.8 27B `Q4_K_P` up to 65K context), more compute units, and ample Google Drive storage for caching the larger models, **Google AI Pro** is available around **RM 24/month with student pricing** in Malaysia (pricing and student eligibility vary by region).
 
 ## 1. Create Cloudflare resources
 
@@ -19,12 +19,28 @@ npx wrangler r2 bucket create qwen-images
 
 Edit `worker/wrangler.toml`: choose a unique Worker name, put the database ID returned by **your** create command into `database_id`, and use **your** bucket/database names. No maintainer resources are configured.
 
+### How to create your `RELAY_KEY`
+
+You create your own `RELAY_KEY` — it is **not** issued by Cloudflare or Google. Generate any random 32+ character string once and keep it in your password manager:
+
+```sh
+# Node.js (Windows PowerShell, macOS, or Linux)
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+```
+
+Then save that exact string in Cloudflare:
+
 ```sh
 npx wrangler d1 migrations apply qwen-chats --remote
 npx wrangler secret put RELAY_KEY
 ```
 
-Generate your own long random workspace key and enter it at Wrangler's hidden prompt. Do not put it in source, a command argument, a screenshot or Git. `AUTH_MODE="key"` protects website API access by default (or switch to `AUTH_MODE="login"` with `OWNER_USERNAME` and `npx wrangler secret put OWNER_PASSWORD`; see `worker/README.md`).
+Paste the generated key when Wrangler prompts `Enter a secret value:`. You will use this **same** `RELAY_KEY` in three places:
+1. **Cloudflare Worker secret** (`npx wrangler secret put RELAY_KEY` above)
+2. **Google Colab Secrets** (named `QWEN_RELAY_KEY`, with **Notebook access** enabled)
+3. **Opening the website** (`/connect.html` when `AUTH_MODE="key"`) and the **local OpenCode helper**
+
+Do not put `RELAY_KEY` in source files, command arguments, screenshots, or Git. `AUTH_MODE="key"` protects website API access by default (or switch to `AUTH_MODE="login"` with `OWNER_USERNAME` and `npx wrangler secret put OWNER_PASSWORD`; see `worker/README.md`).
 
 If you are on a paid Cloudflare Workers plan and want uninterrupted 2-hour streaming replies, uncomment `[limits]` (`cpu_ms = 300000`, `subrequests = 100000`) in `worker/wrangler.toml`.
 
@@ -56,10 +72,12 @@ To avoid redownloading Ollama, `cloudflared`, and multi-gigabyte model files eve
 1. Upload `notebooks/advanced/colab-cache.ipynb` (or download it from `/notebooks/heretic-qwen-colab-cache.ipynb` on your deployment) into Google Colab.
 2. Select a **free CPU runtime** (`Runtime → Change runtime type → CPU` — no GPU compute units needed).
 3. In `CACHE_CONFIG`, pick the profile(s) you plan to use:
-   - `"9b-q6"` (+8.3 GB, fits free 15 GB Google Drive with the ~3.5 GB shared runtime) — for free T4 (16 GB)
-   - `"27b-q4"` (+18.9 GB) — for Google AI Pro / Colab Pro L4 (24 GB)
-   - `"27b-q5"` (+21.2 GB) — for Google AI Pro / Colab Pro A100 (40–80 GB)
-   - `"27b-iq3"` (+13.7 GB) — optional manual override on T4/L4
+   - `"qwen4-q5"` (+39.6 GB, **recommended for Google AI Pro A100 40 GB**) — Qwen4 35B-A3B `Q5_K_M` (Ollama `0.40.21`)
+   - `"qwen4-q6"` (+51.0 GB) — Qwen4 35B-A3B `Q6_K` for A100 80 GB
+   - `"qwen4-q4"` (+36.0 GB) — Qwen4 35B-A3B `Q4_K_M` for A100 40 GB (extra context) or L4 24 GB
+   - `"9b-q6"` (+8.3 GB, fits free 15 GB Google Drive with the ~3.7 GB shared runtime) — for free T4 (16 GB)
+   - `"27b-q4"` (+18.9 GB) — Qwen3.8 27B `Q4_K_P` for L4 (24 GB)
+   - `"27b-q5"` (+21.2 GB) — Qwen3.8 27B `Q5_K_P` for A100
    - Set `"INCLUDE_IMAGES": True` (+18.2 GB) if you also want to cache official **Qwen-Image 2.1** for Images mode.
 4. Run all cells and authorize Google Drive access. The notebook downloads, SHA256-verifies, and saves everything under `/content/drive/MyDrive/heretic-qwen-cache`. Re-running is safe and skips already-verified files.
 
@@ -72,7 +90,7 @@ See `worker/COLAB_CACHE.md` for full cache layout details.
 3. Choose a **GPU runtime** (`Runtime → Change runtime type → T4, L4, or A100 GPU`). With `PROFILE = "auto"`, the server automatically picks the right model and context cap for your GPU VRAM.
 4. In Colab **Secrets** (the key icon in the left sidebar), add **`QWEN_RELAY_KEY`** with your `RELAY_KEY` and enable **Notebook access** (otherwise the notebook prompts in a hidden input).
 5. Choose **Runtime → Run all** (`Ctrl+F9`) and keep the tab open. When Drive cache is present (`USE_DRIVE_CACHE = True`), it copies verified weights directly onto local Colab SSD and starts serving within minutes without redownloading.
-6. When finished, click **Shut down** from the website or disconnect the Colab runtime to stop using compute units.
+6. **Auto-disconnect when you close Chrome:** In the website, open **Settings → Server** and enable **Disconnect Colab when browser closes**. Around 20 seconds after all open tabs of your site close (while no reply or OpenCode task is active), Colab stops cleanly and automatically calls `google.colab.runtime.unassign()` (`UNASSIGN_ON_STOP = True`) to release your GPU runtime and stop using compute units. You can also click **Shut down** in the website at any time.
 
 ## 5. Set up the local OpenCode coding agent
 

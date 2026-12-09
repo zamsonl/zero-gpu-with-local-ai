@@ -33,7 +33,20 @@ CACHE_ID = __CACHE_ID__
 BATCH_SIZE = __BATCH_SIZE__
 PROFILE_ID = __PROFILE_ID__
 MODEL_SIZE = "27B"
+MODEL_FAMILY = "qwen35"
+HAS_PROJECTOR = True
+ALLOW_HOST_ENGRAM = False
+MIN_OLLAMA_VERSION = None
 FALLBACK_QUANT = "IQ3_M"
+QWEN4_DEFAULT_PARAMS = {
+    "draft_num_predict": 4,
+    "min_p": 0,
+    "presence_penalty": 0,
+    "repeat_penalty": 1,
+    "temperature": 1,
+    "top_k": 20,
+    "top_p": 0.95,
+}
 REPO = "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF"
 MODEL = "qwen3.8-hauhau"
 OLLAMA = "http://127.0.0.1:11434"
@@ -86,7 +99,7 @@ TUNNEL_GIVE_UP_S = 10 * 60
 # This many 401s in a row from /_relay/command: credentials are no longer accepted.
 REPLACED_AFTER_401S = 3
 # Why a server stopped, as it tells the website when it signs off (/_relay/unregister).
-STOP_REASONS = ("idle", "requested", "replaced", "runtime_limit", "tunnel_failed", "crashed", "terminated")
+STOP_REASONS = ("idle", "requested", "browser_closed", "replaced", "runtime_limit", "tunnel_failed", "crashed", "terminated")
 CURRENT_TARGET = None  # the tunnel address the relay has on file for this run
 SIGNED_OFF = False
 MODELS_DIR = None  # Ollama's model store, kept for a restart
@@ -426,22 +439,51 @@ def download(files, dest_for, repo=REPO, on_progress=boot_progress, workers=DOWN
 
 def install_manifest(models, files, quant):
     """
-    Registers the downloaded files with Ollama as MODEL, matching `ollama pull` (model + vision
-    projector layers and config).
+    Registers the downloaded files with Ollama as MODEL, matching `ollama pull` (model, optional
+    vision projector, native Qwen4 renderer/parser params, and config).
     """
-    (_, model_sha, model_size), (_, projector_sha, projector_size) = files
-    try:
-        manifest = http(
-            "GET",
-            f"https://huggingface.co/v2/{REPO}/manifests/{FALLBACK_QUANT}",
-            headers={"accept": "application/vnd.docker.distribution.manifest.v2+json"},
-        )
-        config = http("GET", f"https://huggingface.co/v2/{REPO}/blobs/{manifest['config']['digest']}")
-    except Exception as err:
-        log(f"using a built-in model config ({err})")
-        config = {"model_format": "gguf", "model_family": "qwen35", "model_families": ["qwen35"], "architecture": "amd64", "os": "linux"}
+    (_, model_sha, model_size) = files[0]
+    projector = files[1] if len(files) > 1 else None
+    layers = [
+        {"mediaType": "application/vnd.ollama.image.model", "digest": f"sha256:{model_sha}", "size": model_size},
+    ]
+    diff_ids = [f"sha256:{model_sha}"]
+    if projector is not None:
+        _, projector_sha, projector_size = projector
+        layers.append({"mediaType": "application/vnd.ollama.image.projector", "digest": f"sha256:{projector_sha}", "size": projector_size})
+        diff_ids.append(f"sha256:{projector_sha}")
+    if MODEL_FAMILY == "qwen4exp":
+        params_raw = json.dumps(QWEN4_DEFAULT_PARAMS, separators=(",", ":")).encode()
+        params_sha = hashlib.sha256(params_raw).hexdigest()
+        with open(os.path.join(models, "blobs", f"sha256-{params_sha}"), "wb") as f:
+            f.write(params_raw)
+        layers.append({"mediaType": "application/vnd.ollama.image.params", "digest": f"sha256:{params_sha}", "size": len(params_raw)})
+        diff_ids.append(f"sha256:{params_sha}")
+        config = {
+            "model_format": "gguf",
+            "model_family": "qwen4exp",
+            "model_families": ["qwen4exp"],
+            "model_type": "56.4B",
+            "file_type": quant,
+            "renderer": "qwen4",
+            "parser": "qwen4",
+            "requires": MIN_OLLAMA_VERSION or "0.40.21",
+            "architecture": "amd64",
+            "os": "linux",
+        }
+    else:
+        try:
+            manifest = http(
+                "GET",
+                f"https://huggingface.co/v2/{REPO}/manifests/{FALLBACK_QUANT}",
+                headers={"accept": "application/vnd.docker.distribution.manifest.v2+json"},
+            )
+            config = http("GET", f"https://huggingface.co/v2/{REPO}/blobs/{manifest['config']['digest']}")
+        except Exception as err:
+            log(f"using a built-in model config ({err})")
+            config = {"model_format": "gguf", "model_family": "qwen35", "model_families": ["qwen35"], "architecture": "amd64", "os": "linux"}
     config["file_type"] = quant
-    config["rootfs"] = {"type": "layers", "diff_ids": [f"sha256:{model_sha}", f"sha256:{projector_sha}"]}
+    config["rootfs"] = {"type": "layers", "diff_ids": diff_ids}
     raw = json.dumps(config, separators=(",", ":")).encode()
     config_sha = hashlib.sha256(raw).hexdigest()
     with open(os.path.join(models, "blobs", f"sha256-{config_sha}"), "wb") as f:
@@ -450,10 +492,7 @@ def install_manifest(models, files, quant):
         "schemaVersion": 2,
         "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
         "config": {"mediaType": "application/vnd.docker.container.image.v1+json", "digest": f"sha256:{config_sha}", "size": len(raw)},
-        "layers": [
-            {"mediaType": "application/vnd.ollama.image.model", "digest": f"sha256:{model_sha}", "size": model_size},
-            {"mediaType": "application/vnd.ollama.image.projector", "digest": f"sha256:{projector_sha}", "size": projector_size},
-        ],
+        "layers": layers,
     }
     path = os.path.join(models, "manifests", "registry.ollama.ai", "library", MODEL)
     os.makedirs(path, exist_ok=True)
@@ -539,7 +578,13 @@ def load(context):
         layers = []
     split = f", {layers[-1][0]}/{layers[-1][1]} layers on the GPU" if layers else ""
     log(f"{context} context: {model.get('size_vram', 0) / 1e9:.1f} of {model.get('size', 0) / 1e9:.1f} GB on the GPU{split}")
-    return model.get("size_vram", 0) >= model.get("size", 1)
+    if model.get("size_vram", 0) >= model.get("size", 1):
+        return True
+    if ALLOW_HOST_ENGRAM and layers and model.get("size_vram", 0) > 0:
+        offloaded, total_layers = int(layers[-1][0]), int(layers[-1][1])
+        if total_layers > 0 and offloaded >= total_layers:
+            return True
+    return False
 
 
 def load_best():
@@ -1137,6 +1182,8 @@ def serve(context, vision, quant, url):
                 if command.get("shutdown"):
                     if command.get("reason") == "replaced":
                         raise Stop("replaced", "Another server took over")
+                    if command.get("reason") == "browser_closed":
+                        raise Stop("browser_closed", "Disconnected after the browser closed")
                     raise Stop("requested", "The website asked it to stop")
                 if not command.get("registered") and not pending:
                     try:
@@ -1241,9 +1288,10 @@ def main():
     runtime_cache = None
     image_cache = None
     if model_cache and isinstance(model_cache["manifest"].get("runtime"), dict):
-        runtime_cache = model_cache
+        if MIN_OLLAMA_VERSION is None or model_cache["manifest"]["runtime"].get("ollama", {}).get("version") == MIN_OLLAMA_VERSION:
+            runtime_cache = model_cache
     elif cache_root and "discover_runtime_cache" in globals():
-        runtime_cache = discover_runtime_cache(cache_root)
+        runtime_cache = discover_runtime_cache(cache_root, ollama_version=MIN_OLLAMA_VERSION)
     if model_cache and isinstance(model_cache["manifest"].get("images"), dict):
         image_cache = model_cache
     elif cache_root and "discover_image_cache" in globals():
@@ -1321,7 +1369,7 @@ def main():
         tunnel = Background(start_tunnel)
         report("loading", "Loading the model onto the GPU")
         context = load_best()
-        vision = True if KNOWN_VISION else sees_pictures(context)
+        vision = False if not HAS_PROJECTOR else (True if KNOWN_VISION else sees_pictures(context))
         url = tunnel.result()
         log(f"up in {time.time() - started:.0f} s")
         serve(context, vision, quant, url)

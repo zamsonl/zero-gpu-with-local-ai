@@ -4,7 +4,7 @@
 
 Run Qwen on a **Google Colab GPU** and chat in your browser — with **persistent Google Drive caching** in Advanced Setup so fresh VMs skip redownloading models and Ollama. **The chat app is already provided.** Start with the small Quick Start download; choose Advanced Setup when you need persistent Drive caching, compaction, image generation, and local coding tools.
 
-> **Google AI Pro tip (student price ~RM 24/month):** Free Google Colab (T4 16 GB) works out of the box, and if you want **better GPUs** (**L4 24 GB** for Qwen 27B Q4_K_P up to 65K context, or **A100 40–80 GB** for Qwen 27B Q5_K_P up to 98K–131K context), more compute units, and extra Google Drive storage for caching the larger 27B models, **Google AI Pro** is available at around **RM 24/month with student pricing** (Malaysia pricing; regional pricing and student eligibility vary).
+> **Google AI Pro tip (student price ~RM 24/month):** Free Google Colab (T4 16 GB) works out of the box, and if you want **better GPUs** (**A100 40 GB** for **Qwen4 35B-A3B `Q5_K_M`** up to 98K context, or **L4 24 GB** for Qwen3.8 27B `Q4_K_P` up to 65K context), more compute units, and extra Google Drive storage for caching the larger models, **Google AI Pro** is available at around **RM 24/month with student pricing** (Malaysia pricing; regional pricing and student eligibility vary).
 
 ## Quick Start — recommended for beginners
 
@@ -32,11 +32,12 @@ Both Quick Start and Advanced Setup auto-detect your Colab GPU VRAM and pick a m
 
 | Colab GPU | Plan | Advanced Setup (`PROFILE="auto"`) | Context |
 | --- | --- | --- | --- |
+| **A100 (40 GB)** | Google AI Pro / Colab Pro | **Qwen4 35B-A3B Q5_K_M** (Ollama 0.40.21) | Up to 98K |
+| **A100 / H100 (80 GB)** | Colab Pro+ / Enterprise | **Qwen4 35B-A3B Q6_K** (Ollama 0.40.21) | Up to 131K |
+| **L4 (24 GB)** | Google AI Pro / Colab Pro | Qwen3.8 27B Q4_K_P *(or `qwen4-q4` override)* | Up to 65K |
 | **T4 (16 GB)** | Free tier | Qwen3.5 9B Q6_K | Up to 32K |
-| **L4 (24 GB)** | Google AI Pro / Colab Pro | Qwen3.8 27B Q4_K_P | Up to 65K |
-| **A100 / H100 (40–80 GB)** | Google AI Pro / Colab Pro | Qwen3.8 27B Q5_K_P | Up to 98K–131K |
 
-If you are a student, **Google AI Pro** (~**RM 24/month** student price in Malaysia; check local pricing and eligibility) is a strong upgrade over free T4: you get L4 and A100 GPUs for the full 27B model, more Colab compute units, and extra Google Drive space to keep multiple models and Qwen-Image 2.1 cached persistently.
+If you are a student, **Google AI Pro** (~**RM 24/month** student price in Malaysia; check local pricing and eligibility) is a strong upgrade over free T4: you get **A100 40 GB** and **L4 24 GB** GPUs for **Qwen4 35B-A3B Q5_K_M**, more Colab compute units, and extra Google Drive space to keep models and Qwen-Image 2.1 cached persistently.
 
 ## Advanced Setup — full workspace, Drive cache & local coding
 
@@ -75,7 +76,7 @@ Compaction retains useful working notes and full history, but summaries can lose
 
 - Keep your Colab notebooks **private**. Never share your connection link, `RELAY_KEY`, or populated notebook outputs.
 - GPU availability, compute units, quotas and session lifetimes depend on Google Colab. Check Colab's [official FAQ](https://research.google.com/colaboratory/faq.html) for current runtime limits and permitted uses.
-- When finished, choose **Shut the server down** in the chat (or stop and disconnect the Colab runtime) so it stops using compute units. Closing the chat tab alone does not prove GPU shutdown.
+- When finished, choose **Shut the server down** in the chat — or enable **Settings → Server → Disconnect Colab when browser closes** in Advanced Setup — and Colab releases the GPU runtime automatically (`google.colab.runtime.unassign()`) so it stops using compute units.
 - In Quick Start, back up browser chats with **Settings → Your chats → Export all**. Browser data does not automatically follow you to another device.
 
 ## How it works

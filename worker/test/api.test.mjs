@@ -1343,7 +1343,7 @@ describe("open stack", () => {
   describe("settings", () => {
     const reset = () =>
       call(open, "PUT", "/v1/settings", {
-        body: { system_prompt: null, temperature: null, max_reply_tokens: null, history_chars: null, idle_minutes: null, colab_url: null },
+        body: { system_prompt: null, temperature: null, max_reply_tokens: null, history_chars: null, idle_minutes: null, disconnect_on_close: null, colab_url: null },
       });
     afterEach(reset);
 
@@ -1351,7 +1351,7 @@ describe("open stack", () => {
       await reset();
       const initial = await call(open, "GET", "/v1/settings");
       assert.equal(initial.status, 200, initial.text);
-      const defaults = { system_prompt: "", temperature: null, max_reply_tokens: null, history_chars: null, idle_minutes: null, colab_url: "" };
+      const defaults = { system_prompt: "", temperature: null, max_reply_tokens: null, history_chars: null, idle_minutes: null, disconnect_on_close: false, colab_url: "" };
       assert.deepEqual(initial.json.settings, defaults);
       assert.deepEqual(initial.json.defaults, defaults);
       assert.equal(initial.json.limits.max_reply_tokens.max, 32768);
@@ -1393,9 +1393,21 @@ describe("open stack", () => {
       assert.equal(command.json.idle_minutes, 0);
 
       assert.equal((await put({ idle_minutes: 120 })).json.settings.idle_minutes, 120);
-      for (const bad of [{ colab_url: "colab.research.google.com/drive/1" }, { colab_url: "https://colab.research.google.com.evil.example/drive/1" }, { colab_url: "http://colab.research.google.com/drive/1" }, { colab_url: 7 }, { idle_minutes: 5 }, { idle_minutes: 30.5 }]) {
+      for (const bad of [{ colab_url: "colab.research.google.com/drive/1" }, { colab_url: "https://colab.research.google.com.evil.example/drive/1" }, { colab_url: "http://colab.research.google.com/drive/1" }, { colab_url: 7 }, { idle_minutes: 5 }, { idle_minutes: 30.5 }, { disconnect_on_close: "yes" }]) {
         assertApiError(await put(bad), 400, "bad_request");
       }
+      assert.equal((await put({ disconnect_on_close: true })).json.settings.disconnect_on_close, true);
+      assertApiError(await call(open, "POST", "/v1/server/presence", { body: { tab_id: "bad", state: "open" } }), 400, "bad_request");
+      assertApiError(await call(open, "POST", "/v1/server/presence", { body: { tab_id: "tab_valid_1234", state: "sleeping" } }), 400, "bad_request");
+      const openTab = await call(open, "POST", "/v1/server/presence", { body: { tab_id: "tab_valid_1234", state: "open" } });
+      assert.deepEqual(openTab.json, { ok: true, tracked: true });
+      const whileOpen = await call(open, "GET", `/_relay/command?target=${encodeURIComponent(open.mock.url)}`, { headers: withKey });
+      assert.equal(whileOpen.json.shutdown, false);
+      const closedTab = await call(open, "POST", "/v1/server/presence", { body: { tab_id: "tab_valid_1234", state: "closed" } });
+      assert.deepEqual(closedTab.json, { ok: true, tracked: true });
+      // Within the 15 s reload grace window, closing a tab does not immediately stop Colab.
+      const duringGrace = await call(open, "GET", `/_relay/command?target=${encodeURIComponent(open.mock.url)}`, { headers: withKey });
+      assert.equal(duringGrace.json.shutdown, false);
       assert.equal((await put({ colab_url: "" })).json.settings.colab_url, "");
       assert.equal((await call(open, "GET", "/v1/config")).json.colab_url, "https://colab.research.google.com/drive/EXAMPLE_NOTEBOOK_ID");
     });

@@ -9,7 +9,7 @@ import { readLiveReply } from "./live.js";
 import { requestStop } from "./lock.js";
 import { openCodeChat, openCodeModels } from "./opencode.js";
 import { getSettings, putSettings } from "./preferences.js";
-import { requestShutdown } from "./server-control.js";
+import { recordPresence, requestShutdown } from "./server-control.js";
 import { serverLog } from "./server-log.js";
 import { getConfig, getStatus } from "./status.js";
 import { turn } from "./turn.js";
@@ -51,6 +51,7 @@ const ROUTES = [
   ["POST", "/v1/stop", stopGeneration],
   ["GET", "/v1/server/log", serverLog],
   ["POST", "/v1/server/shutdown", requestShutdown],
+  ["POST", "/v1/server/presence", recordPresence],
   ["POST", "/v1/server/mode", requestMode],
   ["GET", "/v1/images", listImages],
   ["POST", "/v1/images", createImage],

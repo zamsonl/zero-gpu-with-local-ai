@@ -2,7 +2,7 @@
 // (D1 `state` row k='boot'), shutdown requests (k='shutdown'), latest check-in (k='server_idle'),
 // why the last server stopped (k='server_stop'), and remembered GPU fit per profile (k='colab_fit').
 
-import { HttpError } from "./http.js";
+import { HttpError, badRequest, json, readJsonObject } from "./http.js";
 import { imageCommand } from "./images.js";
 import { readPreferences, DEFAULT_IDLE_MINUTES } from "./preferences.js";
 import { readTarget } from "./target.js";
@@ -17,7 +17,12 @@ const BOOT_FRESH_MS = 10 * 60_000;
 export const CHECKIN_FRESH_MS = 90_000;
 const RECONNECT_FRESH_MS = 5 * 60_000;
 // Why a server stopped, as its notebook says when it signs off (POST /_relay/unregister).
-export const STOP_REASONS = ["idle", "requested", "replaced", "runtime_limit", "tunnel_failed", "crashed", "terminated"];
+export const STOP_REASONS = ["idle", "requested", "browser_closed", "replaced", "runtime_limit", "tunnel_failed", "crashed", "terminated"];
+// Grace periods for "Disconnect Colab when browser closes":
+// 15 s after an explicit tab close (so F5 / reloads stay connected), or 75 s without any heartbeat.
+const PRESENCE_CLOSE_GRACE_MS = 15_000;
+const PRESENCE_STALE_MS = 75_000;
+const TAB_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
 export async function readState(db, k) {
   const row = await db.prepare("SELECT v FROM state WHERE k = ?1").bind(k).first();
@@ -123,6 +128,46 @@ export async function clearShutdown(db, target) {
   if (await shutdownRequested(db, target)) await db.prepare("DELETE FROM state WHERE k = 'shutdown'").run();
 }
 
+/** POST /v1/server/presence: records an open or closing website tab for optional auto-disconnect. */
+export async function recordPresence({ env, request }) {
+  const body = await readJsonObject(request, 1024);
+  const tabId = body.tab_id;
+  const state = body.state;
+  if (typeof tabId !== "string" || !TAB_ID.test(tabId)) throw badRequest("Invalid tab_id.");
+  if (state !== "open" && state !== "closed") throw badRequest('state must be "open" or "closed".');
+  const registered = await readTarget(env.DB);
+  if (!registered?.target) return json({ ok: true, tracked: false });
+  const now = Date.now();
+  const existing = await readState(env.DB, "browser_presence");
+  const tabs = existing?.target === registered.target && existing.tabs && typeof existing.tabs === "object" ? { ...existing.tabs } : {};
+  tabs[tabId] = { state, at: now };
+  const trimmed = Object.fromEntries(
+    Object.entries(tabs)
+      .filter(([, entry]) => entry && Number.isFinite(entry.at) && now - entry.at < 10 * 60_000)
+      .sort((a, b) => b[1].at - a[1].at)
+      .slice(0, 20),
+  );
+  await writeState(env.DB, "browser_presence", { target: registered.target, tabs: trimmed, seen: true });
+  return json({ ok: true, tracked: true });
+}
+
+export async function clearPresence(db) {
+  await db.prepare("DELETE FROM state WHERE k = 'browser_presence'").run();
+}
+
+function browserClosedShutdown(presence, target, now = Date.now()) {
+  if (!presence || !presence.seen || presence.target !== target || !presence.tabs || typeof presence.tabs !== "object") return false;
+  const entries = Object.values(presence.tabs).filter((e) => e && Number.isFinite(e.at));
+  if (!entries.length) return false;
+  let newestClosed = 0;
+  for (const entry of entries) {
+    if (entry.state === "open" && now - entry.at < PRESENCE_STALE_MS) return false;
+    if (entry.state === "closed" && entry.at > newestClosed) newestClosed = entry.at;
+  }
+  if (newestClosed && now - newestClosed < PRESENCE_CLOSE_GRACE_MS) return false;
+  return true;
+}
+
 /**
  * GET /_relay/command?target=…: what the Colab notebook should do next.
  */
@@ -137,24 +182,34 @@ export async function commandFor(db, env, target, { profileId = null, quant = nu
   if (!current) return { shutdown: false, reason: null, registered: false, idle_minutes, ...(known_fit ? { known_fit } : {}) };
   if (target && current.target !== target) return { shutdown: true, reason: "replaced", registered: false, idle_minutes };
   const stop_generations = [];
+  let lockHolder = null;
   if (activeGenerations.length && target && current.target === target) {
-    const holder = await readState(db, "gen_lock");
-    if (holder && activeGenerations.includes(holder.owner)) {
-      if (holder.stop || requested) stop_generations.push(holder.owner);
+    lockHolder = await readState(db, "gen_lock");
+    if (lockHolder && activeGenerations.includes(lockHolder.owner)) {
+      if (lockHolder.stop || requested) stop_generations.push(lockHolder.owner);
       else {
         const at = nowIso();
         await db
           .prepare("UPDATE state SET v = json_set(v, '$.heartbeat', ?1), updated_at = ?1 WHERE k = 'gen_lock' AND json_extract(v, '$.owner') = ?2")
-          .bind(at, holder.owner)
+          .bind(at, lockHolder.owner)
           .run()
           .catch(() => {});
       }
     }
   }
-  const images = requested ? {} : await imageCommand(db, current, target);
+  let autoClose = false;
+  if (!requested && preferences.disconnect_on_close === true && target && current.target === target && !activeGenerations.length) {
+    const [presence, holder] = await Promise.all([readState(db, "browser_presence"), lockHolder ? Promise.resolve(lockHolder) : readState(db, "gen_lock")]);
+    const lockActive = Boolean(holder && holder.heartbeat && Date.now() - Date.parse(holder.heartbeat) < 2 * 60_000);
+    if (!lockActive && browserClosedShutdown(presence, target)) autoClose = true;
+  }
+  const images = requested || autoClose ? {} : await imageCommand(db, current, target);
+  if (autoClose && images.job) autoClose = false;
+  const shutdown = requested || autoClose;
+  const reason = requested ? "requested" : autoClose ? "browser_closed" : null;
   return {
-    shutdown: requested,
-    reason: requested ? "requested" : null,
+    shutdown,
+    reason,
     registered: Boolean(target && current.target === target),
     idle_minutes,
     ...(stop_generations.length ? { stop_generations } : {}),

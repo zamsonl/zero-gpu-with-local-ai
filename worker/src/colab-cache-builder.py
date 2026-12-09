@@ -31,10 +31,10 @@ RANGE_WORKERS = 8
 RELEASE_BYTES = 32 * 1024 * 1024
 MODEL_NAME = "qwen3.8-hauhau"
 
-OLLAMA_VERSION = "0.40.11"
-OLLAMA_URL = "https://github.com/ollama/ollama/releases/download/v0.40.11/ollama-linux-amd64.tar.zst"
-OLLAMA_SIZE = 1508659610
-OLLAMA_SHA = "7bedab90dd122661be78798e9f0edf37fccf0cccf2699d2c58ea1a3afdc04b6d"
+OLLAMA_VERSION = "0.40.21"
+OLLAMA_URL = "https://github.com/ollama/ollama/releases/download/v0.40.21/ollama-linux-amd64.tar.zst"
+OLLAMA_SIZE = 1678084821
+OLLAMA_SHA = "cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b"
 
 CLOUDFLARED_VERSION = "2026.10.3"
 CLOUDFLARED_URL = "https://github.com/cloudflare/cloudflared/releases/download/2026.10.3/cloudflared-linux-amd64"
@@ -54,8 +54,54 @@ IMAGE_FILES = [
      913314512, "208dd43250e1e01467ba190572ae2e7107a7870ec1ff026bc65f791fa1e80e95"),
 ]
 
+QWEN4_DEFAULT_PARAMS = {
+    "draft_num_predict": 4,
+    "min_p": 0,
+    "presence_penalty": 0,
+    "repeat_penalty": 1,
+    "temperature": 1,
+    "top_k": 20,
+    "top_p": 0.95,
+}
+
 # Exact pinned profiles matching colab-server.py.
 PROFILES = {
+    "qwen4-q5": {
+        "label": "Qwen4 35B-A3B Q5_K_M (Colab A100 40 GB)",
+        "family": "qwen4exp",
+        "repo": "synthetic0x/Qwen4-35B-A3B-Heretic-GGUF",
+        "revision": "92d5a6c6dd014ae2b13dfb5a29a1e192dcf483f5",
+        "quant": "Q5_K_M",
+        "cache_id": "colab-cache-v2-qwen4-q5-92d5a6c6dd01",
+        "files": [
+            ("model", "Qwen4-35B-A3B-Heretic-Q5_K_M.gguf", "chat-model.gguf",
+             39557738208, "71b6b7ec78be533acae3a724298c07ade0d27ac3194b1c3c92a45e8659887cd2"),
+        ],
+    },
+    "qwen4-q6": {
+        "label": "Qwen4 35B-A3B Q6_K (Colab A100 80 GB)",
+        "family": "qwen4exp",
+        "repo": "synthetic0x/Qwen4-35B-A3B-Heretic-GGUF",
+        "revision": "92d5a6c6dd014ae2b13dfb5a29a1e192dcf483f5",
+        "quant": "Q6_K",
+        "cache_id": "colab-cache-v2-qwen4-q6-92d5a6c6dd01",
+        "files": [
+            ("model", "Qwen4-35B-A3B-Heretic-Q6_K.gguf", "chat-model.gguf",
+             51009597152, "9d289449d1b341f4863915445f3bc568593beefb156f49e8134e2a6f84e94812"),
+        ],
+    },
+    "qwen4-q4": {
+        "label": "Qwen4 35B-A3B Q4_K_M (Colab A100 40 GB / L4 24 GB)",
+        "family": "qwen4exp",
+        "repo": "synthetic0x/Qwen4-35B-A3B-Heretic-GGUF",
+        "revision": "92d5a6c6dd014ae2b13dfb5a29a1e192dcf483f5",
+        "quant": "Q4_K_M",
+        "cache_id": "colab-cache-v2-qwen4-q4-92d5a6c6dd01",
+        "files": [
+            ("model", "Qwen4-35B-A3B-Heretic-Q4_K_M.gguf", "chat-model.gguf",
+             36007915232, "412000bbbca3f164ba0912a88ee0b6e24758221f40274ca7c73871738c2276d5"),
+        ],
+    },
     "9b-q6": {
         "label": "Qwen 9B Q6_K (Colab Free T4 16 GB)",
         "repo": "HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive",
@@ -289,27 +335,46 @@ def download_verified(url, destination, expected_size, expected_sha, scratch_dir
     return destination
 
 
-def ollama_config_bytes(repo, quant, model_sha, projector_sha):
-    config = {"model_format": "gguf", "model_family": "qwen35", "model_families": ["qwen35"], "architecture": "amd64", "os": "linux"}
-    try:
-        req = urllib.request.Request(
-            f"https://huggingface.co/v2/{repo}/manifests/{quant}",
-            headers={"accept": "application/vnd.docker.distribution.manifest.v2+json", "user-agent": USER_AGENT},
-        )
-        with urllib.request.urlopen(req, timeout=30) as r:
-            manifest = json.loads(r.read())
-        blob_req = urllib.request.Request(
-            f"https://huggingface.co/v2/{repo}/blobs/{manifest['config']['digest']}",
-            headers={"user-agent": USER_AGENT},
-        )
-        with urllib.request.urlopen(blob_req, timeout=30) as r:
-            fetched = json.loads(r.read())
-        if isinstance(fetched, dict):
-            config = fetched
-    except Exception:
-        pass
+def ollama_config_bytes(repo, quant, model_sha, projector_sha=None, *, family="qwen35", params_sha=None):
+    if family == "qwen4exp":
+        config = {
+            "model_format": "gguf",
+            "model_family": "qwen4exp",
+            "model_families": ["qwen4exp"],
+            "model_type": "56.4B",
+            "file_type": quant,
+            "renderer": "qwen4",
+            "parser": "qwen4",
+            "requires": OLLAMA_VERSION,
+            "architecture": "amd64",
+            "os": "linux",
+        }
+    else:
+        config = {"model_format": "gguf", "model_family": "qwen35", "model_families": ["qwen35"], "architecture": "amd64", "os": "linux"}
+        try:
+            req = urllib.request.Request(
+                f"https://huggingface.co/v2/{repo}/manifests/{quant}",
+                headers={"accept": "application/vnd.docker.distribution.manifest.v2+json", "user-agent": USER_AGENT},
+            )
+            with urllib.request.urlopen(req, timeout=30) as r:
+                manifest = json.loads(r.read())
+            blob_req = urllib.request.Request(
+                f"https://huggingface.co/v2/{repo}/blobs/{manifest['config']['digest']}",
+                headers={"user-agent": USER_AGENT},
+            )
+            with urllib.request.urlopen(blob_req, timeout=30) as r:
+                fetched = json.loads(r.read())
+            if isinstance(fetched, dict):
+                config = fetched
+        except Exception:
+            pass
+    diff_ids = [f"sha256:{model_sha}"]
+    if projector_sha:
+        diff_ids.append(f"sha256:{projector_sha}")
+    if params_sha:
+        diff_ids.append(f"sha256:{params_sha}")
     config["file_type"] = quant
-    config["rootfs"] = {"type": "layers", "diff_ids": [f"sha256:{model_sha}", f"sha256:{projector_sha}"]}
+    config["rootfs"] = {"type": "layers", "diff_ids": diff_ids}
     return json.dumps(config, separators=(",", ":")).encode("utf-8")
 
 
@@ -405,20 +470,38 @@ def build_model_cache(cache_root, profile_key, scratch_dir):
         entries.append(entry)
         by_role[role] = entry
 
-    cfg_bytes = ollama_config_bytes(profile["repo"], profile["quant"], by_role["model"]["sha256"], by_role["projector"]["sha256"])
+    family = profile.get("family", "qwen35")
+    params_entry = None
+    if family == "qwen4exp":
+        params_bytes = json.dumps(QWEN4_DEFAULT_PARAMS, separators=(",", ":")).encode("utf-8")
+        params_sha = hashlib.sha256(params_bytes).hexdigest()
+        (model_dir / "params.json").write_bytes(params_bytes)
+        params_entry = {"role": "params", "path": "params.json", "size": len(params_bytes), "sha256": params_sha}
+        entries.append(params_entry)
+
+    projector_sha = by_role["projector"]["sha256"] if "projector" in by_role else None
+    cfg_bytes = ollama_config_bytes(
+        profile["repo"], profile["quant"], by_role["model"]["sha256"], projector_sha,
+        family=family, params_sha=params_entry["sha256"] if params_entry else None,
+    )
     cfg_sha = hashlib.sha256(cfg_bytes).hexdigest()
     cfg_path = model_dir / "config.json"
     cfg_path.write_bytes(cfg_bytes)
     entries.append({"role": "config", "path": "config.json", "size": len(cfg_bytes), "sha256": cfg_sha})
 
+    layers = [
+        {"mediaType": "application/vnd.ollama.image.model", "digest": f"sha256:{by_role['model']['sha256']}", "size": by_role["model"]["size"]},
+    ]
+    if "projector" in by_role:
+        layers.append({"mediaType": "application/vnd.ollama.image.projector", "digest": f"sha256:{by_role['projector']['sha256']}", "size": by_role["projector"]["size"]})
+    if params_entry:
+        layers.append({"mediaType": "application/vnd.ollama.image.params", "digest": f"sha256:{params_entry['sha256']}", "size": params_entry["size"]})
+
     ollama_manifest = {
         "schemaVersion": 2,
         "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
         "config": {"mediaType": "application/vnd.docker.container.image.v1+json", "digest": f"sha256:{cfg_sha}", "size": len(cfg_bytes)},
-        "layers": [
-            {"mediaType": "application/vnd.ollama.image.model", "digest": f"sha256:{by_role['model']['sha256']}", "size": by_role["model"]["size"]},
-            {"mediaType": "application/vnd.ollama.image.projector", "digest": f"sha256:{by_role['projector']['sha256']}", "size": by_role["projector"]["size"]},
-        ],
+        "layers": layers,
     }
     manifest_bytes = (json.dumps(ollama_manifest, indent=2) + "\n").encode("utf-8")
     manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()

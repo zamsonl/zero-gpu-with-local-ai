@@ -18,6 +18,7 @@ import { HttpError, readJsonObject, text } from "./http.js";
 import {
   BOOT_STAGES,
   STOP_REASONS,
+  clearPresence,
   clearShutdown,
   clearStop,
   commandFor,
@@ -166,7 +167,7 @@ async function register(request, env, config) {
   } else {
     await resetForNewServer(env.DB);
   }
-  await Promise.all([clearShutdown(env.DB, target), endBoot(env.DB, "colab"), clearStop(env.DB)]);
+  await Promise.all([clearShutdown(env.DB, target), endBoot(env.DB, "colab"), clearStop(env.DB), clearPresence(env.DB)]);
   if (profile_id) await rememberColabFit(env.DB, { profile_id, num_ctx, quant, vision, num_batch });
   return Response.json({ ok: true, target });
 }
