@@ -133,3 +133,17 @@ test('the banner says why the server stopped, in plain words, instead of the gen
   assert.equal(describeStop(null),null);assert.equal(describeStop({reason:'unknown'}),null);
   const f=fixture({initial:{server:'offline',host:'colab',last_stop:null}});assert(banner(f).includes("The model server isn't running"));
 });
+
+test('Ready status shows connected GPU, model name, author and quantization in pill and details panel',async()=>{
+  const f=fixture({initial:{server:'ready',host:'colab',gpu_name:'G4 (RTX PRO 6000 96GB)',model_name:'Qwen4 35B-A3B Uncensored',model_author:'OpenUncensored',model_size:'35B',quant:'Q8_0',num_ctx:262144,vision:true}});
+  const detail=f.nodes.get('status-detail').textContent;
+  assert(detail.includes('G4 (RTX PRO 6000 96GB)'),detail);
+  assert(detail.includes('Qwen4 35B-A3B Uncensored'),detail);
+  assert(detail.includes('by OpenUncensored'),detail);
+  assert(detail.includes('Q8_0'),detail);
+  await f.nodes.get('status-pill').fire('click');
+  const panelText=f.popover.textContent;
+  for(const expected of ['GPU','G4 (RTX PRO 6000 96GB)','Model','Qwen4 35B-A3B Uncensored','Author','OpenUncensored','Quant','Q8_0']){
+    assert(panelText.includes(expected),`Missing ${expected} in ${panelText}`);
+  }
+});

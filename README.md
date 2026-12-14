@@ -32,12 +32,14 @@ Both Quick Start and Advanced Setup auto-detect your Colab GPU VRAM and pick a m
 
 | Colab GPU | Plan | Advanced Setup (`PROFILE="auto"`) | Context |
 | --- | --- | --- | --- |
+| **G4 (96 GB)** | Colab Pro+ / AI Pro | **OpenUncensored Qwen4 35B-A3B `Q8_0`** (+ vision, ungated) | **Up to 256K** |
+| **A100 / H100 (80 GB)** | Colab Pro+ / Enterprise | **OpenUncensored Qwen4 35B-A3B `Q6_K`** (+ vision, ungated) | **Up to 256K** |
 | **A100 (40 GB)** | Google AI Pro / Colab Pro | **Orcarouter Qwen4 35B-A3B `Mix-31G`** (Ollama 0.40.21) | **Up to 256K** |
-| **A100 / H100 (80 GB)** | Colab Pro+ / Enterprise | **Orcarouter Qwen4 35B-A3B `Mix-33G`** (Ollama 0.40.21) | **Up to 256K** |
-| **L4 (24 GB)** | Google AI Pro / Colab Pro | Qwen3.8 27B Q4_K_P *(or `qwen4-q4` override)* | Up to 65K |
-| **T4 (16 GB)** | Free tier | Qwen3.5 9B Q6_K | Up to 32K |
+| **L4 (24 GB)** | Google AI Pro / Colab Pro | HauhauCS Qwen3.8 27B `Q4_K_P` (+ vision) | Up to 65K |
+| **T4 (16 GB)** | Free tier | HauhauCS Qwen3.5 9B `Q6_K` (+ vision) | Up to 32K |
+| **v5e-1 / v6e-1 TPU** | TPU runtime | Not supported (Ollama/GGUF require NVIDIA CUDA GPU) | — |
 
-If you are a student, **Google AI Pro** (~**RM 24/month** student price in Malaysia; check local pricing and eligibility) is a strong upgrade over free T4: you get **A100 40 GB** and **L4 24 GB** GPUs for **Orcarouter Qwen4 35B-A3B `Mix-31G`** (up to **256K context**), more Colab compute units, and 2 TB Google Drive space to keep models and Qwen-Image 2.1 cached persistently. *(Orcarouter's repo is gated on Hugging Face — click **Agree** once and save a free read `HF_TOKEN` in Colab Secrets for the first cache build; ungated `qwen4-q5` / `27b-q4` / `9b-q6` profiles are also built in.)*
+Advanced Setup displays your connected GPU, model name, author, and quantization directly in the website status pill and details panel. If you are a student, **Google AI Pro** (~**RM 24/month** student price in Malaysia; check local pricing and eligibility) is a strong upgrade over free T4: you get **G4 / A100 / L4** GPUs for **Qwen4 35B-A3B** (up to **256K context**), more Colab compute units, and 2 TB Google Drive space to keep models and Qwen-Image 2.1 cached persistently. *(Orcarouter's repo is gated on Hugging Face — click **Agree** once and save a free read `HF_TOKEN` in Colab Secrets for the first cache build; ungated G4/A100-80G `openuncensored-q8` / `openuncensored-q6` plus `qwen4-q5` / `27b-q4` / `9b-q6` profiles need no `HF_TOKEN`.)*
 
 ## Advanced Setup — full workspace, Drive cache & local coding
 

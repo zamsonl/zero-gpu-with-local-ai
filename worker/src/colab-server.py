@@ -18,8 +18,54 @@ DEFAULT_CACHE_DIR = "/content/drive/MyDrive/heretic-qwen-cache"
 
 # Pinned model profiles matching the Colab CPU cache builder (colab-cache-builder.py).
 PROFILES = {
+    "openuncensored-q8": {
+        "label": "OpenUncensored Qwen4 35B-A3B Q8_0",
+        "display_name": "Qwen4 35B-A3B Uncensored",
+        "author": "OpenUncensored",
+        "model_size": "35B",
+        "family": "qwen4exp",
+        "gated": False,
+        "has_projector": True,
+        "allow_host_engram": True,
+        "min_vram_gib": 62,
+        "min_ollama_version": "0.40.21",
+        "repo": "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF",
+        "revision": "81a0b3d826fcfb27cdc3a04ee91df94218a451d7",
+        "quant": "Q8_0",
+        "batch_size": 512,
+        "contexts": [262144, 196608, 163840, 131072, 98304, 81920, 65536, 49152, 32768],
+        "default_context": 262144,
+        "files": [
+            ("Qwen4-35B-A3B-Uncensored-Q8_0.gguf", "5bfd1e957ebb901c1737ba6253f1fa1aa4bf1047355a06c4903d48028eb3580f", 59402710592),
+            ("mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf", "b655d0bee61dd8c7832840d775fc184bf264d606412f1bf19967b5fd2416fead", 902822528),
+        ],
+    },
+    "openuncensored-q6": {
+        "label": "OpenUncensored Qwen4 35B-A3B Q6_K",
+        "display_name": "Qwen4 35B-A3B Uncensored",
+        "author": "OpenUncensored",
+        "model_size": "35B",
+        "family": "qwen4exp",
+        "gated": False,
+        "has_projector": True,
+        "allow_host_engram": True,
+        "min_vram_gib": 48,
+        "min_ollama_version": "0.40.21",
+        "repo": "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF",
+        "revision": "81a0b3d826fcfb27cdc3a04ee91df94218a451d7",
+        "quant": "Q6_K",
+        "batch_size": 256,
+        "contexts": [262144, 196608, 163840, 131072, 98304, 81920, 65536, 49152, 32768],
+        "default_context": 262144,
+        "files": [
+            ("Qwen4-35B-A3B-Uncensored-Q6_K.gguf", "ec86bd1014fd5b7fa216a745a90ccc67b9151f9e6be1cf022e2aa286f2e2db12", 51009596992),
+            ("mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf", "b655d0bee61dd8c7832840d775fc184bf264d606412f1bf19967b5fd2416fead", 902822528),
+        ],
+    },
     "orcarouter-31g": {
         "label": "Orcarouter Qwen4 35B-A3B Mix-31G",
+        "display_name": "Qwen4 35B-A3B Abliterated",
+        "author": "orcarouter",
         "model_size": "35B",
         "family": "qwen4exp",
         "gated": True,
@@ -39,6 +85,8 @@ PROFILES = {
     },
     "orcarouter-33g": {
         "label": "Orcarouter Qwen4 35B-A3B Mix-33G",
+        "display_name": "Qwen4 35B-A3B Abliterated",
+        "author": "orcarouter",
         "model_size": "35B",
         "family": "qwen4exp",
         "gated": True,
@@ -58,6 +106,8 @@ PROFILES = {
     },
     "qwen4-q5": {
         "label": "Qwen4 35B-A3B Q5_K_M",
+        "display_name": "Qwen4 35B-A3B Heretic",
+        "author": "synthetic0x",
         "model_size": "35B",
         "family": "qwen4exp",
         "has_projector": False,
@@ -76,6 +126,8 @@ PROFILES = {
     },
     "qwen4-q6": {
         "label": "Qwen4 35B-A3B Q6_K",
+        "display_name": "Qwen4 35B-A3B Heretic",
+        "author": "synthetic0x",
         "model_size": "35B",
         "family": "qwen4exp",
         "has_projector": False,
@@ -94,6 +146,8 @@ PROFILES = {
     },
     "qwen4-q4": {
         "label": "Qwen4 35B-A3B Q4_K_M",
+        "display_name": "Qwen4 35B-A3B Heretic",
+        "author": "synthetic0x",
         "model_size": "35B",
         "family": "qwen4exp",
         "has_projector": False,
@@ -112,6 +166,8 @@ PROFILES = {
     },
     "9b-q6": {
         "label": "Qwen 9B Q6_K",
+        "display_name": "Qwen3.5 9B Uncensored",
+        "author": "HauhauCS",
         "model_size": "9B",
         "family": "qwen35",
         "has_projector": True,
@@ -129,6 +185,8 @@ PROFILES = {
     },
     "27b-iq3": {
         "label": "Qwen 27B IQ3_M",
+        "display_name": "Qwen3.8 27B Uncensored",
+        "author": "HauhauCS",
         "model_size": "27B",
         "family": "qwen35",
         "has_projector": True,
@@ -146,6 +204,8 @@ PROFILES = {
     },
     "27b-q4": {
         "label": "Qwen 27B Q4_K_P",
+        "display_name": "Qwen3.8 27B Uncensored",
+        "author": "HauhauCS",
         "model_size": "27B",
         "family": "qwen35",
         "has_projector": True,
@@ -163,6 +223,8 @@ PROFILES = {
     },
     "27b-q5": {
         "label": "Qwen 27B Q5_K_P",
+        "display_name": "Qwen3.8 27B Uncensored",
+        "author": "HauhauCS",
         "model_size": "27B",
         "family": "qwen35",
         "has_projector": True,
@@ -181,8 +243,8 @@ PROFILES = {
 }
 
 config = {
-    "PROFILE": "auto",  # "auto" | "orcarouter-31g" | "orcarouter-33g" | "qwen4-q5" | "qwen4-q6" | "qwen4-q4" | "9b-q6" | "27b-q4" | "27b-q5"
-    "CONTEXT": None,  # None uses the selected profile's GPU-appropriate default max (up to 262144 on A100)
+    "PROFILE": "auto",  # "auto" | "openuncensored-q8" | "openuncensored-q6" | "orcarouter-31g" | "orcarouter-33g" | "qwen4-q5" | "qwen4-q6" | "qwen4-q4" | "9b-q6" | "27b-q4" | "27b-q5"
+    "CONTEXT": None,  # None uses the selected profile's GPU-appropriate default max (up to 262144 on A100/G4)
     "MODEL_DIR": "/content/ollama-models",
     "USE_DRIVE_CACHE": True,
     "CACHE_DIR": DEFAULT_CACHE_DIR,
@@ -244,10 +306,49 @@ def gpus():
         return []
 
 
+def detect_tpu():
+    """Return True when running inside a Google Colab TPU runtime (v5e-1 / v6e-1)."""
+    return bool(
+        os.environ.get("COLAB_TPU_ADDR")
+        or os.environ.get("TPU_NAME")
+        or os.environ.get("TPU_WORKER_ID")
+        or os.environ.get("JAX_PLATFORMS", "").strip().lower() == "tpu"
+        or os.path.exists("/dev/accel0")
+    )
+
+
+def format_gpu_name(machine):
+    """Format a compact, consistent display name for the attached Colab GPU."""
+    available_gib = sum(memory for _name, memory in machine) / 1024.0
+    raw_name = machine[0][0].strip() if machine else "GPU"
+    low = raw_name.lower()
+    if "rtx pro 6000" in low or ("blackwell" in low and available_gib >= 80):
+        base = "G4 (RTX PRO 6000 96GB)"
+    elif "h100" in low:
+        base = "H100 80GB"
+    elif "a100" in low:
+        base = "A100 80GB" if available_gib >= 60 else "A100 40GB"
+    elif "l4" in low:
+        base = "L4 24GB"
+    elif "t4" in low:
+        base = "T4 16GB"
+    else:
+        clean = re.sub(r"[^A-Za-z0-9 ._()+/-]+", "", raw_name).strip() or "GPU"
+        base = f"{clean} ({int(round(available_gib))}GB)"
+    if len(machine) > 1:
+        base = f"{len(machine)}x {base}"
+    return base[:80]
+
+
 def select_profile(machine, requested="auto", max_context=None):
     """Choose the best profile for the available Colab GPU VRAM, or validate an explicit override."""
     if not machine:
-        raise RuntimeError("No GPU found. In Colab, open Runtime → Change runtime type and select a GPU (T4, L4 or A100).")
+        if detect_tpu():
+            raise RuntimeError(
+                "Google Colab TPU detected (v5e-1 / v6e-1). Ollama and GGUF models require an NVIDIA CUDA GPU "
+                "and cannot run on TPUs. Open Runtime → Change runtime type and select G4, A100, L4, or T4 GPU."
+            )
+        raise RuntimeError("No GPU found. In Colab, open Runtime → Change runtime type and select a GPU (G4, A100, L4, or T4).")
     if requested != "auto" and requested not in PROFILES:
         valid = ", ".join(f"'{k}'" for k in ("auto", *PROFILES))
         raise ValueError(f"Choose PROFILE as one of: {valid}.")
@@ -258,8 +359,11 @@ def select_profile(machine, requested="auto", max_context=None):
     available_gib = available_bytes / (1024 ** 3)
 
     if requested == "auto":
-        if available_gib >= 55:
-            key = "orcarouter-33g"
+        if available_gib >= 80:
+            key = "openuncensored-q8"
+            auto_max_ctx = 262144
+        elif available_gib >= 55:
+            key = "openuncensored-q6"
             auto_max_ctx = 262144
         elif available_gib >= 30:
             key = "orcarouter-31g"
@@ -271,10 +375,10 @@ def select_profile(machine, requested="auto", max_context=None):
             key = "9b-q6"
             auto_max_ctx = 32768
         else:
-            raise RuntimeError(f"Only {available_gib:.1f} GiB GPU memory is free. Select a Colab GPU with at least 12 GiB VRAM (T4, L4 or A100).")
+            raise RuntimeError(f"Only {available_gib:.1f} GiB GPU memory is free. Select a Colab GPU with at least 12 GiB VRAM (G4, A100, L4, or T4).")
     else:
         key = requested
-        auto_max_ctx = 262144 if key in ("orcarouter-31g", "orcarouter-33g", "qwen4-q6", "qwen4-q4") and available_gib >= 30 else PROFILES[key]["default_context"]
+        auto_max_ctx = 262144 if key in ("openuncensored-q8", "openuncensored-q6", "orcarouter-31g", "orcarouter-33g", "qwen4-q6", "qwen4-q4") and available_gib >= 30 else PROFILES[key]["default_context"]
 
     profile = PROFILES[key]
     if profile.get("allow_host_engram"):
@@ -304,6 +408,7 @@ def select_profile(machine, requested="auto", max_context=None):
         "key": key,
         "contexts": contexts,
         "profile_id": profile_id,
+        "gpu_name": format_gpu_name(machine),
         "gpu_summary": ", ".join(f"{name} ({mem / 1024:.1f} GiB free)" for name, mem in machine),
     }
 
@@ -380,6 +485,9 @@ def configured_runtime(key, selected_profile=None, token=""):
         "QUANT": quant,
         "FALLBACK_QUANT": quant,
         "MODEL_SIZE": profile["model_size"],
+        "MODEL_DISPLAY_NAME": profile.get("display_name") or profile.get("label", ""),
+        "MODEL_AUTHOR": profile.get("author") or repo.split("/")[0],
+        "GPU_NAME": profile.get("gpu_name", ""),
         "MODEL_FAMILY": profile.get("family", "qwen35"),
         "HAS_PROJECTOR": profile.get("has_projector", True),
         "ALLOW_HOST_ENGRAM": profile.get("allow_host_engram", False),

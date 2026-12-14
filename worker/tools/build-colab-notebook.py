@@ -57,18 +57,20 @@ def notebook():
 Runs **Heretic Qwen** on Google Colab with persistent **Google Drive caching** (no redownloading models or Ollama on every new VM), automatic GPU profile selection, vision, web search, **Qwen-Image 2.1 Images mode**, live operational logs, website shutdown controls, and **local OpenCode coding agent** support.
 
 ### Automatic GPU profiles (`PROFILE = "auto"`)
-- **A100 (40 GB VRAM, Google AI Pro / Colab Pro)** → **Orcarouter Qwen4 35B-A3B Abliterated `Mix-31G`** (~30.9 GB, **up to 262,144 / 256K context**, batch 256, q8_0 KV; core MoE layers 100% on GPU, Engram lookup in Host RAM)
-- **A100 / H100 (80 GB VRAM)** → **Orcarouter Qwen4 35B-A3B Abliterated `Mix-33G`** (~33.1 GB, **up to 262,144 / 256K context**, batch 256, q8_0 KV)
-- **L4 (24 GB VRAM)** → **Qwen3.8 27B Q4_K_P**, up to 65K context, batch 256, q8_0 KV (or set `PROFILE = "qwen4-q4"` for ungated Qwen4 35B-A3B Q4_K_M)
-- **T4 (16 GB VRAM, free tier)** → **Qwen3.5 9B Q6_K**, up to 32K context, batch 128, q8_0 KV
-- You can also set `PROFILE` explicitly (`"orcarouter-31g"`, `"orcarouter-33g"`, `"qwen4-q5"`, `"qwen4-q6"`, `"qwen4-q4"`, `"27b-q5"`, `"27b-q4"`, `"27b-iq3"`, or `"9b-q6"`).
+- **G4 (96 GB VRAM — NVIDIA RTX PRO 6000 Blackwell)** → **OpenUncensored Qwen4 35B-A3B Uncensored `Q8_0`** (+ vision), **up to 262,144 / 256K context**, batch 512, q8_0 KV, ungated
+- **A100 / H100 (80 GB VRAM)** → **OpenUncensored Qwen4 35B-A3B Uncensored `Q6_K`** (+ vision), **up to 262,144 / 256K context**, batch 256, q8_0 KV, ungated
+- **A100 (40 GB VRAM, Google AI Pro / Colab Pro)** → **Orcarouter Qwen4 35B-A3B Abliterated `Mix-31G`** (~30.9 GB), **up to 262,144 / 256K context**, batch 256, q8_0 KV (core MoE layers 100% on GPU, Engram lookup in Host RAM)
+- **L4 (24 GB VRAM)** → **HauhauCS Qwen3.8 27B `Q4_K_P`** (+ vision), up to 65K context, batch 256, q8_0 KV (or set `PROFILE = "qwen4-q4"` for ungated Qwen4 35B-A3B `Q4_K_M`)
+- **T4 (16 GB VRAM, free tier)** → **HauhauCS Qwen3.5 9B `Q6_K`** (+ vision), up to 32K context, batch 128, q8_0 KV
+- **v5e-1 / v6e-1 TPU** → Not supported (Ollama and GGUF require NVIDIA CUDA GPUs; detected cleanly with a prompt to switch to G4, A100, L4, or T4).
+- You can also set `PROFILE` explicitly (`"openuncensored-q8"`, `"openuncensored-q6"`, `"orcarouter-31g"`, `"orcarouter-33g"`, `"qwen4-q5"`, `"qwen4-q6"`, `"qwen4-q4"`, `"27b-q5"`, `"27b-q4"`, `"27b-iq3"`, or `"9b-q6"`).
 
-> **Tip — Google AI Pro (student pricing ~RM 24/month):** Students can get **Google AI Pro** at student pricing (around **RM 24/month** in Malaysia; regional pricing and eligibility apply), unlocking **A100 (40 GB)** / **L4 (24 GB)** GPUs for **Orcarouter Qwen4 35B-A3B `Mix-31G`** (up to 256K context), more compute units, and 2 TB Google Drive storage for caching models persistently.
+> **Tip — Google AI Pro (student pricing ~RM 24/month):** Students can get **Google AI Pro** at student pricing (around **RM 24/month** in Malaysia; regional pricing and eligibility apply), unlocking **G4 / A100 / L4** GPUs for **Qwen4 35B-A3B** (up to 256K context), more compute units, and 2 TB Google Drive storage for caching models persistently.
 
 ### First-time setup
-1. **For Orcarouter Qwen4 (`orcarouter-31g` / `orcarouter-33g`, A100 default):** Open `huggingface.co/orcarouter/Qwen4-35B-A3B-abliterated-GGUF`, click **Agree** once, then add your Hugging Face read token as **`HF_TOKEN`** in Colab **Secrets** (key icon on the left) and turn on **Notebook access**. *(Only needed on the first download or cache build — once cached in Drive, future runs need no HF login. Or pick ungated `"qwen4-q5"` / `"27b-q4"` / `"9b-q6"`.)*
+1. **For Orcarouter Qwen4 (`orcarouter-31g`, A100 40 GB default):** Open `huggingface.co/orcarouter/Qwen4-35B-A3B-abliterated-GGUF`, click **Agree** once, then add your Hugging Face read token as **`HF_TOKEN`** in Colab **Secrets** (key icon on the left) and turn on **Notebook access**. *(Only needed on the first download or cache build — once cached in Drive, or when using ungated G4 / A100-80G / L4 / T4 profiles, future runs need no HF login.)*
 2. *(Optional, recommended)* Run **`heretic-qwen-colab-cache.ipynb`** once on a **free CPU runtime** to save Ollama `0.40.21`, `cloudflared`, and your chosen model(s) into Google Drive (`/content/drive/MyDrive/heretic-qwen-cache`). Every future GPU run reuses that cache automatically.
-3. Select a **GPU runtime** (`Runtime → Change runtime type`).
+3. Select an NVIDIA **GPU runtime** (`Runtime → Change runtime type → G4, A100, L4, or T4 GPU`).
 4. In Colab **Secrets** (the key icon in the left sidebar), add **`QWEN_RELAY_KEY`** with the same random `RELAY_KEY` you created in Cloudflare (`npx wrangler secret put RELAY_KEY`) and turn on **Notebook access**. Otherwise the server cell prompts in a hidden input.
 5. Choose **Runtime → Run all** (`Ctrl+F9`) and keep the tab open. Return to the website (or start the local OpenCode helper).
 
@@ -77,8 +79,8 @@ On clean shutdown (website **Shut down**, idle timeout, or optional **Disconnect
     configuration = """# Configure profile, context cap and Google Drive cache.
 COLAB_CONFIG = {
     "RELAY": __DEPLOYMENT_ORIGIN__,  # Your relay URL; asked interactively if blank.
-    "PROFILE": "auto",               # "auto" | "orcarouter-31g" | "orcarouter-33g" | "qwen4-q5" | "qwen4-q6" | "qwen4-q4" | "9b-q6" | "27b-q4" | "27b-q5"
-    "CONTEXT": None,                 # None = profile default max (up to 262144 on A100); or e.g. 65536, 131072, 196608, 262144
+    "PROFILE": "auto",               # "auto" | "openuncensored-q8" | "openuncensored-q6" | "orcarouter-31g" | "orcarouter-33g" | "qwen4-q5" | "qwen4-q6" | "qwen4-q4" | "9b-q6" | "27b-q4" | "27b-q5"
+    "CONTEXT": None,                 # None = profile default max (up to 262144 on A100/G4); or e.g. 65536, 131072, 196608, 262144
     "USE_DRIVE_CACHE": True,         # Mount Google Drive and reuse cached runtime/models if present.
     "CACHE_DIR": "/content/drive/MyDrive/heretic-qwen-cache",
     "CACHE_MODE": "auto",            # "auto" copies Drive files to local SSD for fast loading; or "symlink".
@@ -113,8 +115,10 @@ When you later start **`heretic-qwen-colab.ipynb`** on a GPU runtime, it mounts 
 
 ### Storage sizes
 - **Shared runtime** (Ollama `0.40.21` + `cloudflared`, stored once): **~3.7 GB**
+- **`"openuncensored-q8"`** (G4 96 GB default — OpenUncensored Qwen4 35B-A3B `Q8_0` + vision, up to 256K context; ungated): **+60.3 GB**
+- **`"openuncensored-q6"`** (A100 80 GB default — OpenUncensored Qwen4 35B-A3B `Q6_K` + vision, up to 256K context; ungated): **+51.9 GB**
 - **`"orcarouter-31g"`** (A100 40 GB default — Orcarouter Qwen4 35B-A3B Abliterated `Mix-31G`, up to 256K context; requires `HF_TOKEN`): **+30.9 GB**
-- **`"orcarouter-33g"`** (A100 80 GB default — Orcarouter Qwen4 35B-A3B Abliterated `Mix-33G`, up to 256K context; requires `HF_TOKEN`): **+33.1 GB**
+- **`"orcarouter-33g"`** (Orcarouter Qwen4 35B-A3B Abliterated `Mix-33G`, up to 256K context; requires `HF_TOKEN`): **+33.1 GB**
 - **`"qwen4-q5"`** (Ungated A100 40 GB override — synthetic0x Qwen4 35B-A3B Q5_K_M): **+39.6 GB**
 - **`"qwen4-q6"`** (Ungated A100 80 GB override — synthetic0x Qwen4 35B-A3B Q6_K): **+51.0 GB**
 - **`"qwen4-q4"`** (Ungated A100/L4 override — synthetic0x Qwen4 35B-A3B Q4_K_M): **+36.0 GB**
@@ -125,13 +129,13 @@ When you later start **`heretic-qwen-colab.ipynb`** on a GPU runtime, it mounts 
 
 > **Gated model note (`orcarouter-31g` / `orcarouter-33g`):** Click **Agree** once on `huggingface.co/orcarouter/Qwen4-35B-A3B-abliterated-GGUF` and add your Hugging Face read token as **`HF_TOKEN`** in Colab **Secrets** (key icon on the left, turn on **Notebook access**). Once saved into Drive here, future GPU sessions need no `HF_TOKEN` at all.
 
-> **Tip — Google AI Pro (student pricing ~RM 24/month):** Free Google Drive (15 GB) fits the shared runtime + `"9b-q6"`. To cache **Orcarouter Qwen4 35B-A3B (`orcarouter-31g`, 30.9 GB)** and run it on an **A100 40 GB** GPU with up to **256K context**, **Google AI Pro** (~RM 24/month student price in Malaysia; regional pricing and eligibility vary) includes 2 TB Google Drive storage alongside A100/L4 GPUs and more compute units.
+> **Tip — Google AI Pro (student pricing ~RM 24/month):** Free Google Drive (15 GB) fits the shared runtime + `"9b-q6"`. To cache **Orcarouter Qwen4 35B-A3B (`orcarouter-31g`, 30.9 GB)** or **OpenUncensored `Q6_K`/`Q8_0`** and run them on **G4 / A100 / L4** GPUs with up to **256K context**, **Google AI Pro** (~RM 24/month student price in Malaysia; regional pricing and eligibility vary) includes 2 TB Google Drive storage alongside better GPUs and more compute units.
 
 Re-running this notebook is safe and idempotent: already-verified files in Drive are skipped automatically, so you can add more profiles or image models later.
 """
     configuration = """# Choose which model profiles to save in Google Drive.
 CACHE_CONFIG = {
-    "PROFILES": ["orcarouter-31g"], # Any subset of: "orcarouter-31g", "orcarouter-33g", "qwen4-q5", "qwen4-q6", "qwen4-q4", "9b-q6", "27b-q4", "27b-q5", "27b-iq3"
+    "PROFILES": ["orcarouter-31g"], # Any subset of: "openuncensored-q8", "openuncensored-q6", "orcarouter-31g", "orcarouter-33g", "qwen4-q5", "qwen4-q6", "qwen4-q4", "9b-q6", "27b-q4", "27b-q5", "27b-iq3"
     "INCLUDE_IMAGES": False,  # Set True to also cache official Qwen-Image 2.1 (~18.2 GB)
     "CACHE_DIR": "/content/drive/MyDrive/heretic-qwen-cache",
 }

@@ -188,7 +188,7 @@ export class StatusView {
         "span",
         { class: "host-option-text" },
         h("span", { class: "host-option-title" }, "Open Google Colab"),
-        h("span", { class: "host-option-meta", text: "Auto GPU profile · T4 9B / L4 27B Q4 / A100 Qwen4 35B (up to 256K) · Google Drive cache" }),
+        h("span", { class: "host-option-meta", text: "Auto GPU profile · T4 9B / L4 27B / A100 & G4 Qwen4 35B (up to 256K) · Google Drive cache" }),
         h("span", {
           class: "host-option-note",
           text: "Press Runtime → Run all and keep the Colab tab open. Reuses your Google Drive model & runtime cache automatically.",
@@ -308,7 +308,13 @@ export class StatusView {
       this.#applyUrls({ colab: status.colab_url });
     }
     const info = describe(status, this.status.busyElsewhere);
-    const machine = info.tone === "ok" ? "Colab GPU" : null;
+    const liveMachine = [
+      status?.gpu_name,
+      status?.model_name,
+      status?.model_author ? `by ${status.model_author}` : null,
+      status?.quant,
+    ].filter(Boolean).join(" · ");
+    const machine = info.tone === "ok" ? (liveMachine || "Colab GPU") : null;
     const detail = info.detail || machine || "";
     this.pill.dataset.tone = info.tone;
     this.label.textContent = info.label;
@@ -472,7 +478,10 @@ export class StatusView {
     const info = describe(status, this.status.busyElsewhere);
     const rows = [];
     const size = status?.model_size ? ` · ${status.model_size}` : "";
-    rows.push(["Model", status?.quant ? `${this.modelLabel}${size} · ${status.quant}` : `${this.modelLabel}${size}`]);
+    if (status?.gpu_name) rows.push(["GPU", status.gpu_name]);
+    rows.push(["Model", status?.model_name || `${this.modelLabel}${size}`]);
+    if (status?.model_author) rows.push(["Author", status.model_author]);
+    if (status?.quant) rows.push(["Quant", status.quant]);
     if (["ready", "idle", "images"].includes(status?.server) && status?.num_ctx) {
       rows.push(["Context window", `${status.num_ctx.toLocaleString()} tokens${status.loaded_ctx && status.loaded_ctx !== status.num_ctx ? ` (loaded at ${status.loaded_ctx.toLocaleString()})` : ""}`]);
     }

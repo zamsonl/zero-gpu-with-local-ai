@@ -67,6 +67,34 @@ QWEN4_DEFAULT_PARAMS = {
 
 # Exact pinned profiles matching colab-server.py.
 PROFILES = {
+    "openuncensored-q8": {
+        "label": "OpenUncensored Qwen4 35B-A3B Uncensored Q8_0 (Colab G4 96 GB · up to 256K ctx + vision)",
+        "family": "qwen4exp",
+        "repo": "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF",
+        "revision": "81a0b3d826fcfb27cdc3a04ee91df94218a451d7",
+        "quant": "Q8_0",
+        "cache_id": "colab-cache-v2-openuncensored-q8-81a0b3d826fc",
+        "files": [
+            ("model", "Qwen4-35B-A3B-Uncensored-Q8_0.gguf", "chat-model.gguf",
+             59402710592, "5bfd1e957ebb901c1737ba6253f1fa1aa4bf1047355a06c4903d48028eb3580f"),
+            ("projector", "mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf", "chat-projector.gguf",
+             902822528, "b655d0bee61dd8c7832840d775fc184bf264d606412f1bf19967b5fd2416fead"),
+        ],
+    },
+    "openuncensored-q6": {
+        "label": "OpenUncensored Qwen4 35B-A3B Uncensored Q6_K (Colab A100 80 GB · up to 256K ctx + vision)",
+        "family": "qwen4exp",
+        "repo": "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF",
+        "revision": "81a0b3d826fcfb27cdc3a04ee91df94218a451d7",
+        "quant": "Q6_K",
+        "cache_id": "colab-cache-v2-openuncensored-q6-81a0b3d826fc",
+        "files": [
+            ("model", "Qwen4-35B-A3B-Uncensored-Q6_K.gguf", "chat-model.gguf",
+             51009596992, "ec86bd1014fd5b7fa216a745a90ccc67b9151f9e6be1cf022e2aa286f2e2db12"),
+            ("projector", "mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf", "chat-projector.gguf",
+             902822528, "b655d0bee61dd8c7832840d775fc184bf264d606412f1bf19967b5fd2416fead"),
+        ],
+    },
     "orcarouter-31g": {
         "label": "Orcarouter Qwen4 35B-A3B Abliterated Mix-31G (Colab A100 40 GB · up to 256K ctx)",
         "family": "qwen4exp",

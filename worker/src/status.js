@@ -25,9 +25,12 @@ function launchUrls(env, preferences) {
 }
 
 function describeServer(env, registered) {
-  const { host, numCtx, vision, quant, control } = serverInfo(env, registered);
+  const { host, gpuName, modelName, modelAuthor, numCtx, vision, quant, control } = serverInfo(env, registered);
   return {
     ...(validModelSize(registered?.model_size) ? { model_size: registered.model_size } : {}),
+    ...(gpuName ? { gpu_name: gpuName } : {}),
+    ...(modelName ? { model_name: modelName } : {}),
+    ...(modelAuthor ? { model_author: modelAuthor } : {}),
     num_ctx: numCtx,
     host,
     vision,

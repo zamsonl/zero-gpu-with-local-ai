@@ -33,6 +33,9 @@ CACHE_ID = __CACHE_ID__
 BATCH_SIZE = __BATCH_SIZE__
 PROFILE_ID = __PROFILE_ID__
 MODEL_SIZE = "27B"
+MODEL_DISPLAY_NAME = ""
+MODEL_AUTHOR = ""
+GPU_NAME = ""
 MODEL_FAMILY = "qwen35"
 HAS_PROJECTOR = True
 ALLOW_HOST_ENGRAM = False
@@ -1081,6 +1084,9 @@ def serve(context, vision, quant, url):
             "target": target,
             "host": RUNTIME_HOST,
             "model_size": MODEL_SIZE,
+            **({"gpu_name": GPU_NAME} if GPU_NAME else {}),
+            **({"model_name": MODEL_DISPLAY_NAME} if MODEL_DISPLAY_NAME else {}),
+            **({"model_author": MODEL_AUTHOR} if MODEL_AUTHOR else {}),
             "num_ctx": context,
             "num_batch": BATCH_SIZE,
             **({"profile_id": PROFILE_ID} if PROFILE_ID else {}),

@@ -72,14 +72,16 @@ To avoid redownloading Ollama, `cloudflared`, and multi-gigabyte model files eve
 1. Upload `notebooks/advanced/colab-cache.ipynb` (or download it from `/notebooks/heretic-qwen-colab-cache.ipynb` on your deployment) into Google Colab.
 2. Select a **free CPU runtime** (`Runtime → Change runtime type → CPU` — no GPU compute units needed).
 3. In `CACHE_CONFIG`, pick the profile(s) you plan to use:
-   - `"orcarouter-31g"` (+30.9 GB, **recommended default for Google AI Pro A100 40 GB**) — Orcarouter Qwen4 35B-A3B Abliterated `Mix-31G` (up to **256K context**, Ollama `0.40.21`; requires clicking **Agree** once on `huggingface.co/orcarouter/Qwen4-35B-A3B-abliterated-GGUF` and adding a read `HF_TOKEN` in Colab Secrets)
-   - `"orcarouter-33g"` (+33.1 GB) — Orcarouter Qwen4 35B-A3B Abliterated `Mix-33G` for A100 80 GB (up to **256K context**, requires `HF_TOKEN`)
-   - `"qwen4-q5"` (+39.6 GB) — ungated synthetic0x Qwen4 35B-A3B `Q5_K_M` for A100 40 GB (no `HF_TOKEN` needed)
-   - `"qwen4-q6"` (+51.0 GB) — ungated synthetic0x Qwen4 35B-A3B `Q6_K` for A100 80 GB
-   - `"qwen4-q4"` (+36.0 GB) — ungated synthetic0x Qwen4 35B-A3B `Q4_K_M` for A100 40 GB / L4 24 GB
+   - `"openuncensored-q8"` (+60.3 GB, **automatic on G4 96 GB**) — OpenUncensored Qwen4 35B-A3B `Q8_0` + BF16 vision (up to **256K context**, Ollama `0.40.21`, ungated)
+   - `"openuncensored-q6"` (+51.9 GB, **automatic on A100/H100 80 GB**) — OpenUncensored Qwen4 35B-A3B `Q6_K` + BF16 vision (up to **256K context**, ungated)
+   - `"orcarouter-31g"` (+30.9 GB, **automatic on Google AI Pro A100 40 GB**) — Orcarouter Qwen4 35B-A3B Abliterated `Mix-31G` (up to **256K context**, Ollama `0.40.21`; requires clicking **Agree** once on `huggingface.co/orcarouter/Qwen4-35B-A3B-abliterated-GGUF` and adding a read `HF_TOKEN` in Colab Secrets)
+   - `"orcarouter-33g"` (+33.1 GB) — Orcarouter Qwen4 35B-A3B Abliterated `Mix-33G` override (up to **256K context**, requires `HF_TOKEN`)
+   - `"qwen4-q5"` (+39.6 GB) — ungated synthetic0x Qwen4 35B-A3B `Q5_K_M` override for A100 40 GB (no `HF_TOKEN` needed)
+   - `"qwen4-q6"` (+51.0 GB) — ungated synthetic0x Qwen4 35B-A3B `Q6_K` override for A100 80 GB
+   - `"qwen4-q4"` (+36.0 GB) — ungated synthetic0x Qwen4 35B-A3B `Q4_K_M` override for A100 40 GB / L4 24 GB
    - `"9b-q6"` (+8.3 GB, fits free 15 GB Google Drive with the ~3.7 GB shared runtime) — for free T4 (16 GB)
-   - `"27b-q4"` (+18.9 GB) — Qwen3.8 27B `Q4_K_P` for L4 (24 GB)
-   - `"27b-q5"` (+21.2 GB) — Qwen3.8 27B `Q5_K_P` for A100
+   - `"27b-q4"` (+18.9 GB) — HauhauCS Qwen3.8 27B `Q4_K_P` for L4 (24 GB)
+   - `"27b-q5"` (+21.2 GB) — HauhauCS Qwen3.8 27B `Q5_K_P` override for A100
    - Set `"INCLUDE_IMAGES": True` (+18.2 GB) if you also want to cache official **Qwen-Image 2.1** for Images mode.
 4. Run all cells and authorize Google Drive access. The notebook downloads, SHA256-verifies, and saves everything under `/content/drive/MyDrive/heretic-qwen-cache`. Re-running is safe and skips already-verified files. Once cached in Drive, future GPU runs read straight from Drive and need no `HF_TOKEN`.
 
@@ -89,7 +91,7 @@ See `worker/COLAB_CACHE.md` for full cache layout details.
 
 1. Download the configured `heretic-qwen-colab.ipynb` from your deployment (or upload `notebooks/advanced/colab.ipynb` and set `RELAY` in `COLAB_CONFIG`).
 2. *(Optional)* Put your private Google Drive link for that Colab notebook in `COLAB_URL` inside `worker/wrangler.toml` and redeploy, so the website's **Start server** / **Open Colab** button jumps straight to your notebook.
-3. Choose a **GPU runtime** (`Runtime → Change runtime type → T4, L4, or A100 GPU`). With `PROFILE = "auto"`, the server automatically picks the right model and context cap for your GPU VRAM.
+3. Choose an NVIDIA **GPU runtime** (`Runtime → Change runtime type → G4, A100, L4, or T4 GPU` — v5e-1 / v6e-1 TPUs are not supported). With `PROFILE = "auto"`, the server automatically picks the right model and context cap for your GPU VRAM and shows the connected GPU, model name, author, and quantization on the website.
 4. In Colab **Secrets** (the key icon in the left sidebar), add **`QWEN_RELAY_KEY`** with your `RELAY_KEY` and enable **Notebook access** (otherwise the notebook prompts in a hidden input). If running `orcarouter-31g` / `orcarouter-33g` without an existing Drive cache, also add **`HF_TOKEN`** (after clicking **Agree** once on the Hugging Face repo page).
 5. Choose **Runtime → Run all** (`Ctrl+F9`) and keep the tab open. When Drive cache is present (`USE_DRIVE_CACHE = True`), it copies verified weights directly onto local Colab SSD and starts serving within minutes without redownloading.
 6. **Auto-disconnect when you close Chrome:** In the website, open **Settings → Server** and enable **Disconnect Colab when browser closes**. Around 20 seconds after all open tabs of your site close (while no reply or OpenCode task is active), Colab stops cleanly and automatically calls `google.colab.runtime.unassign()` (`UNASSIGN_ON_STOP = True`) to release your GPU runtime and stop using compute units. You can also click **Shut down** in the website at any time.

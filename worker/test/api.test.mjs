@@ -399,9 +399,9 @@ describe("open stack", () => {
 
     test("Colab advertises the actual smaller model and registered context", async () => {
       try {
-        const res=await call(open,"POST","/_relay/register",{body:{target:open.mock.url,host:"colab",num_ctx:32768,num_batch:128,quant:"Q6_K",model_size:"9B",vision:true,control:true},headers:withKey});
+        const res=await call(open,"POST","/_relay/register",{body:{target:open.mock.url,host:"colab",num_ctx:32768,num_batch:128,quant:"Q6_K",model_size:"9B",gpu_name:"T4 16GB",model_name:"Qwen3.5 9B Uncensored",model_author:"HauhauCS",vision:true,control:true},headers:withKey});
         assert.equal(res.status,200,res.text);
-        for(const path of ["/v1/config","/v1/status"]){const value=(await call(open,"GET",path)).json;assert.equal(value.model_size,"9B");assert.equal(value.num_ctx,32768);assert.equal(value.num_batch,128);}
+        for(const path of ["/v1/config","/v1/status"]){const value=(await call(open,"GET",path)).json;assert.equal(value.model_size,"9B");assert.equal(value.gpu_name,"T4 16GB");assert.equal(value.model_name,"Qwen3.5 9B Uncensored");assert.equal(value.model_author,"HauhauCS");assert.equal(value.num_ctx,32768);assert.equal(value.num_batch,128);}
         const chat=await createChat(open);await turn(open,chat.id,{content:"Colab smaller model",think:false});assert.equal(open.mock.lastChat().options.num_ctx,32768);assert.equal(open.mock.lastChat().options.num_batch,128);
       } finally {await register(open,open.mock.url);}
     });
@@ -412,6 +412,9 @@ describe("open stack", () => {
         [{ quant: "Q5 K P" }, "bad quant\n"],
         [{ control: 1 }, "bad control\n"],
         [{ model_size: "<script>" }, "bad model_size\n"],
+        [{ gpu_name: "<script>" }, "bad gpu_name\n"],
+        [{ model_name: "<script>" }, "bad model_name\n"],
+        [{ model_author: "<script>" }, "bad model_author\n"],
         [{ control_key: "short" }, "bad control_key\n"],
         [{ control_key: "G".repeat(64) }, "bad control_key\n"],
       ]) {

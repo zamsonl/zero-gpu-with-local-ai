@@ -88,11 +88,13 @@ export class Telemetry {
   }
 
   #renderBadge() {
-    const quant = this.#status.status?.quant;
-    const size = this.#status.status?.model_size || "Colab";
-    this.badge.textContent = quant ? `${size} · ${quant}` : size;
-    this.badge.title = quant ? `The Colab server runs ${size} at ${quant}` : "Google Colab server";
-    this.badge.hidden = !this.#status.status;
+    const s = this.#status.status;
+    const quant = s?.quant;
+    const size = s?.model_size || "Colab";
+    const infoParts = [s?.gpu_name, s?.model_name, s?.model_author ? `by ${s.model_author}` : null, quant].filter(Boolean);
+    this.badge.textContent = s?.gpu_name ? `${s.gpu_name.split(" (")[0]} · ${quant || size}` : (quant ? `${size} · ${quant}` : size);
+    this.badge.title = infoParts.length ? infoParts.join(" · ") : "Google Colab server";
+    this.badge.hidden = !s;
   }
 
   #renderMeters() {

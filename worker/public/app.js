@@ -450,9 +450,16 @@ async function openChat(id) {
 
 function syncWelcome() {
   const sizeLabel = document.getElementById("active-model-size");
-  if (sizeLabel) sizeLabel.textContent = `Qwen ${status.status?.model_size || "27B"}`;
+  const s = status.status;
+  if (sizeLabel) {
+    if (contextReady(s) && (s?.gpu_name || s?.model_name || s?.model_author)) {
+      sizeLabel.textContent = [s.model_name || `Qwen ${s.model_size || "27B"}`, s.quant, s.model_author ? `by ${s.model_author}` : null, s.gpu_name].filter(Boolean).join(" · ");
+    } else {
+      sizeLabel.textContent = `Qwen ${s?.model_size || "27B"}`;
+    }
+  }
   if (state.chat !== null || state.generation || isImagesRoute()) return;
-  thread.refreshEmpty({ modelSize: status.status?.model_size || "27B", numCtx: status.status?.num_ctx, active: contextReady(status.status) });
+  thread.refreshEmpty({ modelSize: s?.model_size || "27B", numCtx: s?.num_ctx, active: contextReady(s) });
 }
 
 /** The name people see; the internal model id never reaches the page. */

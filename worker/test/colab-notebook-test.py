@@ -60,20 +60,27 @@ class ColabNotebookTests(unittest.TestCase):
     def test_auto_profile_picks_model_by_colab_gpu_vram(self):
         select = self.adapter["select_profile"]
         t4 = select([("Tesla T4", 15109)], requested="auto")
-        self.assertEqual((t4["key"], t4["model_size"], t4["quant"], t4["contexts"][0], t4["batch_size"]), ("9b-q6", "9B", "Q6_K", 32768, 128))
+        self.assertEqual((t4["key"], t4["model_size"], t4["quant"], t4["contexts"][0], t4["batch_size"], t4["author"], t4["gpu_name"]), ("9b-q6", "9B", "Q6_K", 32768, 128, "HauhauCS", "T4 16GB"))
 
         l4 = select([("NVIDIA L4", 22700)], requested="auto")
-        self.assertEqual((l4["key"], l4["model_size"], l4["quant"], l4["contexts"][0], l4["batch_size"]), ("27b-q4", "27B", "Q4_K_P", 65536, 256))
+        self.assertEqual((l4["key"], l4["model_size"], l4["quant"], l4["contexts"][0], l4["batch_size"], l4["author"], l4["gpu_name"]), ("27b-q4", "27B", "Q4_K_P", 65536, 256, "HauhauCS", "L4 24GB"))
 
         a100_40 = select([("NVIDIA A100-SXM4-40GB", 40500)], requested="auto")
-        self.assertEqual((a100_40["key"], a100_40["model_size"], a100_40["quant"], a100_40["contexts"][0], a100_40["batch_size"]), ("orcarouter-31g", "35B", "Mix-31G", 262144, 256))
+        self.assertEqual((a100_40["key"], a100_40["model_size"], a100_40["quant"], a100_40["contexts"][0], a100_40["batch_size"], a100_40["author"], a100_40["gpu_name"]), ("orcarouter-31g", "35B", "Mix-31G", 262144, 256, "orcarouter", "A100 40GB"))
         self.assertEqual(a100_40["family"], "qwen4exp")
         self.assertTrue(a100_40["gated"])
         self.assertFalse(a100_40["has_projector"])
         self.assertTrue(a100_40["allow_host_engram"])
 
         a100_80 = select([("NVIDIA A100-SXM4-80GB", 81000)], requested="auto")
-        self.assertEqual((a100_80["key"], a100_80["model_size"], a100_80["quant"], a100_80["contexts"][0]), ("orcarouter-33g", "35B", "Mix-33G", 262144))
+        self.assertEqual((a100_80["key"], a100_80["model_size"], a100_80["quant"], a100_80["contexts"][0], a100_80["batch_size"], a100_80["author"], a100_80["gpu_name"]), ("openuncensored-q6", "35B", "Q6_K", 262144, 256, "OpenUncensored", "A100 80GB"))
+        self.assertTrue(a100_80["has_projector"])
+        self.assertFalse(a100_80["gated"])
+
+        g4_96 = select([("NVIDIA RTX PRO 6000 Blackwell Server Edition", 95000)], requested="auto")
+        self.assertEqual((g4_96["key"], g4_96["model_size"], g4_96["quant"], g4_96["contexts"][0], g4_96["batch_size"], g4_96["author"], g4_96["gpu_name"]), ("openuncensored-q8", "35B", "Q8_0", 262144, 512, "OpenUncensored", "G4 (RTX PRO 6000 96GB)"))
+        self.assertTrue(g4_96["has_projector"])
+        self.assertFalse(g4_96["gated"])
 
     def test_manual_profile_override_and_vram_preflight(self):
         select = self.adapter["select_profile"]
@@ -82,6 +89,9 @@ class ColabNotebookTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "No GPU found"):
             select([], requested="auto")
+        with patch.dict("os.environ", {"COLAB_TPU_ADDR": "grpc://10.0.0.2:8470"}):
+            with self.assertRaisesRegex(RuntimeError, r"TPU.*G4, A100, L4, or T4"):
+                select([], requested="auto")
         with self.assertRaisesRegex(RuntimeError, "cannot fit"):
             select([("Tesla T4", 15109)], requested="27b-q5")
         with self.assertRaisesRegex(RuntimeError, "cannot fit"):
@@ -106,6 +116,9 @@ class ColabNotebookTests(unittest.TestCase):
         registration = runtime["relay"].call_args_list[0].args[2]
         self.assertEqual(registration["host"], "colab")
         self.assertEqual(registration["model_size"], "35B")
+        self.assertEqual(registration["gpu_name"], "A100 40GB")
+        self.assertEqual(registration["model_name"], "Qwen4 35B-A3B Abliterated")
+        self.assertEqual(registration["model_author"], "orcarouter")
         self.assertEqual(registration["quant"], "Mix-31G")
         self.assertEqual(registration["num_ctx"], 262144)
         self.assertEqual(registration["num_batch"], 256)

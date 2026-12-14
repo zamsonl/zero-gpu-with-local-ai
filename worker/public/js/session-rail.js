@@ -176,8 +176,17 @@ export class SessionRail {
     }
     const panels = this.#panels;
     panels.model.replaceChildren(
-      h("div", { class: "session-model" }, h("strong", { text: snapshot.modelLabel || "Heretic Qwen" }), h("small", { text: `${server?.model_size || "27B"} Qwen${active && server.quant ? ` · ${server.quant}` : ""}` })),
-      h("dl", { class: "session-details" }, row("Host", active ? "Colab" : "Not connected"), row("Total context", active ? `${server.num_ctx.toLocaleString()} tokens` : "Pending connection"), row("Vision", active ? server.vision ? "On · attach pictures" : "Text and documents" : "Pending connection")));
+      h("div", { class: "session-model" }, h("strong", { text: active && server?.model_name ? server.model_name : (snapshot.modelLabel || "Heretic Qwen") }), h("small", { text: `${server?.model_size || "27B"} Qwen${active && server.quant ? ` · ${server.quant}` : ""}` })),
+      h(
+        "dl",
+        { class: "session-details" },
+        row("GPU", active ? (server?.gpu_name || "Colab") : "Not connected"),
+        ...(active && server?.model_author ? [row("Author", server.model_author)] : []),
+        ...(active && server?.quant ? [row("Quant", server.quant)] : []),
+        row("Total context", active ? `${server.num_ctx.toLocaleString()} tokens` : "Pending connection"),
+        row("Vision", active ? server.vision ? "On · attach pictures" : "Text and documents" : "Pending connection"),
+      ),
+    );
     panels.compact.textContent = snapshot.compacting ? "Compacting…" : "Compact";
     panels.compact.disabled = !context.canCompact;
     // CSP rejects style attributes; CSSOM writes keep the visible ratio exact.

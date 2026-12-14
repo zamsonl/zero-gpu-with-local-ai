@@ -36,8 +36,11 @@ import {
   readTarget,
   validBatch,
   validControlKey,
+  validGpuName,
   validInferenceTransport,
   validJobLegSeconds,
+  validModelAuthor,
+  validModelName,
   validModelSize,
   validProfileId,
   validWebKey,
@@ -126,6 +129,9 @@ async function register(request, env, config) {
     job_control,
     control_key,
     model_size,
+    gpu_name,
+    model_name,
+    model_author,
     web_key,
   } = fields;
   if (typeof target !== "string" || !config.targetPattern.test(target)) return text("bad target\n", 400);
@@ -135,6 +141,9 @@ async function register(request, env, config) {
   }
   if (vision != null && typeof vision !== "boolean") return text("bad vision\n", 400);
   if (model_size != null && !validModelSize(model_size)) return text("bad model_size\n", 400);
+  if (gpu_name != null && !validGpuName(gpu_name)) return text("bad gpu_name\n", 400);
+  if (model_name != null && !validModelName(model_name)) return text("bad model_name\n", 400);
+  if (model_author != null && !validModelAuthor(model_author)) return text("bad model_author\n", 400);
   if (quant != null && !(typeof quant === "string" && QUANT.test(quant))) return text("bad quant\n", 400);
   if (control != null && typeof control !== "boolean") return text("bad control\n", 400);
   if (mode != null && mode !== "chat" && mode !== "images") return text("bad mode\n", 400);
@@ -159,6 +168,9 @@ async function register(request, env, config) {
     job_control,
     control_key,
     model_size,
+    gpu_name,
+    model_name,
+    model_author,
     web_key,
   });
   if (mode === "images") {
