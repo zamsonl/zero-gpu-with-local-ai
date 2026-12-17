@@ -213,6 +213,12 @@ async function generate(writable, { db, lock, chat, userMessage, target, body, t
     const registered = await readTarget(db).catch(() => null);
     const toolOptions = {
       ...(registered?.web_key && registered.target === target ? { fetchImpl: notebookFetch(target, registered.web_key) } : {}),
+      directFetch: fetch,
+      searchKeys: {
+        tavily: env.TAVILY_API_KEY || "",
+        brave: env.BRAVE_SEARCH_KEY || "",
+        serper: env.SERPER_API_KEY || "",
+      },
       searchBase: env.WEB_SEARCH_BASE || null,
       pageRewrite: env.WEB_PAGE_REWRITE || null,
       selfOrigin,

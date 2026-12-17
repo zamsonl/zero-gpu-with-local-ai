@@ -314,5 +314,5 @@ test("DuckDuckGo's bot check on every try moves the search on to Bing", async ()
   const done = terminal(await call("POST", `/v1/chats/${id}/turn`, { content: "What is new?", think: false }));
   assert.equal(done.event, "done", JSON.stringify(done));
   assert.equal(done.message.stats.web.searches[0].source, "bing");
-  assert.deepEqual(stack.mock.webRequests().map((request) => request.path), ["/__web/html/", "/__web/lite/", "/__web/html/", "/__web/lite/", "/__web/search"]);
+  assert.deepEqual(stack.mock.webRequests().map((request) => request.path), ["/__web/html/", "/__web/lite/", "/__web/search"]);
 });

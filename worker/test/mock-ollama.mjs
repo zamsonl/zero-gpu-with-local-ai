@@ -291,7 +291,7 @@ class MockOllama {
         : `<div class="result results_links results_links_deep ${item.ad ? "result--ad" : "web-result"} "><h2 class="result__title"><a rel="nofollow" class="result__a" href="${item.href}">${item.title}</a></h2><a class="result__snippet" href="${item.href}">${item.snippet}</a></div>`).join("\n");
       return res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<html><body>${lite ? "<table>" + html + "</table>" : html}</body></html>`);
     }
-    if (pathname === "/__web/search") {
+    if (pathname === "/__web/search" || pathname === "/__web/rss/search") {
       if (b.webSearch === "fail") return res.writeHead(503, { "content-type": "text/plain" }).end("busy");
       const q = params.get("q") ?? "";
       const items = b.webSearch === "empty" ? [] : [

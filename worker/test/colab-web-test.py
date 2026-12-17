@@ -120,6 +120,8 @@ class WebRouteTest(unittest.TestCase):
         self.assertEqual(data, b"<p>hello POST</p>")
         self.assertEqual(Site.seen[1]["body"], "q=kuala+lumpur&kl=wt-wt")
         self.assertEqual(Site.seen[1]["headers"]["Content-Type"], "application/x-www-form-urlencoded")
+        self.fetch("http://en.wikipedia.org/w/api.php?action=query", accept="application/json")
+        self.assertTrue(Site.seen[2]["headers"]["User-Agent"].startswith("HereticQwenRelay/1.0"))
 
     def test_redirects_are_returned_or_followed_within_the_limit_and_checked(self):
         answer, data, _, _ = self.fetch("http://news.example/hop/0")

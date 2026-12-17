@@ -36,6 +36,7 @@ WEB_TIMEOUT_S = 10
 WEB_DEADLINE_S = 9
 WEB_MAX_REDIRECTS = 3
 _WEB_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+_WEB_WIKI_USER_AGENT = "HereticQwenRelay/1.0 (https://github.com/zamsonl/zero-gpu-with-local-ai)"
 
 
 class WebRefused(Exception):
@@ -115,7 +116,8 @@ def web_fetch(url, method="GET", form=None, accept="*/*", follow=False, resolve=
         scheme, host, port, path = _web_target(url)
         address = resolve(host, port)
         connection = (_WebHTTPSConnection if scheme == "https" else _WebHTTPConnection)(host, address, port, left())
-        headers = {"User-Agent": _WEB_USER_AGENT, "Accept": accept, "Accept-Language": "en-US,en;q=0.8", "Accept-Encoding": "identity"}
+        ua = _WEB_WIKI_USER_AGENT if host.lower().endswith(("wikipedia.org", "wikimedia.org", "wikidata.org")) else _WEB_USER_AGENT
+        headers = {"User-Agent": ua, "Accept": accept, "Accept-Language": "en-US,en;q=0.8", "Accept-Encoding": "identity"}
         body = None
         if method == "POST":
             body = (form or "").encode("utf-8")

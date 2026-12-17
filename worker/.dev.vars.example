@@ -1,1 +1,5 @@
 RELAY_KEY="REPLACE_WITH_YOUR_OWN_LONG_RANDOM_DEVELOPMENT_KEY"
+# Optional search API keys (at most one needed; keyless search runs automatically if unset):
+# TAVILY_API_KEY=""
+# BRAVE_SEARCH_KEY=""
+# SERPER_API_KEY=""

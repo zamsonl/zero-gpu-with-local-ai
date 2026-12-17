@@ -64,27 +64,37 @@ test("Wikipedia results: article links, highlighting stripped, entities decoded"
   assert.throws(() => parseWikipedia({ error: "x" }), WebToolError);
 });
 
-test("search falls back to Bing, then Wikipedia, when DuckDuckGo and Bing fail or find nothing, and counts every request", async () => {
+test("search falls back to Bing, Google News, then Wikipedia, and counts every request", async () => {
   for (const bing of [new Response("busy", { status: 503 }), new Response("<rss><channel></channel></rss>", { headers: { "content-type": "text/xml" } }), new TypeError("network")]) {
     const seen = [];
     let spent = 0;
     const found = await webSearch("Colab GPU quota", {
-      fetchImpl: fakeFetch((url) => (url.startsWith("https://www.bing.com/search?format=rss&q=Colab%20GPU%20quota") ? bing : Response.json({ query: { search: [{ title: "Colab", snippet: "cloud notebook" }] } })), seen),
+      fetchImpl: fakeFetch((url) => {
+        if (url.includes("/search?format=rss")) return bing;
+        if (url.includes("/rss/search")) return new Response("<rss><channel></channel></rss>", { headers: { "content-type": "text/xml" } });
+        return Response.json({ query: { search: [{ title: "Colab", snippet: "cloud notebook" }] } });
+      }, seen),
       spend: () => spent++,
     });
     assert.equal(found.source, "wikipedia");
     assert.deepEqual(found.results, [{ title: "Colab", url: "https://en.wikipedia.org/wiki/Colab", snippet: "cloud notebook" }]);
-    // DuckDuckGo (its page, its lite page, both again), Bing as is, Bing with the market fixed, then Wikipedia.
-    assert.equal(seen.length, 7);
-    assert.equal(spent, 7);
-    assert.deepEqual(seen.slice(0, 4).map(({ url }) => url), ["https://html.duckduckgo.com/html/", "https://lite.duckduckgo.com/lite/", "https://html.duckduckgo.com/html/", "https://lite.duckduckgo.com/lite/"]);
+    // DuckDuckGo (html, lite), Bing RSS (as-is, en-US), Google News RSS, then Wikipedia.
+    assert.equal(seen.length, 6);
+    assert.equal(spent, 6);
+    assert.deepEqual(seen.slice(0, 2).map(({ url }) => url), ["https://html.duckduckgo.com/html/", "https://lite.duckduckgo.com/lite/"]);
     assert.equal(seen[0].init.method, "POST");
     assert.equal(seen[0].init.body, "q=Colab%20GPU%20quota&b=&kl=wt-wt");
     assert.equal(seen[0].init.headers["content-type"], "application/x-www-form-urlencoded");
-    assert.equal(seen[5].url, "https://www.bing.com/search?format=rss&q=Colab%20GPU%20quota&setlang=en-US&cc=US&mkt=en-US");
-    assert(seen[6].url.startsWith("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch=Colab%20GPU%20quota"));
-    for (const { init } of seen) {
+    assert.equal(seen[3].url, "https://www.bing.com/search?format=rss&q=Colab%20GPU%20quota&setlang=en-US&cc=US&mkt=en-US");
+    assert(seen[4].url.startsWith("https://news.google.com/rss/search?q=Colab%20GPU%20quota"));
+    assert(seen[5].url.startsWith("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch=Colab%20GPU%20quota"));
+    for (const { init } of seen.slice(0, 4)) {
       assert.match(init.headers["user-agent"], /^Mozilla\/5\.0 .*Chrome\//);
+    }
+    for (const { init } of seen.slice(4)) {
+      assert.match(init.headers["user-agent"], /^HereticQwenRelay\/1\.0/);
+    }
+    for (const { init } of seen) {
       assert(!Object.keys(init.headers).some((name) => /cookie|authorization/i.test(name)), "No cookies or keys are ever sent");
     }
   }
@@ -98,10 +108,54 @@ test("search falls back to Bing, then Wikipedia, when DuckDuckGo and Bing fail o
   assert.equal(asked.filter(({ url }) => url.includes("bing.com")).length, 2);
   assert.equal(retried.source, "bing");
   assert.equal(retried.results[0].title, "Qwen3 model release & ready");
-  // WEB_SEARCH_BASE replaces both origins (tests only).
+  // Google News RSS rescues current queries when DDG/Bing fail or return nothing.
+  const gnews = await webSearch("rust release", {
+    fetchImpl: fakeFetch((url) => url.includes("news.google.com/rss/search")
+      ? new Response(BING_FIXTURE, { headers: { "content-type": "text/xml; charset=utf-8" } })
+      : new Response("busy", { status: 503 })),
+  });
+  assert.equal(gnews.source, "google_news");
+  assert.equal(gnews.results[0].title, "Rust 1.91 is out & ready");
+  // WEB_SEARCH_BASE replaces all keyless origins (tests only).
   const seen = [];
   await webSearch("x", { base: "http://127.0.0.1:9/__web", fetchImpl: fakeFetch(() => new Response("", { status: 500 }), seen) }).catch(() => {});
-  assert.deepEqual(seen.map(({ url }) => url.split("?")[0]), ["http://127.0.0.1:9/__web/html/", "http://127.0.0.1:9/__web/lite/", "http://127.0.0.1:9/__web/html/", "http://127.0.0.1:9/__web/lite/", "http://127.0.0.1:9/__web/search", "http://127.0.0.1:9/__web/search", "http://127.0.0.1:9/__web/w/api.php"]);
+  assert.deepEqual(seen.map(({ url }) => url.split("?")[0]), ["http://127.0.0.1:9/__web/html/", "http://127.0.0.1:9/__web/lite/", "http://127.0.0.1:9/__web/search", "http://127.0.0.1:9/__web/search", "http://127.0.0.1:9/__web/rss/search", "http://127.0.0.1:9/__web/w/api.php"]);
+});
+
+test("search uses optional Search API keys (Tavily, Brave, Serper) when provided and falls back on error", async () => {
+  const tavilySeen = [];
+  const t = await webSearch("qwen4 benchmark", {
+    searchKeys: { tavily: "tvly-secret", brave: "bsa-secret" },
+    directFetch: fakeFetch(() => Response.json({ results: [{ url: "https://example.com/qwen4", title: "Qwen4 Benchmarks", content: "Details &amp; numbers" }] }), tavilySeen),
+    fetchImpl: () => { throw new Error("should not call keyless chain when API succeeds"); },
+  });
+  assert.equal(t.source, "tavily");
+  assert.deepEqual(t.results, [{ title: "Qwen4 Benchmarks", url: "https://example.com/qwen4", snippet: "Details & numbers" }]);
+  assert.equal(tavilySeen[0].init.headers.authorization, "Bearer tvly-secret");
+
+  const braveSeen = [];
+  const b = await webSearch("qwen4 benchmark", {
+    searchKeys: { brave: "bsa-secret" },
+    directFetch: fakeFetch(() => Response.json({ web: { results: [{ url: "https://brave.example/q4", title: "Brave Result", description: "Fast summary" }] } }), braveSeen),
+  });
+  assert.equal(b.source, "brave");
+  assert.equal(braveSeen[0].init.headers["x-subscription-token"], "bsa-secret");
+
+  const serperSeen = [];
+  const s = await webSearch("qwen4 benchmark", {
+    searchKeys: { serper: "serper-secret" },
+    directFetch: fakeFetch(() => Response.json({ organic: [{ link: "https://serper.example/q4", title: "Serper Result", snippet: "Google result" }] }), serperSeen),
+  });
+  assert.equal(s.source, "serper");
+  assert.equal(serperSeen[0].init.headers["x-api-key"], "serper-secret");
+
+  // API 429 rate-limit falls back cleanly to keyless search without throwing or leaking keys.
+  const fallback = await webSearch("rust release", {
+    searchKeys: { tavily: "tvly-secret" },
+    directFetch: fakeFetch((url) => url.includes("api.tavily.com") ? new Response("rate limited", { status: 429 }) : new Response("busy", { status: 503 })),
+    fetchImpl: fakeFetch(() => new Response(BING_FIXTURE, { headers: { "content-type": "text/xml" } })),
+  });
+  assert.equal(fallback.source, "bing");
 });
 
 test("search: both backends failing is a tool error; a spent budget and Stop are not swallowed", async () => {

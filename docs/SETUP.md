@@ -61,6 +61,8 @@ The configure command writes ignored `client/agent/deployment.local.json`, rebui
 
 For local development, copy `worker/.dev.vars.example` to `worker/.dev.vars` and use only your own development secrets. That file is ignored and should never be committed.
 
+*(Optional)* Web search works keyless out of the box (falling back through DuckDuckGo, Bing RSS, Google News RSS, and Wikipedia), and if search engines rate-limit shared cloud IPs you can set any one of `TAVILY_API_KEY`, `BRAVE_SEARCH_KEY`, or `SERPER_API_KEY` via `npx wrangler secret put` for full-web search results.
+
 ## Open your advanced workspace
 
 Open `https://YOUR-WORKER.workers.dev/connect.html` on your own deployment (when using `AUTH_MODE="key"`). Enter the **RELAY_KEY** you created in section 1. The page checks the key, saves it in this browser and opens your workspace.
