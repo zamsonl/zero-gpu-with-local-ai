@@ -207,6 +207,16 @@ class CacheTests(unittest.TestCase):
         with self.assertRaisesRegex(C.CacheError, "version mismatch"):
             C.install_cached_runtime(cache, self.base / "other-runtime", ollama_version="new-version")
 
+    def test_runtime_cache_minimum_ollama_version(self):
+        # Minimum version check accepts newer runtime (e.g. 0.40.22 >= 0.40.21) and rejects older (0.40.11 < 0.40.21).
+        self.meta["runtime"]["ollama"]["version"] = "0.40.22"
+        self.save()
+        found = C.discover_runtime_cache(self.base / "inputs", min_ollama_version="0.40.21")
+        self.assertIsNotNone(found)
+        self.meta["runtime"]["ollama"]["version"] = "0.40.11"
+        self.save()
+        self.assertIsNone(C.discover_runtime_cache(self.base / "inputs", min_ollama_version="0.40.21"))
+
     def test_runtime_archive_valid_internal_symlink_and_hardlink(self):
         self.require_symlinks()
         runtime = self.meta["runtime"]["ollama"]

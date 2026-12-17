@@ -72,9 +72,9 @@ To avoid redownloading Ollama, `cloudflared`, and multi-gigabyte model files eve
 1. Upload `notebooks/advanced/colab-cache.ipynb` (or download it from `/notebooks/heretic-qwen-colab-cache.ipynb` on your deployment) into Google Colab.
 2. Select a **free CPU runtime** (`Runtime → Change runtime type → CPU` — no GPU compute units needed).
 3. In `CACHE_CONFIG`, pick the profile(s) you plan to use:
-   - `"openuncensored-q8"` (+60.3 GB, **automatic on G4 96 GB**) — OpenUncensored Qwen4 35B-A3B `Q8_0` + BF16 vision (up to **256K context**, Ollama `0.40.21`, ungated)
+   - `"openuncensored-q8"` (+60.3 GB, **automatic on G4 96 GB**) — OpenUncensored Qwen4 35B-A3B `Q8_0` + BF16 vision (up to **256K context**, Ollama `0.40.22` / `>= 0.40.21`, ungated)
    - `"openuncensored-q6"` (+51.9 GB, **automatic on A100/H100 80 GB**) — OpenUncensored Qwen4 35B-A3B `Q6_K` + BF16 vision (up to **256K context**, ungated)
-   - `"orcarouter-31g"` (+30.9 GB, **automatic on Google AI Pro A100 40 GB**) — Orcarouter Qwen4 35B-A3B Abliterated `Mix-31G` (up to **256K context**, Ollama `0.40.21`; requires clicking **Agree** once on `huggingface.co/orcarouter/Qwen4-35B-A3B-abliterated-GGUF` and adding a read `HF_TOKEN` in Colab Secrets)
+   - `"orcarouter-31g"` (+30.9 GB, **automatic on Google AI Pro A100 40 GB**) — Orcarouter Qwen4 35B-A3B Abliterated `Mix-31G` (up to **256K context**, Ollama `0.40.22` / `>= 0.40.21`; requires clicking **Agree** once on `huggingface.co/orcarouter/Qwen4-35B-A3B-abliterated-GGUF` and adding a read `HF_TOKEN` in Colab Secrets)
    - `"orcarouter-33g"` (+33.1 GB) — Orcarouter Qwen4 35B-A3B Abliterated `Mix-33G` override (up to **256K context**, requires `HF_TOKEN`)
    - `"qwen4-q5"` (+39.6 GB) — ungated synthetic0x Qwen4 35B-A3B `Q5_K_M` override for A100 40 GB (no `HF_TOKEN` needed)
    - `"qwen4-q6"` (+51.0 GB) — ungated synthetic0x Qwen4 35B-A3B `Q6_K` override for A100 80 GB

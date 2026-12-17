@@ -2,7 +2,7 @@
 
 Builds a verified persistent cache in Google Drive (Colab's equivalent of a Kaggle Dataset),
 using the same schema-1 cache format validated by colab-cache.py:
-  <CACHE_DIR>/runtime/runtime.json        (shared Ollama 0.40.21 tar + cloudflared 2026.10.3)
+  <CACHE_DIR>/runtime/runtime.json        (shared Ollama 0.40.22 tar + cloudflared 2026.10.3)
   <CACHE_DIR>/models/<profile>/cache.json (per-profile GGUF + optional projector/params + Ollama manifest)
   <CACHE_DIR>/images/images.json          (optional official Comfy-Org Qwen-Image 2.1 files)
 
@@ -32,10 +32,10 @@ RANGE_WORKERS = 8
 RELEASE_BYTES = 32 * 1024 * 1024
 MODEL_NAME = "qwen3.8-hauhau"
 
-OLLAMA_VERSION = "0.40.21"
-OLLAMA_URL = "https://github.com/ollama/ollama/releases/download/v0.40.21/ollama-linux-amd64.tar.zst"
-OLLAMA_SIZE = 1678084821
-OLLAMA_SHA = "cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b"
+OLLAMA_VERSION = "0.40.22"
+OLLAMA_URL = "https://github.com/ollama/ollama/releases/download/v0.40.22/ollama-linux-amd64.tar.zst"
+OLLAMA_SIZE = 1681162041
+OLLAMA_SHA = "6145ff43ff5238ad5ff4ddec271f45ab87e6f068dd6be8c288b95417e78c4bc2"
 
 CLOUDFLARED_VERSION = "2026.10.3"
 CLOUDFLARED_URL = "https://github.com/cloudflare/cloudflared/releases/download/2026.10.3/cloudflared-linux-amd64"
@@ -442,7 +442,7 @@ def ollama_config_bytes(repo, quant, model_sha, projector_sha=None, *, family="q
             "file_type": quant,
             "renderer": "qwen4",
             "parser": "qwen4",
-            "requires": OLLAMA_VERSION,
+            "requires": "0.40.21",
             "architecture": "amd64",
             "os": "linux",
         }

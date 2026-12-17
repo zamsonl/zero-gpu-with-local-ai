@@ -27,6 +27,10 @@ _CACHE_COPY_BLOCK = 4 * 1024 * 1024
 _CACHE_RELEASE_BYTES = 32 * 1024 * 1024
 
 
+def _version_tuple(version):
+    return tuple(int(part) for part in re.findall(r"\d+", str(version or "")))
+
+
 def _cache_release_written(handle, offset, length):
     """Flush written copy bytes to disk and drop them from Linux page cache (best effort)."""
     if length <= 0:
@@ -181,7 +185,7 @@ def discover_cache(input_root="/content/drive/MyDrive/heretic-qwen-cache", *, re
     return None
 
 
-def validate_runtime_cache(cache, *, ollama_version=None, cloudflared_version=None):
+def validate_runtime_cache(cache, *, ollama_version=None, min_ollama_version=None, cloudflared_version=None):
     runtime = cache["manifest"].get("runtime")
     if not isinstance(runtime, dict) or runtime.get("platform") != "linux-amd64":
         raise CacheError("unsupported cached runtime platform")
@@ -192,12 +196,14 @@ def validate_runtime_cache(cache, *, ollama_version=None, cloudflared_version=No
             raise CacheError("cached runtime version missing")
         if expected_version is not None and entry["version"] != expected_version:
             raise CacheError("cached runtime version mismatch")
+        if name == "ollama" and min_ollama_version is not None and _version_tuple(entry["version"]) < _version_tuple(min_ollama_version):
+            raise CacheError("cached runtime version too old")
         components[name] = _cache_file(cache, entry)
     executable = _cache_relative(runtime["ollama"].get("executable"))
     return components, executable
 
 
-def discover_runtime_cache(input_root="/content/drive/MyDrive/heretic-qwen-cache", *, ollama_version=None, cloudflared_version=None, max_depth=3):
+def discover_runtime_cache(input_root="/content/drive/MyDrive/heretic-qwen-cache", *, ollama_version=None, min_ollama_version=None, cloudflared_version=None, max_depth=3):
     """Find a valid runtime cache (standalone runtime.json or bundled cache.json)."""
     for filename in ("runtime.json", "cache.json"):
         for directory, files in _walk_cache_dirs(input_root, max_depth):
@@ -205,7 +211,7 @@ def discover_runtime_cache(input_root="/content/drive/MyDrive/heretic-qwen-cache
                 continue
             try:
                 cache = _load_cache_json(directory, filename)
-                validate_runtime_cache(cache, ollama_version=ollama_version, cloudflared_version=cloudflared_version)
+                validate_runtime_cache(cache, ollama_version=ollama_version, min_ollama_version=min_ollama_version, cloudflared_version=cloudflared_version)
                 return cache
             except (CacheError, OSError, ValueError, TypeError):
                 continue
@@ -321,9 +327,9 @@ def stage_cached_model(cache, writable_models, *, copy_blobs=False, on_progress=
         raise
 
 
-def install_cached_runtime(cache, writable_runtime, *, ollama_version=None, cloudflared_version=None):
+def install_cached_runtime(cache, writable_runtime, *, ollama_version=None, min_ollama_version=None, cloudflared_version=None):
     """Extract the cached runtime locally and return absolute {ollama, cloudflared} paths."""
-    components, executable = validate_runtime_cache(cache, ollama_version=ollama_version, cloudflared_version=cloudflared_version)
+    components, executable = validate_runtime_cache(cache, ollama_version=ollama_version, min_ollama_version=min_ollama_version, cloudflared_version=cloudflared_version)
     writable_runtime = _cache_output_root(cache, writable_runtime)
     os.makedirs(writable_runtime, exist_ok=True)
     staged = tempfile.mkdtemp(prefix="cached-runtime-", dir=os.path.abspath(writable_runtime))

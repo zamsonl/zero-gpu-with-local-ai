@@ -205,16 +205,30 @@ def tail(path, lines=3):
 # ---------------------------------------------------------------------------------------- set-up
 
 
+def parse_version(text):
+    match = re.search(r"\d+\.\d+(?:\.\d+)?", str(text or ""))
+    return tuple(int(part) for part in match.group(0).split(".")) if match else ()
+
+
+def ollama_binary_version(binary):
+    result = subprocess.run([binary, "--version"], check=True, capture_output=True, text=True, timeout=30)
+    output = ((result.stdout if isinstance(result.stdout, str) else "") + "\n" + (result.stderr if isinstance(result.stderr, str) else "")).strip()
+    match = re.search(r"\d+\.\d+(?:\.\d+)?", output)
+    return match.group(0) if match else ""
+
+
 def install(cache=None, runtime_root="/tmp/heretic-runtime"):
     global OLLAMA_BIN, CLOUDFLARED_BIN, PROFILE_ID, KNOWN_VISION
     if cache:
         try:
             report("installing", "Preparing the saved runtime")
-            runtime = install_cached_runtime(cache, runtime_root)
-            subprocess.run([runtime["ollama"], "--version"], check=True, capture_output=True, timeout=30)
+            runtime = install_cached_runtime(cache, runtime_root, min_ollama_version=MIN_OLLAMA_VERSION)
+            actual = ollama_binary_version(runtime["ollama"])
+            if MIN_OLLAMA_VERSION and (not actual or parse_version(actual) < parse_version(MIN_OLLAMA_VERSION)):
+                raise RuntimeError(f"cached Ollama binary is {actual or 'unknown'}, need >= {MIN_OLLAMA_VERSION}")
             subprocess.run([runtime["cloudflared"], "--version"], check=True, capture_output=True, timeout=30)
             OLLAMA_BIN, CLOUDFLARED_BIN = runtime["ollama"], runtime["cloudflared"]
-            log("Runtime cache hit: Ollama and cloudflared; no runtime downloads")
+            log(f"Runtime cache hit: Ollama {actual or 'cached'} and cloudflared; no runtime downloads")
             return
         except Exception as err:
             log(f"Runtime cache unavailable ({public(err)}); installing normally")
@@ -222,13 +236,22 @@ def install(cache=None, runtime_root="/tmp/heretic-runtime"):
     PROFILE_ID = ""
     KNOWN_VISION = None
     report("installing", "Installing Ollama and the tunnel")
-    if not shutil.which("ollama"):
-        log("Installing Ollama...")
+    existing_ollama = shutil.which("ollama")
+    need_ollama = not existing_ollama
+    if not need_ollama and MIN_OLLAMA_VERSION:
+        try:
+            cur_ver = ollama_binary_version(existing_ollama)
+            need_ollama = not cur_ver or parse_version(cur_ver) < parse_version(MIN_OLLAMA_VERSION)
+        except Exception:
+            need_ollama = True
+    if need_ollama:
+        log(f"Installing Ollama{f' (>= {MIN_OLLAMA_VERSION})' if MIN_OLLAMA_VERSION else ''}...")
         try:
             sh("(command -v zstd >/dev/null || (apt-get -qq update && apt-get -qq install -y zstd)) >/tmp/apt.log 2>&1")
             sh("curl -fsSL https://ollama.com/install.sh | sh >/tmp/ollama-install.log 2>&1")
         except subprocess.CalledProcessError:
             raise RuntimeError("Installing Ollama failed: " + tail("/tmp/ollama-install.log"))
+    OLLAMA_BIN = "ollama"
     if not os.path.exists("/usr/local/bin/cloudflared"):
         log("Installing cloudflared...")
         sh(
@@ -236,6 +259,7 @@ def install(cache=None, runtime_root="/tmp/heretic-runtime"):
             "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
             " && chmod +x /usr/local/bin/cloudflared"
         )
+    CLOUDFLARED_BIN = "/usr/local/bin/cloudflared" if os.path.exists("/usr/local/bin/cloudflared") else "cloudflared"
 
 
 def filesystem_type(path):
@@ -327,11 +351,26 @@ def start_ollama(models):
         # Files are written into the store while the server runs; don't let it tidy them away.
         "OLLAMA_NOPRUNE": "1",
     }
+    if MIN_OLLAMA_VERSION:
+        try:
+            existing = http("GET", OLLAMA + "/api/version", timeout=2)
+            running_ver = existing.get("version") if isinstance(existing, dict) else ""
+            if running_ver and parse_version(running_ver) < parse_version(MIN_OLLAMA_VERSION):
+                log(f"Restarting outdated Ollama daemon ({running_ver} < {MIN_OLLAMA_VERSION})...")
+                subprocess.run(["pkill", "-f", "ollama serve"], capture_output=True, timeout=10)
+                time.sleep(1)
+        except Exception:
+            pass
     subprocess.Popen([OLLAMA_BIN, "serve"], env=env, stdout=open(OLLAMA_LOG, "a"), stderr=subprocess.STDOUT)
     for _ in range(60):
         try:
-            http("GET", OLLAMA + "/api/version", timeout=5)
+            info = http("GET", OLLAMA + "/api/version", timeout=5)
+            ver = info.get("version") if isinstance(info, dict) else ""
+            if MIN_OLLAMA_VERSION and ver and parse_version(ver) < parse_version(MIN_OLLAMA_VERSION):
+                raise RuntimeError(f"Running Ollama {ver} is older than required {MIN_OLLAMA_VERSION}")
             return
+        except RuntimeError:
+            raise
         except Exception:
             time.sleep(1)
     raise RuntimeError("Ollama didn't start: " + tail(OLLAMA_LOG))
@@ -1297,10 +1336,11 @@ def main():
     runtime_cache = None
     image_cache = None
     if model_cache and isinstance(model_cache["manifest"].get("runtime"), dict):
-        if MIN_OLLAMA_VERSION is None or model_cache["manifest"]["runtime"].get("ollama", {}).get("version") == MIN_OLLAMA_VERSION:
+        bundled_ver = model_cache["manifest"]["runtime"].get("ollama", {}).get("version")
+        if MIN_OLLAMA_VERSION is None or (bundled_ver and parse_version(bundled_ver) >= parse_version(MIN_OLLAMA_VERSION)):
             runtime_cache = model_cache
-    elif cache_root and "discover_runtime_cache" in globals():
-        runtime_cache = discover_runtime_cache(cache_root, ollama_version=MIN_OLLAMA_VERSION)
+    if runtime_cache is None and cache_root and "discover_runtime_cache" in globals():
+        runtime_cache = discover_runtime_cache(cache_root, min_ollama_version=MIN_OLLAMA_VERSION)
     if model_cache and isinstance(model_cache["manifest"].get("images"), dict):
         image_cache = model_cache
     elif cache_root and "discover_image_cache" in globals():

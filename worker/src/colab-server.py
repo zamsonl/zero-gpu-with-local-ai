@@ -566,6 +566,8 @@ def configured_runtime(key, selected_profile=None, token=""):
     runtime["model_files"] = model_files
 
     def load_profile():
+        fatal_markers = ("unknown pre-tokenizer", "unsupported architecture", "unknown model architecture", "requires a newer version")
+        min_ver = profile.get("min_ollama_version") or "0.40.21"
         for context in runtime["CONTEXTS"]:
             runtime["report"]("loading", f"Loading {profile['label']} at {context:,} context tokens")
             try:
@@ -573,7 +575,13 @@ def configured_runtime(key, selected_profile=None, token=""):
                     return context
             except Exception as error:
                 runtime["PROFILE_ID"] = ""
-                runtime["log"]("GPU fit check: " + runtime["public"](str(error)))
+                reason = runtime["public"](str(error))
+                runtime["log"]("GPU fit check: " + reason)
+                if any(marker in reason.lower() for marker in fatal_markers):
+                    raise RuntimeError(
+                        f"Ollama cannot load {profile['label']} ({reason}). "
+                        f"Update Ollama to >= {min_ver} (re-run heretic-qwen-colab-cache.ipynb on CPU or delete {config.get('CACHE_DIR') or DEFAULT_CACHE_DIR}/runtime)."
+                    )
             runtime["log"](f"{context:,} tokens did not fit fully on GPU; trying a smaller context with the same {profile['label']} model.")
         raise RuntimeError(
             f"{profile['label']} could not fit entirely on this Colab GPU, even at {runtime['CONTEXTS'][-1]:,} context tokens. "

@@ -69,7 +69,7 @@ Runs **Heretic Qwen** on Google Colab with persistent **Google Drive caching** (
 
 ### First-time setup
 1. **For Orcarouter Qwen4 (`orcarouter-31g`, A100 40 GB default):** Open `huggingface.co/orcarouter/Qwen4-35B-A3B-abliterated-GGUF`, click **Agree** once, then add your Hugging Face read token as **`HF_TOKEN`** in Colab **Secrets** (key icon on the left) and turn on **Notebook access**. *(Only needed on the first download or cache build — once cached in Drive, or when using ungated G4 / A100-80G / L4 / T4 profiles, future runs need no HF login.)*
-2. *(Optional, recommended)* Run **`heretic-qwen-colab-cache.ipynb`** once on a **free CPU runtime** to save Ollama `0.40.21`, `cloudflared`, and your chosen model(s) into Google Drive (`/content/drive/MyDrive/heretic-qwen-cache`). Every future GPU run reuses that cache automatically.
+2. *(Optional, recommended)* Run **`heretic-qwen-colab-cache.ipynb`** once on a **free CPU runtime** to save Ollama `0.40.22`, `cloudflared`, and your chosen model(s) into Google Drive (`/content/drive/MyDrive/heretic-qwen-cache`). Every future GPU run reuses that cache automatically.
 3. Select an NVIDIA **GPU runtime** (`Runtime → Change runtime type → G4, A100, L4, or T4 GPU`).
 4. In Colab **Secrets** (the key icon in the left sidebar), add **`QWEN_RELAY_KEY`** with the same random `RELAY_KEY` you created in Cloudflare (`npx wrangler secret put RELAY_KEY`) and turn on **Notebook access**. Otherwise the server cell prompts in a hidden input.
 5. Choose **Runtime → Run all** (`Ctrl+F9`) and keep the tab open. Return to the website (or start the local OpenCode helper).
@@ -114,7 +114,7 @@ Run this notebook **once** on a **free CPU runtime** (`Runtime → Change runtim
 When you later start **`heretic-qwen-colab.ipynb`** on a GPU runtime, it mounts Google Drive and reuses your saved Ollama runtime, `cloudflared`, and model files — skipping Hugging Face and GitHub downloads on every fresh Colab VM.
 
 ### Storage sizes
-- **Shared runtime** (Ollama `0.40.21` + `cloudflared`, stored once): **~3.7 GB**
+- **Shared runtime** (Ollama `0.40.22` + `cloudflared`, stored once): **~3.7 GB**
 - **`"openuncensored-q8"`** (G4 96 GB default — OpenUncensored Qwen4 35B-A3B `Q8_0` + vision, up to 256K context; ungated): **+60.3 GB**
 - **`"openuncensored-q6"`** (A100 80 GB default — OpenUncensored Qwen4 35B-A3B `Q6_K` + vision, up to 256K context; ungated): **+51.9 GB**
 - **`"orcarouter-31g"`** (A100 40 GB default — Orcarouter Qwen4 35B-A3B Abliterated `Mix-31G`, up to 256K context; requires `HF_TOKEN`): **+30.9 GB**

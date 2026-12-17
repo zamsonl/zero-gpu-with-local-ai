@@ -380,6 +380,36 @@ class ColabNotebookTests(unittest.TestCase):
         self.assertIn("run_job", runtime)
         self.assertIn("sees_pictures", runtime)
 
+    def test_stale_cached_ollama_binary_and_fatal_pretokenizer_error_fail_fast(self):
+        # 1. Cached binary reporting 0.40.11 must be rejected when MIN_OLLAMA_VERSION=0.40.21, triggering normal install
+        selected = self.adapter["select_profile"]([("NVIDIA A100-SXM4-80GB", 81000)], requested="auto")
+        runtime = self.adapter["configured_runtime"](KEY, selected)
+        with tempfile.TemporaryDirectory(prefix="qwen-ver-test-") as tmp:
+            fake_bin = Path(tmp) / "ollama"
+            fake_bin.write_bytes(b"bin")
+            fake_cf = Path(tmp) / "cloudflared"
+            fake_cf.write_bytes(b"cf")
+            runtime.update({
+                "install_cached_runtime": Mock(return_value={"ollama": str(fake_bin), "cloudflared": str(fake_cf)}),
+                "sh": Mock(),
+                "report": Mock(),
+                "log": Mock(),
+            })
+            old_proc = Mock(stdout="ollama version is 0.40.11\n", stderr="")
+            with patch.object(runtime["subprocess"], "run", return_value=old_proc), \
+                 patch.object(runtime["shutil"], "which", return_value=None), \
+                 patch.object(runtime["os"].path, "exists", return_value=True):
+                runtime["install"]({"root": tmp, "manifest": {}}, runtime_root=tmp)
+            commands = "\n".join(c.args[0] for c in runtime["sh"].call_args_list)
+            self.assertIn("https://ollama.com/install.sh", commands)
+            self.assertTrue(any("0.40.11" in str(c.args[0]) for c in runtime["log"].call_args_list))
+
+        # 2. Fatal pre-tokenizer error stops immediately on first context instead of retrying 9 contexts
+        runtime["load"] = Mock(side_effect=RuntimeError("Ollama model load failed (HTTP 500): unknown pre-tokenizer type: 'qwen4'"))
+        with self.assertRaisesRegex(RuntimeError, r"unknown pre-tokenizer.*0\.40\.21"):
+            runtime["load_best"]()
+        self.assertEqual(runtime["load"].call_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
