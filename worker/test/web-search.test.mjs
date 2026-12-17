@@ -316,3 +316,12 @@ test("DuckDuckGo's bot check on every try moves the search on to Bing", async ()
   assert.equal(done.message.stats.web.searches[0].source, "bing");
   assert.deepEqual(stack.mock.webRequests().map((request) => request.path), ["/__web/html/", "/__web/lite/", "/__web/search"]);
 });
+
+test("bot-blocked DuckDuckGo is skipped on subsequent searches in the same reply", async () => {
+  const id = await chat("web-botcheck-skip");
+  stack.mock.configure({ duckDuckGo: "botcheck", toolRounds: [[search("first query")], [search("second query")]] });
+  const done = terminal(await call("POST", `/v1/chats/${id}/turn`, { content: "Search twice", think: false }));
+  assert.equal(done.event, "done", JSON.stringify(done));
+  const paths = stack.mock.webRequests().map((request) => request.path);
+  assert.deepEqual(paths, ["/__web/html/", "/__web/lite/", "/__web/search", "/__web/search"]);
+});

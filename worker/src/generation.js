@@ -56,7 +56,8 @@ async function generate(writable, { db, lock, chat, userMessage, target, body, t
   let recovery=continued?.stats?.recovery??null;
   let storedMessageId=continued?.id??null;
   let recoveryChanged=false,persistenceFailed=false;
-  const requestBudget=createJobBudget();
+  const configuredBudget=Number(env?.REQUEST_BUDGET);
+  const requestBudget=createJobBudget(Number.isInteger(configuredBudget)&&configuredBudget>=20&&configuredBudget<=500?configuredBudget:40);
   let preparedProgress=null;
   const clock = replyClock();
   const live = new LiveReply(db, { owner: crypto.randomUUID(), chatId: chat.id, userMessageId: userMessage.id, assistantMessageId:continued?.id, ...before });
@@ -211,6 +212,7 @@ async function generate(writable, { db, lock, chat, userMessage, target, body, t
     const budgetLeft = () => requestBudget.used < requestBudget.limit - WEB_ROUND_RESERVE;
     // A notebook that offers its web route makes the requests from its own network.
     const registered = await readTarget(db).catch(() => null);
+    const searchState = { skip: new Set() };
     const toolOptions = {
       ...(registered?.web_key && registered.target === target ? { fetchImpl: notebookFetch(target, registered.web_key) } : {}),
       directFetch: fetch,
@@ -219,6 +221,7 @@ async function generate(writable, { db, lock, chat, userMessage, target, body, t
         brave: env.BRAVE_SEARCH_KEY || "",
         serper: env.SERPER_API_KEY || "",
       },
+      searchState,
       searchBase: env.WEB_SEARCH_BASE || null,
       pageRewrite: env.WEB_PAGE_REWRITE || null,
       selfOrigin,

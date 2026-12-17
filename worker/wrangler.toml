@@ -34,4 +34,6 @@ AUTH_MODE = "key"
 # [limits]
 # cpu_ms = 300000
 # subrequests = 100000
+# Optional paid-plan request budget (default 40 leaves margin under Free Workers' 50-subrequest limit):
+# REQUEST_BUDGET = "120"
 # Set secrets with Wrangler; never put values here.

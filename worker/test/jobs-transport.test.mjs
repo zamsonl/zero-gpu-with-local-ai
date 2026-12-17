@@ -359,3 +359,10 @@ test("invalid prefill durations fail before creating a model job", async () => {
   }
 });
 
+test("createJobBudget supports configured paid-plan budgets up to 500 and rejects out-of-range limits", () => {
+  assert.deepEqual(createJobBudget(120), { used: 0, limit: 120 });
+  assert.deepEqual(createJobBudget(500), { used: 0, limit: 500 });
+  assert.throws(() => createJobBudget(501), TypeError);
+  assert.throws(() => createJobBudget(2), TypeError);
+});
+

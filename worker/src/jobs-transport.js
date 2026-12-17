@@ -51,7 +51,7 @@ export function jobStartBytes(path, payload, id, token) {
 
 /** Share one invocation's external request allowance across multiple summaries. */
 export function createJobBudget(limit = 40) {
-  if (!Number.isInteger(limit) || limit < 3 || limit > 45) throw new TypeError("Invalid job request budget.");
+  if (!Number.isInteger(limit) || limit < 3 || limit > 500) throw new TypeError("Invalid job request budget.");
   return { used: 0, limit };
 }
 
@@ -73,12 +73,12 @@ export async function* streamJobRecords({
 }) {
   if (!Number.isFinite(legSeconds) || legSeconds <= 0 || legSeconds > 300) throw new TypeError("Invalid job stream leg duration.");
   if (!Number.isFinite(prefillLegSeconds) || prefillLegSeconds <= 0 || prefillLegSeconds > 300) throw new TypeError("Invalid prefill stream leg duration.");
-  if (!Number.isInteger(maxRequests) || maxRequests < 3 || maxRequests > 45) throw new TypeError("Invalid job request budget.");
+  if (!Number.isInteger(maxRequests) || maxRequests < 3 || maxRequests > 500) throw new TypeError("Invalid job request budget.");
   const id = identity?.id ?? randomIdentity(24), token = identity?.token ?? randomIdentity(32);
   if (!/^[A-Za-z0-9_-]{24,128}$/.test(id) || !/^[A-Za-z0-9_-]{43,128}$/.test(token)) throw new TypeError("Invalid job identity.");
   const startBody = jobStartBytes(path, payload, id, token);
   const budget = requestBudget ?? createJobBudget(maxRequests);
-  if (!Number.isInteger(budget.limit) || budget.limit < 3 || budget.limit > 45 || !Number.isInteger(budget.used) || budget.used < 0 || budget.used > budget.limit) throw new TypeError("Invalid shared job request budget.");
+  if (!Number.isInteger(budget.limit) || budget.limit < 3 || budget.limit > 500 || !Number.isInteger(budget.used) || budget.used < 0 || budget.used > budget.limit) throw new TypeError("Invalid shared job request budget.");
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(new JobsTransportError("job_timeout", "The model job exceeded its runtime limit.")), maxJobMs);
   const activeSignal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;

@@ -112,15 +112,17 @@ export function webStatus(phase, detail) {
 
 /**
  * Up to 8 results `{title, url, snippet}` for `query`: optional Search API (Tavily, Brave, Serper)
- * when configured, otherwise DuckDuckGo (HTML then lite), Bing RSS, Google News RSS, then
+ * when configured, otherwise DuckDuckGo (HTML then lite), Bing Web RSS, Bing News RSS, Google News RSS, then
  * Wikipedia's search API (using a Wikimedia-compliant User-Agent). Throws WebToolError when all fail.
  */
-export async function webSearch(query, { base = null, fetchImpl = fetch, directFetch = fetchImpl, searchKeys = null, signal = null, spend = () => {}, timeoutMs = SEARCH_TIMEOUT_MS } = {}) {
+export async function webSearch(query, { base = null, fetchImpl = fetch, directFetch = fetchImpl, searchKeys = null, searchState = null, signal = null, spend = () => {}, timeoutMs = SEARCH_TIMEOUT_MS } = {}) {
   const options = { fetchImpl, signal, spend, timeoutMs };
   const directOptions = { fetchImpl: base ? fetchImpl : directFetch, signal, spend, timeoutMs };
   const q = encodeURIComponent(query);
   const html = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8";
+  const rssAccept = "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8";
   let failure = null;
+  let bingWebPoisoned = false;
 
   if (searchKeys) {
     const apiResult = await searchWithApi(query, searchKeys, { fetchImpl: directFetch, signal, spend, timeoutMs });
@@ -128,32 +130,64 @@ export async function webSearch(query, { base = null, fetchImpl = fetch, directF
     failure ??= apiResult.failure;
   }
 
-  const duckDuckGo = [
-    () => fetchText(`${base ?? DUCKDUCKGO}/html/`, { ...options, form: `q=${q}&b=&kl=wt-wt`, accept: html }),
-    () => fetchText(`${base ?? DUCKDUCKGO_LITE}/lite/`, { ...options, form: `q=${q}&kl=wt-wt`, accept: html }),
-  ];
+  const runDdg = async (id, url, form) => {
+    const { status, text } = await fetchResponseText(url, { ...options, form, accept: html, acceptStatus202: true });
+    if (status === 202 || /bots use duckduckgo|anomaly-modal|cc=botnet/i.test(text)) {
+      searchState?.skip?.add(id);
+      return [];
+    }
+    return parseDuckDuckGo(text);
+  };
+
   const sources = [
-    ...duckDuckGo.map((load) => ["duckduckgo", load, parseDuckDuckGo]),
-    ...["", "&setlang=en-US&cc=US&mkt=en-US"].map((market) => ["bing",
-      () => fetchText(`${base ?? BING}/search?format=rss&q=${q}${market}`, { ...options, accept: "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8" }),
-      (xml) => relevantResults(parseBingRss(xml), query)]),
-    ["google_news",
-      () => fetchText(`${base ?? GOOGLE_NEWS}/rss/search?q=${q}&hl=en&gl=US&ceid=US:en`, { ...directOptions, userAgent: WIKI_USER_AGENT, accept: "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8" }),
-      (xml) => relevantResults(parseBingRss(xml), query)],
+    ["ddg_html", "duckduckgo", () => runDdg("ddg_html", `${base ?? DUCKDUCKGO}/html/`, `q=${q}&b=&kl=wt-wt`)],
+    ["ddg_lite", "duckduckgo", () => runDdg("ddg_lite", `${base ?? DUCKDUCKGO_LITE}/lite/`, `q=${q}&kl=wt-wt`)],
+    ["bing_web", "bing", async () => {
+      const raw = parseBingRss(await fetchText(`${base ?? BING}/search?format=rss&q=${q}`, { ...options, accept: rssAccept }), 30);
+      const filtered = relevantResults(raw, query).slice(0, SEARCH_RESULTS);
+      if (raw.length > 0 && filtered.length === 0) bingWebPoisoned = true;
+      return filtered;
+    }],
+    ["bing_web_us", "bing", async () => {
+      const raw = parseBingRss(await fetchText(`${base ?? BING}/search?format=rss&q=${q}&setlang=en-US&cc=US&mkt=en-US`, { ...options, accept: rssAccept }), 30);
+      const filtered = relevantResults(raw, query).slice(0, SEARCH_RESULTS);
+      if (filtered.length === 0 && (bingWebPoisoned && raw.length > 0)) {
+        searchState?.skip?.add("bing_web");
+        searchState?.skip?.add("bing_web_us");
+      }
+      return filtered;
+    }],
+    ["bing_news", "bing_news", async () => {
+      const raw = parseBingRss(await fetchText(`${base ?? BING}/news/search?q=${q}&format=rss&mkt=en-US`, { ...options, accept: rssAccept }), 30);
+      return relevantResults(raw, query).slice(0, SEARCH_RESULTS);
+    }],
+    ["google_news", "google_news", async () => {
+      const raw = parseGoogleNewsRss(await fetchText(`${base ?? GOOGLE_NEWS}/rss/search?q=${q}&hl=en&gl=US&ceid=US:en`, { ...directOptions, userAgent: WIKI_USER_AGENT, accept: rssAccept }), 30);
+      return relevantResults(raw, query).slice(0, SEARCH_RESULTS);
+    }],
   ];
-  for (const [source, load, parse] of sources) {
+  for (const [id, source, run] of sources) {
+    if (searchState?.skip?.has(id)) continue;
     try {
-      const results = parse(await load());
+      const results = await run();
       if (results.length) return { query, source, results };
     } catch (error) {
       if (signal?.aborted) throw signal.reason;
       if (error instanceof WebBudgetError) throw error;
+      if (error?.httpStatus === 403 || error?.httpStatus === 429) {
+        if (id === "bing_web") bingWebPoisoned = true;
+        else {
+          if (id === "bing_web_us" && bingWebPoisoned) searchState?.skip?.add("bing_web");
+          searchState?.skip?.add(id);
+        }
+      }
       failure ??= error;
     }
   }
   try {
     const params = `action=query&list=search&format=json&srlimit=5&srsearch=${q}`;
-    const results = parseWikipedia(JSON.parse(await fetchText(`${base ?? WIKIPEDIA}/w/api.php?${params}`, { ...directOptions, userAgent: WIKI_USER_AGENT, accept: "application/json" })));
+    const parsed = parseWikipedia(JSON.parse(await fetchText(`${base ?? WIKIPEDIA}/w/api.php?${params}`, { ...directOptions, userAgent: WIKI_USER_AGENT, accept: "application/json" })));
+    const results = relevantWikipedia(parsed, query);
     return { query, source: "wikipedia", results };
   } catch (error) {
     if (signal?.aborted) throw signal.reason;
@@ -312,13 +346,25 @@ function duckDuckGoTarget(href) {
   return url.pathname === "/l/" ? httpUrl(url.searchParams.get("uddg") ?? "") : null;
 }
 
+function bingTarget(raw) {
+  const url = httpUrl(raw);
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (/(^|\.)bing\.com$/i.test(parsed.hostname) && parsed.pathname.toLowerCase() === "/news/apiclick.aspx") {
+      return httpUrl(parsed.searchParams.get("url") ?? "") ?? url;
+    }
+  } catch {}
+  return url;
+}
+
 /** Bing's RSS search feed: each `<item>` has a title, link, description and pubDate. */
-export function parseBingRss(xml) {
+export function parseBingRss(xml, max = SEARCH_RESULTS) {
   const results = [];
   const seen = new Set();
   for (const [, item] of String(xml).matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
     const field = (name) => decodeXml(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`, "i").exec(item)?.[1] ?? "");
-    const url = httpUrl(field("link").trim());
+    const url = bingTarget(field("link").trim());
     if (!url || seen.has(url)) continue;
     seen.add(url);
     results.push({
@@ -326,7 +372,48 @@ export function parseBingRss(xml) {
       url,
       snippet: clip(oneLine(decodeEntities(stripTags(field("description")))), SNIPPET_CHARS),
     });
-    if (results.length >= SEARCH_RESULTS) break;
+    if (results.length >= max) break;
+  }
+  return results;
+}
+
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function formatPubDate(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return "";
+  const ms = Date.parse(trimmed);
+  if (!Number.isFinite(ms)) return "";
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const d = new Date(ms);
+  return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+/** Google News RSS: strip redundant link-echo descriptions and keep publisher + date. */
+export function parseGoogleNewsRss(xml, max = 30) {
+  const results = [];
+  const seen = new Set();
+  const norm = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  for (const [, item] of String(xml).matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
+    const field = (name) => decodeXml(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`, "i").exec(item)?.[1] ?? "");
+    const url = httpUrl(field("link").trim());
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    const title = clip(oneLine(stripTags(field("title"))), TITLE_CHARS) || new URL(url).hostname;
+    const publisher = oneLine(stripTags(field("source")));
+    const pubDate = formatPubDate(oneLine(stripTags(field("pubDate"))));
+    const rawDesc = oneLine(decodeEntities(stripTags(field("description"))));
+    const headline = publisher ? title.replace(new RegExp(`\\s*[-–—|]\\s*${escapeRegExp(publisher)}$`, "i"), "") : title;
+    const normHeadline = norm(headline);
+    const normDesc = norm(rawDesc);
+    const redundant = !rawDesc || (normHeadline.length >= 12 && normDesc.startsWith(normHeadline));
+    const snippet = redundant
+      ? clip([publisher, pubDate].filter(Boolean).join(" · "), SNIPPET_CHARS)
+      : clip(rawDesc, SNIPPET_CHARS);
+    results.push({ title, url, snippet });
+    if (results.length >= max) break;
   }
   return results;
 }
@@ -348,6 +435,21 @@ export function relevantResults(results, query) {
   const terms = queryTerms(query);
   if (!terms.length) return results;
   const need = Math.max(1, Math.ceil(terms.length / 2));
+  const names = terms.filter((term) => /\p{L}/u.test(term) && /\d/.test(term));
+  return results.filter((result) => {
+    const text = `${result.title} ${result.snippet} ${result.url}`.toLowerCase();
+    return terms.filter((term) => text.includes(term)).length >= need && names.every((name) => text.includes(name));
+  });
+}
+
+/**
+ * Filter Wikipedia fallback results so completely off-topic encyclopedia entries
+ * (missing half the terms or required alphanumeric identifiers like "a100") are dropped.
+ */
+export function relevantWikipedia(results, query) {
+  const terms = queryTerms(query);
+  if (!terms.length) return results;
+  const need = Math.max(1, Math.floor(terms.length / 2));
   const names = terms.filter((term) => /\p{L}/u.test(term) && /\d/.test(term));
   return results.filter((result) => {
     const text = `${result.title} ${result.snippet} ${result.url}`.toLowerCase();
@@ -405,6 +507,9 @@ export function pageUrl(raw, selfOrigin = null) {
  */
 export async function openPage(raw, { selfOrigin = null, fetchImpl = fetch, signal = null, spend = () => {}, rewrite = null, Rewriter = globalThis.HTMLRewriter, timeoutMs = PAGE_TIMEOUT_MS } = {}) {
   let url = pageUrl(raw, selfOrigin);
+  if (url.hostname.toLowerCase() === "news.google.com" && /^\/(?:rss\/)?articles\//i.test(url.pathname)) {
+    throw new WebToolError("Google News redirect links cannot be read directly; use the headline or search for the publisher's page instead");
+  }
   // One time limit covers the redirects and reading the body.
   const timeout = AbortSignal.timeout(timeoutMs);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -557,17 +662,20 @@ export function readToolCall(call) {
  * handed back to the model (cut to `maxChars`); `search`/`page` is what the saved reply records.
  * Stop (the signal) throws; every other failure, a spent budget included, becomes the message.
  */
-export async function runWebTool({ name, args }, { searchBase = null, pageRewrite = null, selfOrigin = null, signal = null, spend = () => {}, onStatus = async () => {}, maxChars = PAGE_TEXT_CHARS + 1_000, fetchImpl = fetch, directFetch = fetchImpl, searchKeys = null, Rewriter = globalThis.HTMLRewriter } = {}) {
+export async function runWebTool({ name, args }, { searchBase = null, pageRewrite = null, selfOrigin = null, signal = null, spend = () => {}, onStatus = async () => {}, maxChars = PAGE_TEXT_CHARS + 1_000, fetchImpl = fetch, directFetch = fetchImpl, searchKeys = null, searchState = null, Rewriter = globalThis.HTMLRewriter } = {}) {
   if (!TOOL_NAMES.has(name)) return { message: `There is no tool named "${clip(String(name), 64)}". The tools are web_search and open_page.` };
   try {
     if (name === "web_search") {
       const query = typeof args?.query === "string" ? oneLine(args.query).slice(0, QUERY_CHARS) : "";
       if (!query) return { message: 'web_search needs a "query" string.' };
       await onStatus(webStatus("searching", `Searching the web for "${clip(query, 80)}"`));
-      const found = await webSearch(query, { base: searchBase, fetchImpl, directFetch, searchKeys, signal, spend });
+      const found = await webSearch(query, { base: searchBase, fetchImpl, directFetch, searchKeys, searchState, signal, spend });
       const list = found.results.map((result, index) => `${index + 1}. ${result.title}\n${result.url}${result.snippet ? "\n" + result.snippet : ""}`).join("\n\n");
+      const note = found.source === "google_news" && found.results.some((r) => /^https?:\/\/news\.google\.com\/(?:rss\/)?articles\//i.test(r.url))
+        ? "\n\n(Note: news.google.com links are redirect wrappers and cannot be opened with open_page; use the headlines and dates above or search for the publisher/topic.)"
+        : "";
       return {
-        message: fit(`${UNTRUSTED}\n<web_search_results query="${attribute(query)}">\n${neutralize(list || "No results.")}\n</web_search_results>`, maxChars),
+        message: fit(`${UNTRUSTED}\n<web_search_results query="${attribute(query)}">\n${neutralize(list || "No results.")}${note}\n</web_search_results>`, maxChars),
         search: { query, source: found.source, results: found.results },
       };
     }
@@ -634,7 +742,7 @@ function rewritten(url, rewrite) {
   return `${rewrite.replace(/\/$/, "")}/${url.hostname}${url.pathname}${url.search}`;
 }
 
-async function fetchText(url, { fetchImpl, signal, spend, timeoutMs, accept, form = null, jsonBody = null, headers = null, userAgent = USER_AGENT }) {
+async function fetchResponseText(url, { fetchImpl, signal, spend, timeoutMs, accept, form = null, jsonBody = null, headers = null, userAgent = USER_AGENT, acceptStatus202 = false }) {
   spend();
   const timeout = AbortSignal.timeout(timeoutMs);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -653,15 +761,26 @@ async function fetchText(url, { fetchImpl, signal, spend, timeoutMs, accept, for
       signal: combined,
     };
     const response = await fetchImpl(url, request);
+    if (response.status === 202 && acceptStatus202) {
+      await response.body?.cancel().catch(() => {});
+      return { status: 202, text: "" };
+    }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
-      throw new WebToolError(`HTTP ${response.status}`);
+      const err = new WebToolError(`HTTP ${response.status}`);
+      err.httpStatus = response.status;
+      throw err;
     }
     const { bytes } = await readLimited(response, PAGE_MAX_BYTES, combined);
-    return decode(bytes, response.headers.get("content-type") ?? "");
+    return { status: response.status, text: decode(bytes, response.headers.get("content-type") ?? "") };
   } catch (error) {
     throw fetchFailure(error, signal, timeout, timeoutMs);
   }
+}
+
+async function fetchText(url, options) {
+  const { text } = await fetchResponseText(url, options);
+  return text;
 }
 
 function fetchFailure(error, signal, timeout, timeoutMs) {

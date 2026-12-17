@@ -17,8 +17,10 @@ import {
   openPage,
   pageUrl,
   parseBingRss,
+  parseGoogleNewsRss,
   parseWikipedia,
   readToolCall,
+  relevantWikipedia,
   runWebTool,
   trimmedThinking,
   webNotes,
@@ -64,34 +66,35 @@ test("Wikipedia results: article links, highlighting stripped, entities decoded"
   assert.throws(() => parseWikipedia({ error: "x" }), WebToolError);
 });
 
-test("search falls back to Bing, Google News, then Wikipedia, and counts every request", async () => {
+test("search falls back to Bing, Bing News, Google News, then Wikipedia, and counts every request", async () => {
   for (const bing of [new Response("busy", { status: 503 }), new Response("<rss><channel></channel></rss>", { headers: { "content-type": "text/xml" } }), new TypeError("network")]) {
     const seen = [];
     let spent = 0;
     const found = await webSearch("Colab GPU quota", {
       fetchImpl: fakeFetch((url) => {
         if (url.includes("/search?format=rss")) return bing;
-        if (url.includes("/rss/search")) return new Response("<rss><channel></channel></rss>", { headers: { "content-type": "text/xml" } });
+        if (url.includes("/news/search") || url.includes("/rss/search")) return new Response("<rss><channel></channel></rss>", { headers: { "content-type": "text/xml" } });
         return Response.json({ query: { search: [{ title: "Colab", snippet: "cloud notebook" }] } });
       }, seen),
       spend: () => spent++,
     });
     assert.equal(found.source, "wikipedia");
     assert.deepEqual(found.results, [{ title: "Colab", url: "https://en.wikipedia.org/wiki/Colab", snippet: "cloud notebook" }]);
-    // DuckDuckGo (html, lite), Bing RSS (as-is, en-US), Google News RSS, then Wikipedia.
-    assert.equal(seen.length, 6);
-    assert.equal(spent, 6);
+    // DuckDuckGo (html, lite), Bing RSS (as-is, en-US), Bing News RSS, Google News RSS, then Wikipedia.
+    assert.equal(seen.length, 7);
+    assert.equal(spent, 7);
     assert.deepEqual(seen.slice(0, 2).map(({ url }) => url), ["https://html.duckduckgo.com/html/", "https://lite.duckduckgo.com/lite/"]);
     assert.equal(seen[0].init.method, "POST");
     assert.equal(seen[0].init.body, "q=Colab%20GPU%20quota&b=&kl=wt-wt");
     assert.equal(seen[0].init.headers["content-type"], "application/x-www-form-urlencoded");
     assert.equal(seen[3].url, "https://www.bing.com/search?format=rss&q=Colab%20GPU%20quota&setlang=en-US&cc=US&mkt=en-US");
-    assert(seen[4].url.startsWith("https://news.google.com/rss/search?q=Colab%20GPU%20quota"));
-    assert(seen[5].url.startsWith("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch=Colab%20GPU%20quota"));
-    for (const { init } of seen.slice(0, 4)) {
+    assert.equal(seen[4].url, "https://www.bing.com/news/search?q=Colab%20GPU%20quota&format=rss&mkt=en-US");
+    assert(seen[5].url.startsWith("https://news.google.com/rss/search?q=Colab%20GPU%20quota"));
+    assert(seen[6].url.startsWith("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch=Colab%20GPU%20quota"));
+    for (const { init } of seen.slice(0, 5)) {
       assert.match(init.headers["user-agent"], /^Mozilla\/5\.0 .*Chrome\//);
     }
-    for (const { init } of seen.slice(4)) {
+    for (const { init } of seen.slice(5)) {
       assert.match(init.headers["user-agent"], /^HereticQwenRelay\/1\.0/);
     }
     for (const { init } of seen) {
@@ -105,9 +108,17 @@ test("search falls back to Bing, Google News, then Wikipedia, and counts every r
   const asked = [];
   const junk = `<rss><channel><item><title>WhatsApp Web</title><link>https://web.whatsapp.com/</link><description>Log in to WhatsApp Web.</description></item></channel></rss>`;
   const retried = await webSearch("qwen3 model release", { fetchImpl: fakeFetch((url) => new Response(url.includes("mkt=en-US") ? BING_FIXTURE.replace("Rust 1.91 is out", "Qwen3 model release") : junk, { headers: { "content-type": "text/xml" } }), asked) });
-  assert.equal(asked.filter(({ url }) => url.includes("bing.com")).length, 2);
+  assert.equal(asked.filter(({ url }) => url.includes("bing.com/search")).length, 2);
   assert.equal(retried.source, "bing");
   assert.equal(retried.results[0].title, "Qwen3 model release & ready");
+  // Bing News RSS unwraps real publisher URLs before falling back to Google News RSS.
+  const bnews = await webSearch("rust release", {
+    fetchImpl: fakeFetch((url) => url.includes("/news/search")
+      ? new Response(`<rss><channel><item><title>Rust 1.91 Release Notes</title><link>https://www.bing.com/news/apiclick.aspx?tid=1&amp;url=https%3A%2F%2Fblog.rust-lang.org%2F2026%2F11%2F20%2F</link><description>New Rust 1.91 release details.</description></item></channel></rss>`, { headers: { "content-type": "text/xml" } })
+      : new Response("busy", { status: 503 })),
+  });
+  assert.equal(bnews.source, "bing_news");
+  assert.equal(bnews.results[0].url, "https://blog.rust-lang.org/2026/11/20/");
   // Google News RSS rescues current queries when DDG/Bing fail or return nothing.
   const gnews = await webSearch("rust release", {
     fetchImpl: fakeFetch((url) => url.includes("news.google.com/rss/search")
@@ -119,7 +130,7 @@ test("search falls back to Bing, Google News, then Wikipedia, and counts every r
   // WEB_SEARCH_BASE replaces all keyless origins (tests only).
   const seen = [];
   await webSearch("x", { base: "http://127.0.0.1:9/__web", fetchImpl: fakeFetch(() => new Response("", { status: 500 }), seen) }).catch(() => {});
-  assert.deepEqual(seen.map(({ url }) => url.split("?")[0]), ["http://127.0.0.1:9/__web/html/", "http://127.0.0.1:9/__web/lite/", "http://127.0.0.1:9/__web/search", "http://127.0.0.1:9/__web/search", "http://127.0.0.1:9/__web/rss/search", "http://127.0.0.1:9/__web/w/api.php"]);
+  assert.deepEqual(seen.map(({ url }) => url.split("?")[0]), ["http://127.0.0.1:9/__web/html/", "http://127.0.0.1:9/__web/lite/", "http://127.0.0.1:9/__web/search", "http://127.0.0.1:9/__web/search", "http://127.0.0.1:9/__web/news/search", "http://127.0.0.1:9/__web/rss/search", "http://127.0.0.1:9/__web/w/api.php"]);
 });
 
 test("search uses optional Search API keys (Tavily, Brave, Serper) when provided and falls back on error", async () => {
@@ -358,4 +369,73 @@ test("notebook fetch: the site's answer as a fetch Response; refusals are errors
     assert.equal(await (await fallback("https://example.org/", { headers: {} })).text(), "direct");
     assert.deepEqual(direct, ["https://abc.trycloudflare.com/_web/fetch", "https://example.org/"]);
   }
+});
+
+test("parseBingRss unwraps Bing News apiclick URLs and supports scanning past 8 items", () => {
+  const xml = `<rss><channel>
+${Array.from({ length: 9 }, (_, i) => `<item><title>Item ${i}</title><link>https://www.bing.com/news/apiclick.aspx?tid=x&amp;url=https%3A%2F%2Fexample.com%2F${i}</link><description>Body ${i}</description></item>`).join("\n")}
+</channel></rss>`;
+  assert.equal(parseBingRss(xml).length, 8);
+  const all = parseBingRss(xml, 30);
+  assert.equal(all.length, 9);
+  assert.equal(all[8].url, "https://example.com/8");
+});
+
+test("searchState skips bot-blocked DuckDuckGo and poisoned Bing Web on subsequent searches", async () => {
+  const searchState = { skip: new Set() };
+  let spent1 = 0;
+  let spent2 = 0;
+  const seen1 = [];
+  const seen2 = [];
+  const junk = `<rss><channel><item><title>Tougen Anki</title><link>https://netflix.example/1</link><description>Watch anime</description></item></channel></rss>`;
+  const news = `<rss><channel><item><title>Colab A100 Pricing</title><link>https://news.example/a100</link><description>Colab A100 pricing update</description></item></channel></rss>`;
+  const handler = (seen) => fakeFetch((url) => {
+    if (url.includes("duckduckgo.com")) return new Response("bot check", { status: 202 });
+    if (url.includes("/search?format=rss")) return new Response(junk, { headers: { "content-type": "text/xml" } });
+    return new Response(news, { headers: { "content-type": "text/xml" } });
+  }, seen);
+  const first = await webSearch("Colab A100 pricing", { fetchImpl: handler(seen1), searchState, spend: () => spent1++ });
+  assert.equal(first.source, "bing_news");
+  assert.equal(spent1, 5);
+  const second = await webSearch("Colab A100 quota", { fetchImpl: handler(seen2), searchState, spend: () => spent2++ });
+  assert.equal(second.source, "bing_news");
+  assert.equal(spent2, 1);
+  assert.deepEqual(seen2.map((x) => x.url.split("?")[0]), ["https://www.bing.com/news/search"]);
+});
+
+test("parseGoogleNewsRss cleans duplicated link descriptions into Publisher · Date and openPage refuses article wrappers", async () => {
+  const gnewsXml = `<rss><channel><item>
+<title>Qwen4 35B Benchmarks - Wccftech</title>
+<link>https://news.google.com/rss/articles/CBMiTest123?oc=5</link>
+<pubDate>Wed, 16 Dec 2026 10:50:44 GMT</pubDate>
+<description>&lt;a href="https://news.google.com/rss/articles/CBMiTest123"&gt;Qwen4 35B Benchmarks&lt;/a&gt;&amp;nbsp;&amp;nbsp;&lt;font color="#6f6f6f"&gt;Wccftech&lt;/font&gt;</description>
+<source url="https://wccftech.com">Wccftech</source>
+</item></channel></rss>`;
+  const parsed = parseGoogleNewsRss(gnewsXml);
+  assert.deepEqual(parsed, [{
+    title: "Qwen4 35B Benchmarks - Wccftech",
+    url: "https://news.google.com/rss/articles/CBMiTest123?oc=5",
+    snippet: "Wccftech · 16 Dec 2026",
+  }]);
+  let spent = 0;
+  await assert.rejects(
+    openPage("https://news.google.com/rss/articles/CBMiTest123?oc=5", {
+      fetchImpl: () => { throw new Error("should not fetch wrapper URL"); },
+      spend: () => spent++,
+    }),
+    (err) => err instanceof WebToolError && /cannot be read directly/i.test(err.message),
+  );
+  assert.equal(spent, 0);
+  const toolResult = await runWebTool({ name: "web_search", args: { query: "Qwen4 benchmarks" } }, {
+    fetchImpl: fakeFetch((url) => url.includes("news.google.com") ? new Response(gnewsXml, { headers: { "content-type": "text/xml" } }) : new Response("busy", { status: 503 })),
+  });
+  assert.match(toolResult.message, /news\.google\.com links are redirect wrappers and cannot be opened with open_page/);
+});
+
+test("relevantWikipedia filters off-topic articles and missing alphanumeric names", () => {
+  const hits = [
+    { title: "NVIDIA A100 Tensor Core", url: "https://en.wikipedia.org/wiki/A100", snippet: "NVIDIA A100 pricing and specs" },
+    { title: "Colac printing company", url: "https://en.wikipedia.org/wiki/Colac", snippet: "printing in Victoria" },
+  ];
+  assert.deepEqual(relevantWikipedia(hits, "NVIDIA A100 Colab pricing 2026").map((x) => x.title), ["NVIDIA A100 Tensor Core"]);
 });
