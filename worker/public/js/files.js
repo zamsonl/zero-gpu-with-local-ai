@@ -3,8 +3,8 @@
 // (when the model server can see them) are scaled down and re-encoded as JPEG, small enough to be
 // stored with the message. Anything else is refused with a reason the person can act on.
 
-export const MAX_FILES = 10;
-export const MAX_TOTAL_CHARS = 120_000;
+export const MAX_FILES = 20;
+export const MAX_TOTAL_CHARS = 350_000;
 /** A legacy large-text hint; the current composer uses its live context allowance. */
 export const LARGE_TOTAL_CHARS = 60_000;
 export const MAX_PICTURES = 4;

@@ -44,7 +44,7 @@ export const EFFORTS = [
   { id: "deep", think: true, label: "Deep", short: "Deep", hint: "Checks its work and weighs alternatives. Slowest; for hard problems." },
 ];
 const DEFAULT_EFFORT = "medium";
-const MAX_CHARS = 100_000;
+const MAX_CHARS = 250_000;
 const COUNTER_FROM = 2_000;
 const HEIGHT_KEY = 'qwen.composer.height';
 const MIN_HEIGHT = 64;

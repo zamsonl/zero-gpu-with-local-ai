@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   COMPACTION_MEMORY_SCHEMA, MEMORY_KEYS, CompactionMemoryError,
-  parseCompactionMemory, mergeMemory,
+  parseCompactionMemory, mergeMemory, splitMemoryForConsolidation,
 } from "../src/compaction-memory.js";
 
 const notes = patch => Object.fromEntries(MEMORY_KEYS.map(key => [key, patch[key] ?? []]));
@@ -77,4 +77,18 @@ test("literal newlines and backslashes are preserved unambiguously in rendered n
   const merged = mergeMemory("", parse({ artifacts: [fact] }), "message 6");
   assert(merged.includes(JSON.stringify(fact)));
   assert(!merged.includes("\nreturn value"), "A note cannot manufacture another ledger line");
+});
+
+test("splitMemoryForConsolidation splits oversized memory cleanly at boundaries without breaking surrogates", () => {
+  const short = "block one\n\nblock two";
+  assert.deepEqual(splitMemoryForConsolidation(short, 1000), [short]);
+  const block = Array.from({ length: 12 }, (_, i) => `[Memory update: part ${i}]\n- [facts] "${"😀".repeat(120)}"`).join("\n\n");
+  const slices = splitMemoryForConsolidation(block, 1000);
+  assert(slices.length > 1);
+  assert.equal(slices.join(""), block);
+  for (const slice of slices) {
+    assert(slice.length <= 1000);
+    assert(!/^[\uDC00-\uDFFF]/.test(slice));
+    assert(!/[\uD800-\uDBFF]$/.test(slice));
+  }
 });

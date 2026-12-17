@@ -11,7 +11,7 @@ import { listTranscript } from "./store.js";
 import { readTarget, serverInfo } from "./target.js";
 import { nowIso } from "./util.js";
 import { continuationPrompt, thinkSplitter } from "./prompt.js";
-import { COMPACTION_MEMORY_SCHEMA, COMPACTION_MEMORY_INSTRUCTION, parseCompactionMemory, mergeMemory } from "./compaction-memory.js";
+import { COMPACTION_MEMORY_SCHEMA, COMPACTION_MEMORY_INSTRUCTION, CONSOLIDATION_MEMORY_INSTRUCTION, parseCompactionMemory, mergeMemory, splitMemoryForConsolidation } from "./compaction-memory.js";
 import { compactChunks, splitCompactChunk } from "./compaction-source.js";
 import {EventWriter,NDJSON_HEADERS} from './event-stream.js';
 import {phaseStatus,withTransportProgress} from '../public/js/progress-status.js';
@@ -68,7 +68,7 @@ async function runCompaction({ env, request, chat, registered, lock, transcript,
   lock.watchForStop(() => { stopped = true; abort.abort(); });
   try {
     await send({ event: "start", operation: "compact", chat });
-    const result = await compactChatMemory({ env, chat, registered, transcript, checkpoint, prefix, signal: abort.signal, onStatus: send });
+    const result = await compactChatMemory({ env, chat, registered, transcript, checkpoint, prefix, signal: abort.signal, onStatus: send, requestBudget: budgetFor(env) });
     await send({ event: "done", operation: "compact", chat, ...result });
   } catch (error) {
     if (!gone) await send({ event: "error", code: stopped ? "stopped" : isContextOverflow(error) ? "context_limit" : "compaction_failed", message: stopped ? "Compaction stopped. Your previous memory is unchanged." : isContextOverflow(error) ? "This source was too large for the model's tokenizer. Your previous memory is unchanged." : error.message || "Compaction failed. Your previous memory is unchanged." });
@@ -80,13 +80,74 @@ async function runCompaction({ env, request, chat, registered, lock, transcript,
 }
 
 
+function budgetFor(env) {
+  const configured = Number(env?.REQUEST_BUDGET);
+  return createJobBudget(Number.isInteger(configured) && configured >= 20 && configured <= 500 ? configured : 40);
+}
+
+/** Consolidate existing durable memory into a tighter, deduplicated ledger on memory_limit. */
+export async function consolidateDurableMemory({ memory, memoryLimit, numCtx, numBatch, inferenceTransport, env, registered, requestBudget, signal, onStatus = async () => {}, operation = "compact" }) {
+  if (signal?.aborted) throw signal.reason;
+  if (!memory || memory.length <= 1) return null;
+  const targetLimit = Math.max(
+    Math.min(memory.length - 1, Math.max(2000, Math.floor(memoryLimit * 0.5))),
+    Math.min(Math.floor(memory.length * 0.75), Math.floor(memoryLimit * 0.65)),
+  );
+  if (targetLimit <= 0) return null;
+  const progress = phaseStatus(operation, "consolidating");
+  await onStatus(progress);
+  const sliceMaxChars = Math.max(8000, Math.min(180000, (numCtx - SUMMARY_TOKENS - 2048) * 2));
+  const slices = splitMemoryForConsolidation(memory, sliceMaxChars);
+  let consolidated = "";
+  try {
+    for (let i = 0; i < slices.length; i++) {
+      signal?.throwIfAborted();
+      const messages = [
+        { role: "user", content: `<existing_durable_memory>\n${slices[i]}\n</existing_durable_memory>` },
+        { role: "user", content: "Consolidate into a compact non-redundant JSON object keeping every active constraint, identifier, decision, correction and unfinished task." },
+      ];
+      let answer = "", final = null, receivedOutput = false;
+      for await (const part of streamChat({
+        target: registered.target,
+        inferenceTransport,
+        requestBudget,
+        reloadTarget: async () => (await readTarget(env.DB))?.target ?? null,
+        path: "/api/generate",
+        transform: thinkSplitter({ thinking: false }),
+        body: {
+          model: settings(env).model,
+          prompt: continuationPrompt({ system: CONSOLIDATION_MEMORY_INSTRUCTION, messages, partial: {}, think: false }),
+          format: COMPACTION_MEMORY_SCHEMA, raw: true, think: false, stream: true, truncate: false, shift: false, keep_alive: -1,
+          options: { num_ctx: numCtx, num_predict: SUMMARY_TOKENS, temperature: 0.1, ...(numBatch !== 512 ? { num_batch: numBatch } : {}) },
+        },
+        signal, timing: streamTiming(settings(env).timingScale),
+        onStatus: (status) => onStatus(withTransportProgress(progress, status)),
+      })) {
+        if (!receivedOutput && (part.message?.content || part.message?.thinking)) { receivedOutput = true; await onStatus(progress); }
+        answer += part.message?.content ?? "";
+        if (answer.length > SUMMARY_MAX_CHARS) return null;
+        if (part.done) final = part;
+      }
+      signal?.throwIfAborted();
+      if (!final || final.done_reason === "length" || !answer.trim()) return null;
+      const parsed = parseCompactionMemory(answer);
+      const label = slices.length > 1 ? `consolidated earlier memory, part ${i + 1} of ${slices.length}` : "consolidated earlier memory";
+      consolidated = mergeMemory(consolidated, parsed, label, targetLimit);
+    }
+    return consolidated.trim() && consolidated.length < memory.length ? consolidated : null;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return null;
+  }
+}
+
 /** The caller already owns the generation lock. Preserve validated memory and originals. */
-export async function compactChatMemory({ env, chat, registered, transcript, checkpoint, prefix, signal, onStatus = async()=>{}, requestBudget = createJobBudget() }) {
+export async function compactChatMemory({ env, chat, registered, transcript, checkpoint, prefix, signal, onStatus = async()=>{}, requestBudget = budgetFor(env) }) {
   const abort = { signal };
   const send = onStatus;
   const { numCtx, numBatch, inferenceTransport } = serverInfo(env, registered);
-  const memoryLimit = Math.min(60000, Math.max(4000, Math.floor((numCtx - SUMMARY_TOKENS - 2048) * 0.9)));
-  const maxChars = Math.min(48000, Math.max(0, (numCtx - SUMMARY_TOKENS - 1024) * 3 - memoryLimit - INSTRUCTION.length - 256));
+  const memoryLimit = Math.min(240000, Math.max(4000, Math.floor((numCtx - SUMMARY_TOKENS - 2048) * 0.9)));
+  const maxChars = Math.min(96000, Math.max(0, (numCtx - SUMMARY_TOKENS - 1024) * 3 - memoryLimit - INSTRUCTION.length - 256));
   const chunks = compactChunks(prefix, maxChars);
   let truncatedRetries = 0;
   let qualityRetries = 0;
@@ -147,7 +208,19 @@ export async function compactChatMemory({ env, chat, registered, transcript, che
       if (qualityRetries++ < 2) { index--; continue; }
       throw error;
     }
-    const updatedMemory = mergeMemory(memory, notes, `messages ${prefix[0].id}–${prefix.at(-1).id}, part ${index + 1} of ${chunks.length}`, memoryLimit);
+    const sourceLabel = `messages ${prefix[0].id}–${prefix.at(-1).id}, part ${index + 1} of ${chunks.length}`;
+    let updatedMemory;
+    try {
+      updatedMemory = mergeMemory(memory, notes, sourceLabel, memoryLimit);
+    } catch (error) {
+      if (error?.code !== "memory_limit" || !memory.trim()) throw error;
+      const consolidated = await consolidateDurableMemory({
+        memory, memoryLimit, numCtx, numBatch, inferenceTransport, env, registered,
+        requestBudget, signal: abort.signal, onStatus: send, operation: "compact",
+      });
+      if (!consolidated) throw error;
+      updatedMemory = mergeMemory(consolidated, notes, sourceLabel, memoryLimit);
+    }
     if (updatedMemory === memory) {
       if (qualityRetries++ < 2) { index--; continue; }
       throw new Error("The model returned only existing notes, without remembering any new source. Your previous memory is unchanged.");

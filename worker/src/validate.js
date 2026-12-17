@@ -3,7 +3,7 @@
 import { badRequest, tooLarge } from "./http.js";
 
 export const CHAT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
-export const MAX_CONTENT_CHARS = 100_000;
+export const MAX_CONTENT_CHARS = 250_000;
 export const TITLE_MAX_CHARS = 80;
 export const AUTO_TITLE_CHARS = 60;
 

@@ -17,8 +17,8 @@ import { nowIso } from "./util.js";
 import { AUTO_TITLE_CHARS, expectContent, normalizeTitle } from "./validate.js";
 import {NDJSON_HEADERS} from './event-stream.js';
 
-// Room for 100K characters of text plus 120K of attached files, even in 3-byte UTF-8, plus pictures.
-const TURN_BODY_LIMIT = 2 * 1024 * 1024 + 256 * 1024;
+// Room for 250K characters of text plus 350K of attached files, even in 3-byte UTF-8, plus pictures.
+const TURN_BODY_LIMIT = 3 * 1024 * 1024;
 
 const THINK_EFFORTS = ["medium", "low"];
 

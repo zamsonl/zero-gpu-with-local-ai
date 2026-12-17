@@ -1,8 +1,8 @@
 import { badRequest, tooLarge } from "./http.js";
 import { compactChunks, readCompactChunk } from "./compaction-source.js";
 
-export const MAX_LONG_INPUT_CHARS = 1_000_000;
-export const LONG_INPUT_BODY_LIMIT = 4 * 1024 * 1024;
+export const MAX_LONG_INPUT_CHARS = 2_000_000;
+export const LONG_INPUT_BODY_LIMIT = 8 * 1024 * 1024;
 export const LONG_INPUT_STORAGE_LIMIT = 200 * 1024 * 1024;
 export const LONG_INPUT_CHUNK_CHARS = 24000;
 
@@ -11,7 +11,7 @@ export function parseLongInput(body) {
   const content = body.content ?? "";
   if (typeof content !== "string") throw badRequest('"content" must be text.');
   const files = body.attachments ?? [];
-  if (!Array.isArray(files) || files.length > 10) throw badRequest("Attach at most 10 text documents.");
+  if (!Array.isArray(files) || files.length > 25) throw badRequest("Attach at most 25 text documents.");
   let chars = content.length;
   const documents = files.map((file, index) => {
     if (!file || typeof file !== "object" || typeof file.text !== "string" || file.data != null) throw badRequest("Long input mode accepts text documents, not pictures. Describe important image details in text first.");

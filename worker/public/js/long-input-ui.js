@@ -2,9 +2,9 @@
 import { h } from "./dom.js";
 import { confirmDialog } from "./dialogs.js";
 
-export const LONG_INPUT_MAX_CHARS = 1_000_000;
-export const NORMAL_PROMPT_CHARS = 100_000;
-export const NORMAL_DOCUMENT_CHARS = 120_000;
+export const LONG_INPUT_MAX_CHARS = 2_000_000;
+export const NORMAL_PROMPT_CHARS = 250_000;
+export const NORMAL_DOCUMENT_CHARS = 350_000;
 const ESTIMATED_SECTION_CHARS = 24_000;
 export const LONG_INPUT_REVISE_HINT = "To revise this long input, download the original and submit the revised text as a new long input.";
 

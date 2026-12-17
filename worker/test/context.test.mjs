@@ -510,3 +510,28 @@ test("bounded raw collector can buffer jobs without injecting a missing batch de
   const outgoing = await rawBatchDefault(request, undefined, undefined, { bufferWithoutBatch: true });
   assert.equal(outgoing.changed, false); assert.equal(await new Response(outgoing.body).text(), source);
 });
+
+test("compaction automatically consolidates existing durable memory when approaching memoryLimit", async () => {
+  const id = await importedChat(5, 5000);
+  const messages = (await call("GET", `/v1/chats/${id}`)).body.messages;
+  const nearFull = Array.from({ length: 30 }, (_, i) => `- [facts] "[message 1] Old detail ${i}: ${"k".repeat(510)}"`).join("\n");
+  assert(nearFull.length > 16300 && nearFull.length < 16588, `len=${nearFull.length}`);
+  await stack.sql(`INSERT INTO chat_context (chat_id, summary, through_id, covered_count, source_digest, model, updated_at) VALUES ('${id}', '${nearFull}', ${messages[1].id}, 2, 'seed', 'qwen3.8-hauhau', '2026-10-01T00:00:00Z')`);
+  const blank = { goals: [], constraints: [], decisions: [], facts: [], artifacts: [], next_steps: [], corrections: [] };
+  stack.mock.configure({
+    memoryOutputs: [
+      JSON.stringify({ ...blank, facts: [`[message ${messages[2].id}] New chunk fact NEW_999 ${"n".repeat(160)}.`] }),
+      JSON.stringify({ ...blank, facts: ["Consolidated earlier fact KEEP_001."] }),
+    ],
+  });
+  try {
+    const res = await compact(id);
+    assert.equal(res.events.at(-1).event, "done", JSON.stringify(res.events));
+    assert(res.events.some((e) => e.operation === "compact" && e.phase === "consolidating"));
+    const saved = (await stack.sql(`SELECT summary FROM chat_context WHERE chat_id='${id}'`))[0].summary;
+    assert(saved.includes("KEEP_001") && saved.includes("NEW_999"));
+    assert(saved.length < nearFull.length);
+  } finally {
+    stack.mock.configure({ memoryOutputs: null });
+  }
+});

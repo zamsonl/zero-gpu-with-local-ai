@@ -6,8 +6,8 @@
 
 import { badRequest, tooLarge } from "./http.js";
 
-export const MAX_FILES = 10;
-export const MAX_ATTACHMENT_CHARS = 120_000;
+export const MAX_FILES = 20;
+export const MAX_ATTACHMENT_CHARS = 350_000;
 export const MAX_IMAGES = 4;
 // Base64 characters across a message's pictures: about 1 MB of image, so a message with its text
 // and documents still fits in one database row (2 MB).

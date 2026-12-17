@@ -26,10 +26,12 @@ function primary(status) {
   }
   if(operation==='compact'){
     if(phase==='extracting')return 'Summarizing earlier messages'+count(status);
+    if(phase==='consolidating')return 'Consolidating conversation memory';
     if(phase==='saving')return 'Saving conversation memory';
   }
   if(operation==='long_input'){
     if(phase==='reading')return 'Reading section'+count(status);
+    if(phase==='consolidating')return 'Consolidating reading notes';
     if(phase==='preparing_answer')return 'Preparing the answer from saved notes';
     if(phase==='saving')return 'Saving reading progress';
   }

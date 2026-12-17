@@ -8,7 +8,7 @@ test("long inputs require explicit consent, retain literal document text and enf
   assert.equal(source.think, false);
   assert.equal(source.documents[0].name, "config.txt");
   assert(source.sourceText.includes("port=8123\n预算17.5"));
-  assert.throws(() => parseLongInput({ consent: true, content: "x".repeat(1_000_001) }), /1,000,000/);
+  assert.throws(() => parseLongInput({ consent: true, content: "x".repeat(2_000_001) }), /2,000,000/);
   assert.throws(() => parseLongInput({ consent: true, attachments: [{ name: "a.png", data: "abc" }] }), /not pictures/);
   assert.throws(() => parseLongInput({ consent: true, content: "x", think: "anything" }), /think/);
   assert.throws(() => parseLongInput({ consent: true, content: "x", client_id: "bad/path" }), /identity/);

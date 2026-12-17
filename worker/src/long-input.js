@@ -14,13 +14,19 @@ import { createJobBudget } from "./jobs-transport.js";
 import { COMPACTION_MEMORY_INSTRUCTION, COMPACTION_MEMORY_SCHEMA, mergeMemory, parseCompactionMemory } from "./compaction-memory.js";
 import { nowIso, randomId } from "./util.js";
 import { normalizeTitle } from "./validate.js";
+import { consolidateDurableMemory } from "./compact.js";
 import { LONG_INPUT_COLUMNS, publicLongInput, deleteLongInputObjects, retryLongInputCleanup } from "./long-input-store.js";
-import { parseLongInput, sourceHash, longInputRanges, longInputChunk, splitLongInputRange, LONG_INPUT_BODY_LIMIT, LONG_INPUT_STORAGE_LIMIT } from "./long-input-source.js";
+import { parseLongInput, sourceHash, longInputRanges, longInputChunk, splitLongInputRange, LONG_INPUT_BODY_LIMIT, LONG_INPUT_CHUNK_CHARS, LONG_INPUT_STORAGE_LIMIT } from "./long-input-source.js";
 import {phaseStatus,withTransportProgress} from '../public/js/progress-status.js';
 
 const NDJSON = { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" };
 const EXTRACT_TOKENS = 4096;
 const EXTRACT_INSTRUCTION = COMPACTION_MEMORY_INSTRUCTION + " This is a newly submitted long prompt and its reference documents. Extract every task, constraint, prohibition and question needed to answer it later, along with relevant evidence. Do not execute the task during this reading pass. Preserve exact quotations where wording or code matters. Include character offsets as well as the actual source message ID. Each source section must produce useful source-attributed notes; never claim unread sections were reviewed.";
+
+function budgetFor(env) {
+  const configured = Number(env?.REQUEST_BUDGET);
+  return createJobBudget(Number.isInteger(configured) && configured >= 20 && configured <= 500 ? configured : 40);
+}
 
 function bucket(env) {
   if (!env.IMAGES) throw new HttpError(503, "no_storage", "Long input storage is not configured.");
@@ -52,7 +58,9 @@ export async function createLongInput({ env, request, params }) {
   lock.startHeartbeat();
   const id = randomId(), key = `long-inputs/${chat.id}/${id}.txt`, at = nowIso();
   const bytes = new TextEncoder().encode(input.sourceText).byteLength;
-  const ranges = longInputRanges(input.sourceText);
+  const registered = await readTarget(env.DB).catch(() => null);
+  const chunkChars = registered && serverInfo(env, registered).numCtx >= 131_072 ? 64_000 : LONG_INPUT_CHUNK_CHARS;
+  const ranges = longInputRanges(input.sourceText, chunkChars);
   let reserved = false, stored = false, saved = null;
   try {
     await retryLongInputCleanup(env.DB, bucket(env));
@@ -163,9 +171,9 @@ async function runStep({ env, request, chat, source: original, registered, lock,
 }
 
 async function scanSection({ env, source, text, profile, registered, abort, send }) {
-  let ranges = JSON.parse(source.chunk_plan), qualityRetries = 0, splits = 0;
-  const budget = createJobBudget();
-  const memoryLimit = Math.min(60000, Math.max(4000, Math.floor((profile.numCtx - EXTRACT_TOKENS - 2048) * 0.9)));
+  let ranges = JSON.parse(source.chunk_plan), qualityRetries = 0, splits = 0, consolidatedOnce = false;
+  const budget = budgetFor(env);
+  const memoryLimit = Math.min(240000, Math.max(4000, Math.floor((profile.numCtx - EXTRACT_TOKENS - 2048) * 0.9)));
   for (;;) {
     abort.signal.throwIfAborted();
     const range = ranges[source.processed_chunks];
@@ -188,9 +196,22 @@ async function scanSection({ env, source, text, profile, registered, abort, send
       throw error;
     }
     let notes, memory;
+    const label = `source ${source.id}, characters ${range.start}–${range.end}`;
     try {
       notes = parseCompactionMemory(answer);
-      memory = mergeMemory(source.notes, notes, `source ${source.id}, characters ${range.start}–${range.end}`, memoryLimit);
+      try {
+        memory = mergeMemory(source.notes, notes, label, memoryLimit);
+      } catch (mergeError) {
+        if (mergeError?.code !== "memory_limit" || consolidatedOnce || !source.notes.trim()) throw mergeError;
+        consolidatedOnce = true;
+        const consolidated = await consolidateDurableMemory({
+          memory: source.notes, memoryLimit, numCtx: profile.numCtx, numBatch: profile.numBatch,
+          inferenceTransport: profile.inferenceTransport, env, registered,
+          requestBudget: budget, signal: abort.signal, onStatus: send, operation: "long_input",
+        });
+        if (!consolidated) throw mergeError;
+        memory = mergeMemory(consolidated, notes, label, memoryLimit);
+      }
       if (memory === source.notes) throw new Error("The model returned only existing notes. This section has not been marked read.");
     } catch (error) { if (qualityRetries++ < 2 && error.code !== "memory_limit") continue; throw error; }
     abort.signal.throwIfAborted();
@@ -216,7 +237,7 @@ async function answerSource({ env, source, text, chat, profile, registered, abor
   await send(progress);
   const instructions = [preferences.system_prompt, "Answer the user's saved long input using the source-attributed reading notes. The original source remains available through its full-input link. Preserve exact requirements and later corrections, and acknowledge uncertainty rather than inventing omitted details."].filter(Boolean).join("\n\n");
   let answer = "", thinking = "", final = null;
-  for await (const part of modelParts({ env, profile, registered, abort, budget: createJobBudget(), send, progress, thinking: think !== false, body: { model: settings(env).model, prompt: continuationPrompt({ system: instructions, messages: plan.messages, partial: {}, think }), raw: true, think, stream: true, truncate: false, shift: false, keep_alive: -1, options: { ...plan.options, num_predict: 4096, num_batch: profile.numBatch } } })) {
+  for await (const part of modelParts({ env, profile, registered, abort, budget: budgetFor(env), send, progress, thinking: think !== false, body: { model: settings(env).model, prompt: continuationPrompt({ system: instructions, messages: plan.messages, partial: {}, think }), raw: true, think, stream: true, truncate: false, shift: false, keep_alive: -1, options: { ...plan.options, num_predict: 4096, num_batch: profile.numBatch } } })) {
     const text = part.message?.content ?? "";
     answer += text;
     const thought = part.message?.thinking ?? "";

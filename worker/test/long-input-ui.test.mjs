@@ -3,15 +3,15 @@ import { test } from "node:test";
 import { LONG_INPUT_MAX_CHARS, longInputPlan, longInputWarning, runLongInputSteps, sourceProgress, confirmLongInput, longInputSourceTarget, decorateLongInputSources, isLongInputPreview, LONG_INPUT_REVISE_HINT } from "../public/js/long-input-ui.js";
 
 test("offers section reading for oversized drafts or an inherently oversized request, not history omission", () => {
-  assert.equal(longInputPlan({ draft: "x".repeat(100001) }).needed, true);
-  assert.equal(longInputPlan({ attachments: [{ text: "x".repeat(120001) }] }).needed, true);
+  assert.equal(longInputPlan({ draft: "x".repeat(250001) }).needed, true);
+  assert.equal(longInputPlan({ attachments: [{ text: "x".repeat(350001) }] }).needed, true);
   assert.equal(longInputPlan({ draft: "small", context: { over_budget: true } }).needed, true);
   assert.equal(longInputPlan({ draft: "small", context: { would_omit_history: true, omitted_message_count: 100 } }).needed, false);
-  assert.equal(longInputPlan({ draft: "x".repeat(100000) }).needed, false);
+  assert.equal(longInputPlan({ draft: "x".repeat(250000) }).needed, false);
 });
 
 test("preserves a large draft for the choice while rejecting unsupported pictures and the upload ceiling", () => {
-  const text = "😀 exact code AB_7\n".repeat(12000);
+  const text = "😀 exact code AB_7\n".repeat(14000);
   const plan = longInputPlan({ draft: text });
   assert(plan.allowed && plan.needed);
   assert.equal(plan.totalChars, text.length);
@@ -22,10 +22,10 @@ test("preserves a large draft for the choice while rejecting unsupported picture
 });
 
 test("warning names Colab GPU allowance, substantial allowance use, hosted Qwen and estimated work", () => {
-  const estimated = longInputWarning({ totalChars: 120001 });
+  const estimated = longInputWarning({ totalChars: 350001 });
   assert.match(estimated, /substantial amount of your Colab GPU allowance/);
   assert.match(estimated, /same hosted Qwen/);
-  assert.match(estimated, /About 6 reading sections, then one answer/);
+  assert.match(estimated, /About 15 reading sections, then one answer/);
   assert.match(estimated, /count is an estimate/);
   const exact = longInputWarning({ host: "colab", totalChunks: 8, processedChunks: 3 });
   assert.match(exact, /Colab GPU allowance/);

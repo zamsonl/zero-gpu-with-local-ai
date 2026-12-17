@@ -173,3 +173,30 @@ test("storage reservations and combined exports enforce budgets before loading o
     assert.equal(stack.mock.stats().chatCalls, calls);
   } finally { await stack.sql(`UPDATE long_inputs SET bytes=${bytes} WHERE id='${created.source.id}'`); }
 });
+
+test("long-input section scanning automatically consolidates notes on memory_limit instead of deadlocking", async () => {
+  const id = await chat(), created = await prepare(id);
+  const first = await run(id, created.source);
+  assert.equal(first.events.at(-1).event, "checkpoint");
+  const nearFull = Array.from({ length: 30 }, (_, i) => `- [facts] "Section 1 detail ${i}: ${"m".repeat(515)}"`).join("\n");
+  assert(nearFull.length > 16300 && nearFull.length < 16588, `len=${nearFull.length}`);
+  await stack.sql(`UPDATE long_inputs SET notes='${nearFull}' WHERE id='${created.source.id}'`);
+  const blank = { goals: [], constraints: [], decisions: [], facts: [], artifacts: [], next_steps: [], corrections: [] };
+  stack.mock.configure({
+    memoryOutputs: [
+      JSON.stringify({ ...blank, facts: [`Next section fact SEC_888 ${"s".repeat(160)}.`] }),
+      JSON.stringify({ ...blank, facts: ["Consolidated section fact PRIOR_777."] }),
+    ],
+  });
+  try {
+    const second = await run(id, first.events.at(-1).source);
+    assert.equal(second.events.at(-1).event, "checkpoint", JSON.stringify(second.events));
+    assert(second.events.some((e) => e.operation === "long_input" && e.phase === "consolidating"));
+    const row = (await stack.sql(`SELECT processed_chunks, notes FROM long_inputs WHERE id='${created.source.id}'`))[0];
+    assert.equal(row.processed_chunks, 2);
+    assert(row.notes.includes("PRIOR_777") && row.notes.includes("SEC_888"));
+    assert(row.notes.length < nearFull.length);
+  } finally {
+    stack.mock.configure({ memoryOutputs: null });
+  }
+});

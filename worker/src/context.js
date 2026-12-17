@@ -6,6 +6,7 @@ import { readPreferences } from "./preferences.js";
 import { reasoningInstructions, sampling } from "./prompt.js";
 import { getChat, listTranscript } from "./store.js";
 import { readTarget, serverInfo } from "./target.js";
+import { MAX_CONTENT_CHARS } from "./validate.js";
 
 export const CONTEXT_OVERHEAD = 1024;
 // Room kept free of history for web search results and pages when web tools are on (at most a
@@ -146,8 +147,8 @@ export async function contextForChat(env, chatId, { transcript = null, think = t
 
 /** Preview only: documents are sent as text, pictures can be counted without sending their bytes. */
 export async function previewContext({ env, request, params }) {
-  const body = await readJsonObject(request, 2 * 1024 * 1024 + 256 * 1024);
-  if (body.content != null && (typeof body.content !== "string" || body.content.length > 100000)) throw badRequest('"content" must contain at most 100,000 characters.');
+  const body = await readJsonObject(request, 3 * 1024 * 1024);
+  if (body.content != null && (typeof body.content !== "string" || body.content.length > MAX_CONTENT_CHARS)) throw badRequest(`"content" must contain at most ${MAX_CONTENT_CHARS.toLocaleString("en-US")} characters.`);
   if (body.think != null && ![true, false, "medium", "low"].includes(body.think)) throw badRequest('Invalid "think" value.');
   if (body.web != null && typeof body.web !== "boolean") throw badRequest('"web" must be true or false.');
   const attachments = parseAttachments(body.attachments);

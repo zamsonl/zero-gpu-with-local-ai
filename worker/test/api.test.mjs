@@ -872,7 +872,7 @@ describe("open stack", () => {
         [{ chats: [{ id: `${tag}-v`, messages: [{ role: "user", content: 5 }] }] }, 400],
         [{ chats: [{ id: `${tag}-v`, created_at: "yesterday-ish", messages: [] }] }, 400],
         [{ chats: [{ id: `${tag}-v`, title: 9, messages: [] }] }, 400],
-        [{ chats: [{ id: `${tag}-v`, messages: [{ role: "user", content: "x".repeat(100_001) }] }] }, 413],
+        [{ chats: [{ id: `${tag}-v`, messages: [{ role: "user", content: "x".repeat(250_001) }] }] }, 413],
         [{ chats: Array.from({ length: 101 }, (_, i) => ({ id: `${tag}-n${i}`, messages: [] })) }, 413],
       ];
       for (const [body, status] of cases) {
@@ -1352,8 +1352,8 @@ describe("open stack", () => {
       const send = (attachments, content = "look") =>
         turn(open, chat.id, { content, think: false, attachments });
       assertApiError(await callTurn(send("not a list")), 400, "bad_request");
-      assertApiError(await callTurn(send(Array.from({ length: 11 }, (_, i) => ({ name: `f${i}.txt`, text: "x" })))), 400, "bad_request");
-      assertApiError(await callTurn(send([{ name: "big.txt", text: "x".repeat(120_001) }])), 413, "too_large");
+      assertApiError(await callTurn(send(Array.from({ length: 21 }, (_, i) => ({ name: `f${i}.txt`, text: "x" })))), 400, "bad_request");
+      assertApiError(await callTurn(send([{ name: "big.txt", text: "x".repeat(350_001) }])), 413, "too_large");
       assertApiError(await callTurn(send([{ name: "", text: "x" }])), 400, "bad_request");
       assertApiError(await callTurn(send([{ name: "a.txt" }])), 400, "bad_request");
       assertApiError(await callTurn(send([], "")), 400, "bad_request");
@@ -1659,7 +1659,7 @@ describe("open stack", () => {
         [{ content: " \n\t " }, 400, "bad_request"],
         [{ content: 5 }, 400, "bad_request"],
         [{ content: "hi", think: "yes" }, 400, "bad_request"],
-        [{ content: "x".repeat(100_001) }, 413, "too_large"],
+        [{ content: "x".repeat(250_001) }, 413, "too_large"],
       ];
       for (const [body, status, code] of cases) {
         const res = await turn(open, chat.id, body);
