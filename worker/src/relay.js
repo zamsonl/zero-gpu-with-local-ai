@@ -37,12 +37,14 @@ import {
   validBatch,
   validControlKey,
   validGpuName,
+  validGpuVramGib,
   validInferenceTransport,
   validJobLegSeconds,
   validModelAuthor,
   validModelName,
   validModelSize,
   validProfileId,
+  validProfileKey,
   validWebKey,
   writeTarget,
 } from "./target.js";
@@ -50,6 +52,7 @@ import { rawBatchDefault } from "./raw-options.js";
 import { eligibleJobPayload, jobResponse } from "./jobs-transport.js";
 import { reportImageProgress, reportImageResult, reportMode, resetForNewServer } from "./images.js";
 import { reportNotebookLog } from "./notebook-log.js";
+import { reportModelSwitch } from "./models.js";
 
 const QUANT = /^[A-Za-z0-9_.-]{1,40}$/;
 const MAX_DETAIL_CHARS = 200;
@@ -72,6 +75,8 @@ export async function handleRelay(request, env, url, ctx = null) {
       return post(reportNotebookLog);
     case "/_relay/mode":
       return post(reportMode);
+    case "/_relay/model-status":
+      return post(reportModelSwitch);
     case "/_relay/image-progress":
       return post(reportImageProgress);
     case "/_relay/image-result":
@@ -124,6 +129,8 @@ async function register(request, env, config) {
     mode,
     num_batch,
     profile_id,
+    profile_key,
+    gpu_vram_gib,
     inference_transport,
     job_max_leg_seconds,
     job_control,
@@ -149,6 +156,8 @@ async function register(request, env, config) {
   if (mode != null && mode !== "chat" && mode !== "images") return text("bad mode\n", 400);
   if (num_batch != null && !validBatch(num_batch)) return text("bad num_batch\n", 400);
   if (profile_id != null && !validProfileId(profile_id)) return text("bad profile_id\n", 400);
+  if (profile_key != null && !validProfileKey(profile_key)) return text("bad profile_key\n", 400);
+  if (gpu_vram_gib != null && !validGpuVramGib(gpu_vram_gib)) return text("bad gpu_vram_gib\n", 400);
   if (inference_transport != null && !validInferenceTransport(inference_transport)) return text("bad inference_transport\n", 400);
   if (job_max_leg_seconds != null && !validJobLegSeconds(job_max_leg_seconds)) return text("bad job_max_leg_seconds\n", 400);
   if (job_control != null && typeof job_control !== "boolean") return text("bad job_control\n", 400);
@@ -163,6 +172,8 @@ async function register(request, env, config) {
     control,
     num_batch,
     profile_id,
+    profile_key,
+    gpu_vram_gib,
     inference_transport,
     job_max_leg_seconds,
     job_control,

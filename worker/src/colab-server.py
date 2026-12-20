@@ -18,6 +18,94 @@ DEFAULT_CACHE_DIR = "/content/drive/MyDrive/heretic-qwen-cache"
 
 # Pinned model profiles matching the Colab CPU cache builder (colab-cache-builder.py).
 PROFILES = {
+    "hauhau-q8": {
+        "label": "HauhauCS Qwen4 35B-A3B Balanced Q8_K_P",
+        "display_name": "Qwen4 35B-A3B Uncensored Balanced",
+        "author": "HauhauCS",
+        "model_size": "35B",
+        "family": "qwen4exp",
+        "gated": False,
+        "has_projector": True,
+        "allow_host_engram": True,
+        "min_vram_gib": 55,
+        "min_ollama_version": "0.40.21",
+        "repo": "HauhauCS/Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced",
+        "revision": "0750406588815b19857082c9c05c7ba4ba05ce21",
+        "quant": "Q8_K_P",
+        "batch_size": 512,
+        "contexts": [262144, 196608, 163840, 131072, 98304, 81920, 65536, 49152, 32768],
+        "default_context": 262144,
+        "files": [
+            ("Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-Q8_K_P.gguf", "aec30ecdf08532442fd510875f99c6ee14bcad8a257643f883b14087475d5ef4", 60488807232),
+            ("mmproj-Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-f16.gguf", "99133a13e70696c8af52d3bddc33436b49898b3c4bd44b3923a95f91d90a44be", 899283872),
+        ],
+    },
+    "hauhau-q6": {
+        "label": "HauhauCS Qwen4 35B-A3B Balanced Q6_K_P",
+        "display_name": "Qwen4 35B-A3B Uncensored Balanced",
+        "author": "HauhauCS",
+        "model_size": "35B",
+        "family": "qwen4exp",
+        "gated": False,
+        "has_projector": True,
+        "allow_host_engram": True,
+        "min_vram_gib": 42,
+        "min_ollama_version": "0.40.21",
+        "repo": "HauhauCS/Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced",
+        "revision": "0750406588815b19857082c9c05c7ba4ba05ce21",
+        "quant": "Q6_K_P",
+        "batch_size": 256,
+        "contexts": [262144, 196608, 163840, 131072, 98304, 81920, 65536, 49152, 32768],
+        "default_context": 262144,
+        "files": [
+            ("Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-Q6_K_P.gguf", "b1707d793e1b8eb43253f585b2461dd130c3cfe64b04128ac3d08ca60cfdbdd1", 51773567808),
+            ("mmproj-Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-f16.gguf", "99133a13e70696c8af52d3bddc33436b49898b3c4bd44b3923a95f91d90a44be", 899283872),
+        ],
+    },
+    "hauhau-q5": {
+        "label": "HauhauCS Qwen4 35B-A3B Balanced Q5_K_P",
+        "display_name": "Qwen4 35B-A3B Uncensored Balanced",
+        "author": "HauhauCS",
+        "model_size": "35B",
+        "family": "qwen4exp",
+        "gated": False,
+        "has_projector": True,
+        "allow_host_engram": True,
+        "min_vram_gib": 30,
+        "min_ollama_version": "0.40.21",
+        "repo": "HauhauCS/Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced",
+        "revision": "0750406588815b19857082c9c05c7ba4ba05ce21",
+        "quant": "Q5_K_P",
+        "batch_size": 256,
+        "contexts": [262144, 196608, 163840, 131072, 98304, 81920, 65536, 49152, 32768],
+        "default_context": 262144,
+        "files": [
+            ("Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-Q5_K_P.gguf", "df554e19064fa476d3e38a1026f10448a533ef7ce3a800df1fbc33a57ff6221b", 48097146176),
+            ("mmproj-Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-f16.gguf", "99133a13e70696c8af52d3bddc33436b49898b3c4bd44b3923a95f91d90a44be", 899283872),
+        ],
+    },
+    "hauhau-q4": {
+        "label": "HauhauCS Qwen4 35B-A3B Balanced Q4_K_P",
+        "display_name": "Qwen4 35B-A3B Uncensored Balanced",
+        "author": "HauhauCS",
+        "model_size": "35B",
+        "family": "qwen4exp",
+        "gated": False,
+        "has_projector": True,
+        "allow_host_engram": True,
+        "min_vram_gib": 24,
+        "min_ollama_version": "0.40.21",
+        "repo": "HauhauCS/Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced",
+        "revision": "0750406588815b19857082c9c05c7ba4ba05ce21",
+        "quant": "Q4_K_P",
+        "batch_size": 256,
+        "contexts": [262144, 196608, 163840, 131072, 98304, 81920, 65536, 49152, 32768],
+        "default_context": 262144,
+        "files": [
+            ("Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-Q4_K_P.gguf", "7587cadd6b8fe3947d47dc351578f9dc35c7c48646054283d18456dd32d398fd", 44172173120),
+            ("mmproj-Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-f16.gguf", "99133a13e70696c8af52d3bddc33436b49898b3c4bd44b3923a95f91d90a44be", 899283872),
+        ],
+    },
     "openuncensored-q8": {
         "label": "OpenUncensored Qwen4 35B-A3B Q8_0",
         "display_name": "Qwen4 35B-A3B Uncensored",
@@ -243,7 +331,7 @@ PROFILES = {
 }
 
 config = {
-    "PROFILE": "auto",  # "auto" | "openuncensored-q8" | "openuncensored-q6" | "orcarouter-31g" | "orcarouter-33g" | "qwen4-q5" | "qwen4-q6" | "qwen4-q4" | "9b-q6" | "27b-q4" | "27b-q5"
+    "PROFILE": "auto",  # "auto" | "hauhau-q8" | "hauhau-q6" | "hauhau-q5" | "hauhau-q4" | "openuncensored-q8" | "openuncensored-q6" | "orcarouter-31g" | "orcarouter-33g" | "9b-q6" | "27b-q4" | "27b-q5"
     "CONTEXT": None,  # None uses the selected profile's GPU-appropriate default max (up to 262144 on A100/G4)
     "MODEL_DIR": "/content/ollama-models",
     "USE_DRIVE_CACHE": True,
@@ -359,14 +447,11 @@ def select_profile(machine, requested="auto", max_context=None):
     available_gib = available_bytes / (1024 ** 3)
 
     if requested == "auto":
-        if available_gib >= 80:
-            key = "openuncensored-q8"
-            auto_max_ctx = 262144
-        elif available_gib >= 55:
-            key = "openuncensored-q6"
+        if available_gib >= 55:
+            key = "hauhau-q8"
             auto_max_ctx = 262144
         elif available_gib >= 30:
-            key = "orcarouter-31g"
+            key = "hauhau-q5"
             auto_max_ctx = 262144
         elif available_gib >= 20.5:
             key = "27b-q4"
@@ -378,7 +463,7 @@ def select_profile(machine, requested="auto", max_context=None):
             raise RuntimeError(f"Only {available_gib:.1f} GiB GPU memory is free. Select a Colab GPU with at least 12 GiB VRAM (G4, A100, L4, or T4).")
     else:
         key = requested
-        auto_max_ctx = 262144 if key in ("openuncensored-q8", "openuncensored-q6", "orcarouter-31g", "orcarouter-33g", "qwen4-q6", "qwen4-q4") and available_gib >= 30 else PROFILES[key]["default_context"]
+        auto_max_ctx = 262144 if key in ("hauhau-q8", "hauhau-q6", "hauhau-q5", "hauhau-q4", "openuncensored-q8", "openuncensored-q6", "orcarouter-31g", "orcarouter-33g", "qwen4-q6", "qwen4-q4") and available_gib >= 30 else PROFILES[key]["default_context"]
 
     profile = PROFILES[key]
     if profile.get("allow_host_engram"):
@@ -409,6 +494,7 @@ def select_profile(machine, requested="auto", max_context=None):
         "contexts": contexts,
         "profile_id": profile_id,
         "gpu_name": format_gpu_name(machine),
+        "gpu_vram_gib": round(available_gib, 1),
         "gpu_summary": ", ".join(f"{name} ({mem / 1024:.1f} GiB free)" for name, mem in machine),
     }
 
@@ -457,17 +543,8 @@ def models_dir():
     return selected, shutil.disk_usage(selected).free
 
 
-def configured_runtime(key, selected_profile=None, token=""):
-    cache_mode = config.get("CACHE_MODE", "auto")
-    if cache_mode not in ("auto", "copy", "symlink"):
-        raise ValueError("Choose CACHE_MODE as 'auto', 'copy' or 'symlink'.")
-    source = globals().get("COLAB_RUNTIME_SOURCE")
-    if not isinstance(source, str) or "RUNTIME_HOST" not in source:
-        raise RuntimeError("The shared runtime is missing. Download the current Colab notebook from your website.")
-    runtime = {"__name__": "colab_shared_runtime"}
-    exec(compile(source, "<qwen-shared-runtime>", "exec"), runtime)
-
-    profile = selected_profile or {**PROFILES["9b-q6"], "key": "9b-q6", "contexts": [32768, 24576, 16384, 8192], "profile_id": "colab:9b-q6:kv-q8_0:b128"}
+def bind_profile_helpers(runtime, profile, base_download, base_signed):
+    """Bind a profile's metadata, Hugging Face repo/revision downloaders, and GPU loader to `runtime`."""
     repo = profile["repo"]
     revision = profile["revision"]
     quant = profile["quant"]
@@ -475,19 +552,14 @@ def configured_runtime(key, selected_profile=None, token=""):
     is_gated = bool(profile.get("gated"))
 
     runtime.update({
-        "RELAY": config.get("RELAY") or RELAY,
-        "LAUNCH_TOKEN": key,
-        "HF_TOKEN": token or "",
-        "RUNTIME_HOST": "colab",
-        "RELAY_HEADER": "x-relay-key",
-        "STRICT_PROFILE": True,
         "REPO": repo,
         "QUANT": quant,
         "FALLBACK_QUANT": quant,
         "MODEL_SIZE": profile["model_size"],
         "MODEL_DISPLAY_NAME": profile.get("display_name") or profile.get("label", ""),
         "MODEL_AUTHOR": profile.get("author") or repo.split("/")[0],
-        "GPU_NAME": profile.get("gpu_name", ""),
+        "GPU_NAME": profile.get("gpu_name", runtime.get("GPU_NAME", "")),
+        "GPU_VRAM_GIB": profile.get("gpu_vram_gib", runtime.get("GPU_VRAM_GIB")),
         "MODEL_FAMILY": profile.get("family", "qwen35"),
         "HAS_PROJECTOR": profile.get("has_projector", True),
         "ALLOW_HOST_ENGRAM": profile.get("allow_host_engram", False),
@@ -495,18 +567,12 @@ def configured_runtime(key, selected_profile=None, token=""):
         "CONTEXTS": list(profile["contexts"]),
         "BATCH_SIZE": profile["batch_size"],
         "PROFILE_ID": profile["profile_id"],
+        "PROFILE_KEY": profile.get("key", ""),
         "CACHE_ID": "",
-        "CACHE_ROOT": "",
-        "CACHE_MODE": cache_mode,
         "KNOWN_VISION": None,
-        "models_dir": models_dir,
-        "USER_AGENT": "heretic-qwen-colab/4",
-        "STARTED": time.time(),
     })
 
-    # Bind the selected profile's pinned Hugging Face repo and revision to the downloader.
-    download, signed = runtime["download"], runtime["signed_url"]
-    runtime["download"] = lambda files, dest_for, repo=repo, **kwargs: download(files, dest_for, repo=repo, **kwargs)
+    runtime["download"] = lambda files, dest_for, repo=repo, **kwargs: base_download(files, dest_for, repo=repo, **kwargs)
 
     def ensure_hf_token():
         if runtime["HF_TOKEN"]:
@@ -522,7 +588,7 @@ def configured_runtime(key, selected_profile=None, token=""):
 
     def signed_url(name, target_repo=repo):
         if target_repo != repo:
-            return signed(name, target_repo)
+            return base_signed(name, target_repo)
         request = urllib.request.Request(
             f"https://huggingface.co/{target_repo}/resolve/{revision}/{name}",
             headers={"range": "bytes=0-0", "user-agent": runtime["USER_AGENT"]},
@@ -589,6 +655,182 @@ def configured_runtime(key, selected_profile=None, token=""):
         )
 
     runtime["load_best"] = load_profile
+
+
+def _unload_ollama_model(runtime):
+    try:
+        runtime["http"]("POST", runtime["OLLAMA"] + "/api/generate", {"model": runtime["MODEL"], "prompt": "", "keep_alive": 0, "stream": False}, timeout=60)
+    except Exception:
+        pass
+
+
+def _clear_local_model_blobs(models):
+    """Remove local SSD blobs/symlinks (never touches Google Drive cache) to free room for a hot-switch."""
+    blobs = os.path.join(models, "blobs")
+    if os.path.isdir(blobs):
+        for name in os.listdir(blobs):
+            path = os.path.join(blobs, name)
+            try:
+                if os.path.islink(path) or os.path.isfile(path):
+                    os.unlink(path)
+            except OSError:
+                pass
+    manifest = os.path.join(models, "manifests", "registry.ollama.ai", "library", "qwen3.8-hauhau", "latest")
+    if os.path.exists(manifest):
+        try:
+            os.unlink(manifest)
+        except OSError:
+            pass
+
+
+def _load_profile_into_ollama(runtime, target, models, post_status):
+    """Stage from Google Drive cache or download from HF, install manifest, load onto GPU, check vision."""
+    cache_root = runtime.get("CACHE_ROOT") or ""
+    cache_dir = cache_root if cache_root and os.path.isdir(cache_root) else None
+    model_cache = runtime["discover_cache"](cache_dir, repo=target["repo"], quant=target["quant"], model_name=runtime["MODEL"]) if cache_dir else None
+    cached_ok = False
+    if model_cache:
+        free_bytes = shutil.disk_usage(models).free
+        cache_bytes = sum(f["size"] for f in model_cache["manifest"]["model"]["files"] if f.get("role") in ("model", "projector"))
+        copy_blobs = runtime["use_cache_copy"](model_cache["root"], cache_bytes, free_bytes)
+        if copy_blobs and free_bytes < cache_bytes + (2 << 30):
+            _clear_local_model_blobs(models)
+        last_report = [0.0]
+
+        def on_copy(copied, total):
+            now = time.time()
+            if now - last_report[0] >= 5 or copied >= total:
+                last_report[0] = now
+                post_status("switching", f"Loading cached {target['label']}: {copied / 1e9:.1f} / {total / 1e9:.1f} GB", int(copied * 100 / max(1, total)))
+
+        try:
+            runtime["stage_cached_model"](model_cache, models, copy_blobs=copy_blobs, on_progress=on_copy if copy_blobs else None)
+            runtime["http"]("POST", runtime["OLLAMA"] + "/api/show", {"model": runtime["MODEL"]}, timeout=120)
+            cached_ok = True
+            runtime["log"](f"Hot-switch Drive cache hit: {target['key']}")
+        except Exception as err:
+            runtime["log"](f"Drive cache unavailable for {target['key']} ({runtime['public'](err)}); downloading from Hugging Face")
+
+    if not cached_ok:
+        needed = sum(size for _n, _s, size in target["files"]) + (2 << 30)
+        if shutil.disk_usage(models).free < needed:
+            _clear_local_model_blobs(models)
+        free_bytes = shutil.disk_usage(models).free
+        if free_bytes < needed:
+            raise RuntimeError(f"Only {free_bytes / 1e9:.0f} GB local SSD free for {target['label']}, {needed / 1e9:.0f} GB needed.")
+        files = runtime["model_files"](target["quant"])
+        blobs = os.path.join(models, "blobs")
+        last_dl = [0.0]
+
+        def on_dl(finished, total):
+            now = time.time()
+            if now - last_dl[0] >= 5 or finished >= total:
+                last_dl[0] = now
+                post_status("switching", f"Downloading {target['label']}: {finished / 1e9:.1f} / {total / 1e9:.1f} GB", int(finished * 100 / max(1, total)))
+
+        runtime["download"](files, lambda _name, sha: os.path.join(blobs, "sha256-" + sha), on_progress=on_dl)
+        runtime["install_manifest"](models, files, target["quant"])
+
+    runtime["apply_remembered_fit"]()
+    post_status("switching", f"Loading {target['label']} onto GPU…", 95)
+    context = runtime["load_best"]()
+    vision = False if not runtime["HAS_PROJECTOR"] else (True if runtime["KNOWN_VISION"] else runtime["sees_pictures"](context))
+    return context, vision, target["quant"]
+
+
+def make_switch_handler(runtime, machine, base_download, base_signed, initial_profile):
+    """Build the callback bound to runtime['SWITCH_MODEL_HANDLER'] for zero-disconnect hot-switching."""
+    active_profile = [initial_profile]
+
+    def switch_model(requested_profile, url, current_state=None):
+        prev_profile = active_profile[0]
+        def post_status(state, detail, percent=None, profile_key=requested_profile):
+            try:
+                body = {"target": url, "profile": profile_key, "state": state, "detail": runtime["public"](detail)[:200]}
+                if isinstance(percent, int):
+                    body["percent"] = max(0, min(100, percent))
+                runtime["relay"]("POST", "/_relay/model-status", body)
+            except Exception as err:
+                runtime["log"](f"model-status report failed: {err}")
+
+        try:
+            target = select_profile(machine, requested=requested_profile, max_context=config.get("CONTEXT"))
+        except Exception as err:
+            post_status("failed", str(err), None, requested_profile)
+            return {"ok": False}
+
+        if current_state and target["key"] == runtime.get("PROFILE_KEY"):
+            post_status("ready", f"Already running {target['label']}.", 100, target["key"])
+            return {
+                "ok": True,
+                "profile_key": target["key"],
+                "context": current_state["context"],
+                "vision": current_state["vision"],
+                "quant": current_state["quant"],
+            }
+
+        models = runtime.get("MODELS_DIR") or config.get("MODEL_DIR") or "/content/ollama-models"
+        os.makedirs(os.path.join(models, "blobs"), exist_ok=True)
+        post_status("switching", f"Preparing switch to {target['label']}…", 0, target["key"])
+        runtime["log"](f"Hot-switching Colab model: {prev_profile.get('key')} -> {target['key']}")
+
+        orig_report = runtime["report"]
+        runtime["report"] = lambda _stage, detail, percent=None: post_status("switching", detail, percent, target["key"])
+        try:
+            _unload_ollama_model(runtime)
+            if target.get("gated") and not runtime.get("HF_TOKEN"):
+                tok = hf_token(required=False)
+                if tok:
+                    runtime["HF_TOKEN"] = tok
+            bind_profile_helpers(runtime, target, base_download, base_signed)
+            context, vision, quant = _load_profile_into_ollama(runtime, target, models, lambda st, dt, pct=None: post_status(st, dt, pct, target["key"]))
+            active_profile[0] = target
+            runtime["log"](f"Hot-switch complete: {target['label']} at {context:,} ctx, vision {'on' if vision else 'off'}")
+            return {"ok": True, "profile_key": target["key"], "context": context, "vision": vision, "quant": quant}
+        except Exception as err:
+            msg = runtime["public"](str(err))
+            runtime["log"](f"Hot-switch to {target['key']} failed: {msg}; restoring {prev_profile.get('key')}")
+            try:
+                bind_profile_helpers(runtime, prev_profile, base_download, base_signed)
+                _load_profile_into_ollama(runtime, prev_profile, models, lambda _st, _dt, _pct=None: None)
+            except Exception as rb_err:
+                runtime["log"](f"Rollback to {prev_profile.get('key')} failed: {rb_err}")
+            post_status("failed", msg, None, target["key"])
+            return {"ok": False}
+        finally:
+            runtime["report"] = orig_report
+
+    return switch_model
+
+
+def configured_runtime(key, selected_profile=None, token=""):
+    cache_mode = config.get("CACHE_MODE", "auto")
+    if cache_mode not in ("auto", "copy", "symlink"):
+        raise ValueError("Choose CACHE_MODE as 'auto', 'copy' or 'symlink'.")
+    source = globals().get("COLAB_RUNTIME_SOURCE")
+    if not isinstance(source, str) or "RUNTIME_HOST" not in source:
+        raise RuntimeError("The shared runtime is missing. Download the current Colab notebook from your website.")
+    runtime = {"__name__": "colab_shared_runtime"}
+    exec(compile(source, "<qwen-shared-runtime>", "exec"), runtime)
+
+    profile = selected_profile or {**PROFILES["9b-q6"], "key": "9b-q6", "contexts": [32768, 24576, 16384, 8192], "profile_id": "colab:9b-q6:kv-q8_0:b128"}
+    runtime.update({
+        "RELAY": config.get("RELAY") or RELAY,
+        "LAUNCH_TOKEN": key,
+        "HF_TOKEN": token or "",
+        "RUNTIME_HOST": "colab",
+        "RELAY_HEADER": "x-relay-key",
+        "STRICT_PROFILE": True,
+        "CACHE_ROOT": "",
+        "CACHE_MODE": cache_mode,
+        "models_dir": models_dir,
+        "USER_AGENT": "heretic-qwen-colab/4",
+        "STARTED": time.time(),
+    })
+    base_download, base_signed = runtime["download"], runtime["signed_url"]
+    bind_profile_helpers(runtime, profile, base_download, base_signed)
+    runtime["_base_download"] = base_download
+    runtime["_base_signed"] = base_signed
     return runtime
 
 
@@ -616,11 +858,20 @@ def main():
     started = []
 
     try:
-        probe_runtime["relay"]("GET", "/_relay/command")
+        cmd = probe_runtime["relay"]("GET", "/_relay/command")
         probe_runtime["report"]("installing", "Checking Colab GPU and selecting model profile")
         machine, selected = preflight(probe_runtime)
+        if config.get("PROFILE", "auto") == "auto" and isinstance(cmd, dict):
+            desired = cmd.get("desired_profile")
+            if isinstance(desired, str) and desired in PROFILES:
+                try:
+                    selected = select_profile(machine, requested=desired, max_context=config.get("CONTEXT"))
+                    probe_runtime["log"](f"Using remembered website model selection: {selected['label']}")
+                except Exception as err:
+                    probe_runtime["log"](f"Saved model '{desired}' does not fit this GPU ({err}); using auto default {selected['label']}.")
         existing_hf = hf_token(required=False) if selected.get("gated") else ""
         runtime = configured_runtime(RELAY_KEY, selected, token=existing_hf)
+        runtime["SWITCH_MODEL_HANDLER"] = make_switch_handler(runtime, machine, runtime["_base_download"], runtime["_base_signed"], selected)
         runtime["OPLOG"] = reporter
         runtime["NotebookLogReporter"] = lambda *args, **kwargs: reporter
         extra_secrets = {runtime["WEB_KEY"], runtime["CONTROL_KEY"]}

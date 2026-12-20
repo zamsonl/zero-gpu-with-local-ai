@@ -4,6 +4,7 @@ import { requireChat } from "./chats.js";
 import { GenerationLock } from "./lock.js";
 import { getChat, listMessages, listTranscript, toMessage } from "./store.js";
 import { readTarget, serverInfo } from "./target.js";
+import { readModelSelection, resolveRuntimeTarget } from "./models.js";
 import { picturesHaveGpu, readMode } from "./images.js";
 import { settings } from "./config.js";
 import { readPreferences } from "./preferences.js";
@@ -58,8 +59,9 @@ export async function createLongInput({ env, request, params }) {
   lock.startHeartbeat();
   const id = randomId(), key = `long-inputs/${chat.id}/${id}.txt`, at = nowIso();
   const bytes = new TextEncoder().encode(input.sourceText).byteLength;
-  const registered = await readTarget(env.DB).catch(() => null);
-  const chunkChars = registered && serverInfo(env, registered).numCtx >= 131_072 ? 64_000 : LONG_INPUT_CHUNK_CHARS;
+  const rawTarget = await readTarget(env.DB).catch(() => null);
+  const resolvedTarget = resolveRuntimeTarget(env, rawTarget, await readModelSelection(env.DB)).registered;
+  const chunkChars = resolvedTarget && serverInfo(env, resolvedTarget).numCtx >= 131_072 ? 64_000 : LONG_INPUT_CHUNK_CHARS;
   const ranges = longInputRanges(input.sourceText, chunkChars);
   let reserved = false, stored = false, saved = null;
   try {
@@ -113,9 +115,14 @@ export async function runLongInput({ env, ctx, request, params }) {
   if (body.consent !== true) throw badRequest("Confirm that processing may consume substantial Colab GPU usage.");
   const chat = await requireChat(env.DB, params.id);
   const source = await getSource(env.DB, chat.id, params.source_id);
-  const registered = await readTarget(env.DB);
+  const [rawRegistered, selection] = await Promise.all([readTarget(env.DB), readModelSelection(env.DB)]);
+  const resolved = resolveRuntimeTarget(env, rawRegistered, selection);
+  if (resolved.backend === "cloud" && !resolved.configured) {
+    throw new HttpError(409, "unconfigured_model", `Set ${resolved.cloudModel?.required_secret || "the API key"} in Worker secrets to use this Cloud model.`);
+  }
+  const registered = resolved.registered;
   if (!registered) throw new HttpError(503, "offline", "Start the Colab model server to read this input.");
-  if (picturesHaveGpu(await readMode(env.DB, registered))) throw new HttpError(409, "image_mode", "Switch back to chat before processing this input.");
+  if (resolved.backend === "colab" && picturesHaveGpu(await readMode(env.DB, registered))) throw new HttpError(409, "image_mode", "Switch back to chat before processing this input.");
   const acquired = await GenerationLock.acquire(env.DB, chat.id, { operation: "long_input" });
   if (acquired.busy) throw new HttpError(409, "busy", "Another operation is using the model. Your reading progress is saved.", { busy: acquired.busy });
   const { readable, writable } = new TransformStream();
@@ -267,7 +274,7 @@ async function answerSource({ env, source, text, chat, profile, registered, abor
 async function* modelParts({ env, profile, registered, abort, budget, send, body, progress, thinking = false }) {
   const base=progress??phaseStatus('long_input',body.format?'reading':'preparing_answer');
   let outputPhase=null;
-  for await(const part of streamChat({ target: registered.target, inferenceTransport: profile.inferenceTransport, requestBudget: budget, reloadTarget: async () => (await readTarget(env.DB))?.target ?? null, path: "/api/generate", transform: thinkSplitter({ thinking }), body, signal: abort.signal, timing: streamTiming(settings(env).timingScale), onStatus: status => send(withTransportProgress(base,status)) })){
+  for await(const part of streamChat({ target: registered.target, cloudProvider: profile.cloudProvider ?? registered?.cloudProvider ?? null, inferenceTransport: profile.inferenceTransport, requestBudget: budget, reloadTarget: async () => registered?.cloudProvider ? registered.target : ((await readTarget(env.DB))?.target ?? null), path: "/api/generate", transform: thinkSplitter({ thinking }), body, signal: abort.signal, timing: streamTiming(settings(env).timingScale), onStatus: status => send(withTransportProgress(base,status)) })){
     const next=part.message?.thinking?phaseStatus('long_input','thinking'):part.message?.content?(body.format?base:phaseStatus('long_input','answering')):null;
     if(next&&next.phase!==outputPhase){outputPhase=next.phase;await send(next);}
     yield part;

@@ -5,6 +5,7 @@
 import { HttpError, badRequest, json, readJsonObject } from "./http.js";
 import { imageCommand } from "./images.js";
 import { readPreferences, DEFAULT_IDLE_MINUTES } from "./preferences.js";
+import { readModelSelection, readModelSwitch } from "./models.js";
 import { readTarget } from "./target.js";
 import { nowIso } from "./util.js";
 
@@ -176,15 +177,18 @@ function browserClosedShutdown(presence, target, now = Date.now()) {
  * GET /_relay/command?target=…: what the Colab notebook should do next.
  */
 export async function commandFor(db, env, target, { profileId = null, quant = null, numBatch = null, activeGenerations = [] } = {}) {
-  const [current, requested, preferences] = await Promise.all([
+  const [current, requested, preferences, selection] = await Promise.all([
     readTarget(db),
     shutdownRequested(db, target),
     readPreferences(db, env),
+    readModelSelection(db),
   ]);
   const idle_minutes = preferences.idle_minutes ?? DEFAULT_IDLE_MINUTES;
+  const desired_profile = selection.colab_profile || "auto";
   const known_fit = profileId ? await readColabFit(db, { profile_id: profileId, quant, num_batch: numBatch }) : null;
-  if (!current) return { shutdown: false, reason: null, registered: false, idle_minutes, ...(known_fit ? { known_fit } : {}) };
-  if (target && current.target !== target) return { shutdown: true, reason: "replaced", registered: false, idle_minutes };
+  if (!current) return { shutdown: false, reason: null, registered: false, idle_minutes, desired_profile, ...(known_fit ? { known_fit } : {}) };
+  if (target && current.target !== target) return { shutdown: true, reason: "replaced", registered: false, idle_minutes, desired_profile };
+  const modelSwitch = await readModelSwitch(db, target || current.target);
   const stop_generations = [];
   let lockHolder = null;
   if (activeGenerations.length && target && current.target === target) {
@@ -202,7 +206,8 @@ export async function commandFor(db, env, target, { profileId = null, quant = nu
     }
   }
   let autoClose = false;
-  if (!requested && preferences.disconnect_on_close === true && target && current.target === target && !activeGenerations.length) {
+  const switching = modelSwitch?.state === "requested" || modelSwitch?.state === "switching";
+  if (!requested && !switching && preferences.disconnect_on_close === true && target && current.target === target && !activeGenerations.length) {
     const [presence, holder] = await Promise.all([readState(db, "browser_presence"), lockHolder ? Promise.resolve(lockHolder) : readState(db, "gen_lock")]);
     const lockActive = Boolean(holder && holder.heartbeat && Date.now() - Date.parse(holder.heartbeat) < 2 * 60_000);
     if (!lockActive && browserClosedShutdown(presence, target)) autoClose = true;
@@ -211,11 +216,16 @@ export async function commandFor(db, env, target, { profileId = null, quant = nu
   if (autoClose && images.job) autoClose = false;
   const shutdown = requested || autoClose;
   const reason = requested ? "requested" : autoClose ? "browser_closed" : null;
+  const switch_profile = !shutdown && !activeGenerations.length && !images.job && modelSwitch?.state === "requested" && modelSwitch.profile
+    ? modelSwitch.profile
+    : null;
   return {
     shutdown,
     reason,
     registered: Boolean(target && current.target === target),
     idle_minutes,
+    desired_profile,
+    ...(switch_profile ? { switch_profile } : {}),
     ...(stop_generations.length ? { stop_generations } : {}),
     ...(known_fit ? { known_fit } : {}),
     ...images,

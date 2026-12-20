@@ -6,6 +6,7 @@
 import { IdleTimeout, UpstreamError, findLoadedModel, getJson, readNdjson } from "./ollama.js";
 import { sleep } from "./util.js";
 import { JobsTransportError, streamJobRecords } from "./jobs-transport.js";
+import { streamCloudChat } from "./cloud-stream.js";
 
 /** The model server stayed unreachable for the whole first-token window. */
 export class OfflineError extends Error {}
@@ -35,11 +36,15 @@ export function streamTiming(scale = 1) {
  * @param {ReturnType<typeof streamTiming>} o.timing
  * @param {(status: {state: string, detail: string, attempt: number}) => void} o.onStatus
  */
-export async function* streamChat({ target, reloadTarget, body, signal, timing, onStatus, path = "/api/chat", transform = null, inferenceTransport = null, requestBudget = null }) {
+export async function* streamChat({ target, reloadTarget, body, signal, timing, onStatus, path = "/api/chat", transform = null, inferenceTransport = null, requestBudget = null, cloudProvider = null }) {
   const deadline = Date.now() + timing.firstTokenMs;
   const status = new StatusTicker(onStatus, timing.statusEveryMs);
   const job = { payload: JSON.stringify(body), model: body.model, signal, deadline, timing, status, path, transform };
   try {
+    if (cloudProvider) {
+      yield* streamCloudChat({ cloudProvider, body, path, signal, timing, status, requestBudget });
+      return;
+    }
     if (inferenceTransport === "jobs-v1") {
       // A leg reconnect keeps the same job identity/cursor. A rotated tunnel
       // must authenticate that existing job; it never starts a new inference.

@@ -66,21 +66,28 @@ class ColabNotebookTests(unittest.TestCase):
         self.assertEqual((l4["key"], l4["model_size"], l4["quant"], l4["contexts"][0], l4["batch_size"], l4["author"], l4["gpu_name"]), ("27b-q4", "27B", "Q4_K_P", 65536, 256, "HauhauCS", "L4 24GB"))
 
         a100_40 = select([("NVIDIA A100-SXM4-40GB", 40500)], requested="auto")
-        self.assertEqual((a100_40["key"], a100_40["model_size"], a100_40["quant"], a100_40["contexts"][0], a100_40["batch_size"], a100_40["author"], a100_40["gpu_name"]), ("orcarouter-31g", "35B", "Mix-31G", 262144, 256, "orcarouter", "A100 40GB"))
+        self.assertEqual((a100_40["key"], a100_40["model_size"], a100_40["quant"], a100_40["contexts"][0], a100_40["batch_size"], a100_40["author"], a100_40["gpu_name"]), ("hauhau-q5", "35B", "Q5_K_P", 262144, 256, "HauhauCS", "A100 40GB"))
         self.assertEqual(a100_40["family"], "qwen4exp")
-        self.assertTrue(a100_40["gated"])
-        self.assertFalse(a100_40["has_projector"])
+        self.assertFalse(a100_40["gated"])
+        self.assertTrue(a100_40["has_projector"])
         self.assertTrue(a100_40["allow_host_engram"])
 
         a100_80 = select([("NVIDIA A100-SXM4-80GB", 81000)], requested="auto")
-        self.assertEqual((a100_80["key"], a100_80["model_size"], a100_80["quant"], a100_80["contexts"][0], a100_80["batch_size"], a100_80["author"], a100_80["gpu_name"]), ("openuncensored-q6", "35B", "Q6_K", 262144, 256, "OpenUncensored", "A100 80GB"))
+        self.assertEqual((a100_80["key"], a100_80["model_size"], a100_80["quant"], a100_80["contexts"][0], a100_80["batch_size"], a100_80["author"], a100_80["gpu_name"]), ("hauhau-q8", "35B", "Q8_K_P", 262144, 512, "HauhauCS", "A100 80GB"))
         self.assertTrue(a100_80["has_projector"])
         self.assertFalse(a100_80["gated"])
 
         g4_96 = select([("NVIDIA RTX PRO 6000 Blackwell Server Edition", 95000)], requested="auto")
-        self.assertEqual((g4_96["key"], g4_96["model_size"], g4_96["quant"], g4_96["contexts"][0], g4_96["batch_size"], g4_96["author"], g4_96["gpu_name"]), ("openuncensored-q8", "35B", "Q8_0", 262144, 512, "OpenUncensored", "G4 (RTX PRO 6000 96GB)"))
+        self.assertEqual((g4_96["key"], g4_96["model_size"], g4_96["quant"], g4_96["contexts"][0], g4_96["batch_size"], g4_96["author"], g4_96["gpu_name"]), ("hauhau-q8", "35B", "Q8_K_P", 262144, 512, "HauhauCS", "G4 (RTX PRO 6000 96GB)"))
         self.assertTrue(g4_96["has_projector"])
         self.assertFalse(g4_96["gated"])
+
+        # Explicit Orcarouter profile still resolves as gated text-only Qwen4.
+        orca = select([("NVIDIA A100-SXM4-40GB", 40500)], requested="orcarouter-31g")
+        self.assertEqual((orca["key"], orca["quant"], orca["author"]), ("orcarouter-31g", "Mix-31G", "orcarouter"))
+        self.assertTrue(orca["gated"])
+        self.assertFalse(orca["has_projector"])
+        self.assertTrue(orca["allow_host_engram"])
 
     def test_manual_profile_override_and_vram_preflight(self):
         select = self.adapter["select_profile"]
@@ -112,23 +119,59 @@ class ColabNotebookTests(unittest.TestCase):
             "requests_served": Mock(return_value=0),
             "MAX_RUNTIME_S": 0,
         })
-        runtime["serve"](262144, False, "Mix-31G", "https://fixture.trycloudflare.com")
+        runtime["serve"](262144, True, "Q5_K_P", "https://fixture.trycloudflare.com")
         registration = runtime["relay"].call_args_list[0].args[2]
         self.assertEqual(registration["host"], "colab")
         self.assertEqual(registration["model_size"], "35B")
         self.assertEqual(registration["gpu_name"], "A100 40GB")
-        self.assertEqual(registration["model_name"], "Qwen4 35B-A3B Abliterated")
-        self.assertEqual(registration["model_author"], "orcarouter")
-        self.assertEqual(registration["quant"], "Mix-31G")
+        self.assertEqual(registration["model_name"], "Qwen4 35B-A3B Uncensored Balanced")
+        self.assertEqual(registration["model_author"], "HauhauCS")
+        self.assertEqual(registration["quant"], "Q5_K_P")
+        self.assertEqual(registration["profile_key"], "hauhau-q5")
+        self.assertAlmostEqual(registration["gpu_vram_gib"], 39.6, delta=0.2)
         self.assertEqual(registration["num_ctx"], 262144)
         self.assertEqual(registration["num_batch"], 256)
-        self.assertFalse(registration["vision"])
+        self.assertTrue(registration["vision"])
         self.assertTrue(registration["control"])
         self.assertTrue(registration["job_control"])
         self.assertEqual(len(registration["control_key"]), 64)
         self.assertEqual(registration["inference_transport"], "jobs-v1")
         runtime["PICTURES"].prepare.assert_called_once()
         runtime["PICTURES"].stop.assert_called_once()
+
+    def test_profiles_match_cache_builder_and_switch_handler_noop_and_desired_profile(self):
+        cache_ns = {"__name__": "cache_builder_test"}
+        exec(compile((ROOT / "src/colab-cache-builder.py").read_text(encoding="utf-8"), "<cache-builder>", "exec"), cache_ns)
+        for key in ("hauhau-q8", "hauhau-q6", "hauhau-q5", "hauhau-q4", "openuncensored-q8", "openuncensored-q6", "orcarouter-31g", "orcarouter-33g", "27b-q5", "27b-q4", "9b-q6"):
+            self.assertIn(key, self.adapter["PROFILES"])
+            self.assertIn(key, cache_ns["PROFILES"])
+            srv = self.adapter["PROFILES"][key]
+            bld = cache_ns["PROFILES"][key]
+            self.assertEqual((srv["repo"], srv["revision"], srv["quant"]), (bld["repo"], bld["revision"], bld["quant"]))
+            srv_files = [(name, sha, size) for name, sha, size in srv["files"]]
+            bld_files = [(src, sha, size) for _role, src, _cached, size, sha in bld["files"]]
+            self.assertEqual(srv_files, bld_files)
+
+        machine = [("NVIDIA A100-SXM4-80GB", 81000)]
+        selected = self.adapter["select_profile"](machine, requested="auto")
+        runtime = self.adapter["configured_runtime"](KEY, selected)
+        runtime.update({"relay": Mock(return_value={}), "log": Mock()})
+        handler = self.adapter["make_switch_handler"](runtime, machine, runtime["_base_download"], runtime["_base_signed"], selected)
+        # Switching to the already-active auto model is an immediate no-op.
+        res = handler("auto", "https://fixture.trycloudflare.com", {"context": 262144, "vision": True, "quant": "Q8_K_P"})
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["profile_key"], "hauhau-q8")
+        self.assertEqual(runtime["relay"].call_args.args[1], "/_relay/model-status")
+        self.assertEqual(runtime["relay"].call_args.args[2]["state"], "ready")
+        # Requesting a profile that does not fit returns ok=False and reports failed.
+        t4_machine = [("Tesla T4", 15109)]
+        t4_sel = self.adapter["select_profile"](t4_machine, requested="auto")
+        t4_rt = self.adapter["configured_runtime"](KEY, t4_sel)
+        t4_rt.update({"relay": Mock(return_value={}), "log": Mock()})
+        t4_handler = self.adapter["make_switch_handler"](t4_rt, t4_machine, t4_rt["_base_download"], t4_rt["_base_signed"], t4_sel)
+        bad = t4_handler("hauhau-q8", "https://fixture.trycloudflare.com", {"context": 32768, "vision": True, "quant": "Q6_K"})
+        self.assertFalse(bad["ok"])
+        self.assertEqual(t4_rt["relay"].call_args.args[2]["state"], "failed")
 
     def test_exact_gpu_fit_failure_never_falls_back_to_cpu_or_lower_quant(self):
         runtime = self.runtime
@@ -264,7 +307,7 @@ class ColabNotebookTests(unittest.TestCase):
             self.assertEqual(progress_calls[-1], (len(m_bytes) + len(p_bytes), len(m_bytes) + len(p_bytes)))
 
     def test_qwen4_text_only_cache_native_manifest_and_engram_gpu_fit(self):
-        selected = self.adapter["select_profile"]([("NVIDIA A100-SXM4-40GB", 40500)], requested="auto")
+        selected = self.adapter["select_profile"]([("NVIDIA A100-SXM4-40GB", 40500)], requested="orcarouter-31g")
         runtime = self.adapter["configured_runtime"](KEY, selected)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -345,7 +388,7 @@ class ColabNotebookTests(unittest.TestCase):
             self.assertFalse(runtime["load"](98304))
 
     def test_gated_orcarouter_uses_hf_token_only_for_huggingface_requests(self):
-        selected = self.adapter["select_profile"]([("NVIDIA A100-SXM4-40GB", 40500)], requested="auto")
+        selected = self.adapter["select_profile"]([("NVIDIA A100-SXM4-40GB", 40500)], requested="orcarouter-31g")
         runtime = self.adapter["configured_runtime"](KEY, selected, token="hf_fixture_secret_token")
         fake_sha = "a" * 64
         tree_resp = Mock()

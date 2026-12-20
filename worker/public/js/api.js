@@ -96,6 +96,12 @@ export const api = {
     return request("/v1/server/log", { signal }).then(json);
   },
 
+  /** Available Colab GPU profiles + Cloud API models and current selection. */
+  models: (signal) => request("/v1/models", { signal }).then(json),
+
+  /** Selects a Cloud API model or Colab GPU profile (hot-switches live when Colab is running). */
+  selectModel: (model) => request("/v1/server/model", { method: "POST", body: { model } }).then(json),
+
   /** Asks the running Colab notebook to shut down. */
   shutdownServer: () => request("/v1/server/shutdown", { method: "POST" }).then(json),
 

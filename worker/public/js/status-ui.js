@@ -308,13 +308,14 @@ export class StatusView {
       this.#applyUrls({ colab: status.colab_url });
     }
     const info = describe(status, this.status.busyElsewhere);
+    const isCloud = status?.active_backend === "cloud";
     const liveMachine = [
-      status?.gpu_name,
+      isCloud ? "Cloud API" : status?.gpu_name,
       status?.model_name,
       status?.model_author ? `by ${status.model_author}` : null,
-      status?.quant,
+      status?.quant && status.quant !== "Cloud API" ? status.quant : null,
     ].filter(Boolean).join(" · ");
-    const machine = info.tone === "ok" ? (liveMachine || "Colab GPU") : null;
+    const machine = info.tone === "ok" ? (liveMachine || (isCloud ? "Cloud API" : "Colab GPU")) : null;
     const detail = info.detail || machine || "";
     this.pill.dataset.tone = info.tone;
     this.label.textContent = info.label;
@@ -478,15 +479,21 @@ export class StatusView {
     const info = describe(status, this.status.busyElsewhere);
     const rows = [];
     const size = status?.model_size ? ` · ${status.model_size}` : "";
-    if (status?.gpu_name) rows.push(["GPU", status.gpu_name]);
+    const isCloud = status?.active_backend === "cloud";
+    if (!isCloud && status?.gpu_name) rows.push(["GPU", status.gpu_name]);
     rows.push(["Model", status?.model_name || `${this.modelLabel}${size}`]);
     if (status?.model_author) rows.push(["Author", status.model_author]);
     if (status?.quant) rows.push(["Quant", status.quant]);
     if (["ready", "idle", "images"].includes(status?.server) && status?.num_ctx) {
       rows.push(["Context window", `${status.num_ctx.toLocaleString()} tokens${status.loaded_ctx && status.loaded_ctx !== status.num_ctx ? ` (loaded at ${status.loaded_ctx.toLocaleString()})` : ""}`]);
     }
-    if (status?.target_registered_at) rows.push(["Server", `Colab, connected ${timeAgo(status.target_registered_at)}`]);
-    if (status?.target_registered_at) rows.push(["Pictures", status.vision ? "Can see pictures you attach" : "Text and PDFs only"]);
+    if (isCloud) {
+      rows.push(["Server", "Cloud API (no Colab needed)"]);
+      rows.push(["Pictures", status.vision ? "Supported by API" : "Text and PDFs only"]);
+    } else {
+      if (status?.target_registered_at) rows.push(["Server", `Colab, connected ${timeAgo(status.target_registered_at)}`]);
+      if (status?.target_registered_at) rows.push(["Pictures", status.vision ? "Can see pictures you attach" : "Text and PDFs only"]);
+    }
     if (status?.busy) rows.push([status.busy.operation === "compact" ? "Compacting since" : "Generating since", timeAgo(status.busy.since)]);
     if (status?.last_stop?.at && ["offline", "unregistered"].includes(status.server)) rows.push(["Stopped", timeAgo(status.last_stop.at)]);
 

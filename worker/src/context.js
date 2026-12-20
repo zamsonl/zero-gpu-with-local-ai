@@ -6,6 +6,7 @@ import { readPreferences } from "./preferences.js";
 import { reasoningInstructions, sampling } from "./prompt.js";
 import { getChat, listTranscript } from "./store.js";
 import { readTarget, serverInfo } from "./target.js";
+import { readModelSelection, resolveRuntimeTarget } from "./models.js";
 import { MAX_CONTENT_CHARS } from "./validate.js";
 
 export const CONTEXT_OVERHEAD = 1024;
@@ -134,7 +135,8 @@ export async function lastMeasured(db, chatId) {
 }
 
 export async function contextForChat(env, chatId, { transcript = null, think = true, partial = null, checkpoint = undefined, last = undefined } = {}) {
-  const registered = await readTarget(env.DB);
+  const [rawTarget, selection] = await Promise.all([readTarget(env.DB), readModelSelection(env.DB)]);
+  const registered = resolveRuntimeTarget(env, rawTarget, selection).registered;
   const { numCtx, vision } = serverInfo(env, registered);
   const preferences = await readPreferences(env.DB, env);
   transcript ??= await listTranscript(env.DB, chatId);
@@ -164,7 +166,8 @@ export async function previewContext({ env, request, params }) {
     if (index < 0) throw badRequest('"replace_from" must identify a user message of this chat.');
     transcript = transcript.slice(0, index);
   }
-  const { numCtx, vision } = serverInfo(env, await readTarget(env.DB));
+  const [rawTarget, selection] = await Promise.all([readTarget(env.DB), readModelSelection(env.DB)]);
+  const { numCtx, vision } = serverInfo(env, resolveRuntimeTarget(env, rawTarget, selection).registered);
   const mapped = mappedTranscript(transcript, vision);
   if (body.content || attachments.length || pictures) mapped.push({ role: "user", content: modelContent(body.content ?? "", attachments), pictures_count: pictures + modelImages(attachments).length });
   const plan = planContext({ transcript: mapped, numCtx, think: body.think ?? true, preferences: await readPreferences(env.DB, env), checkpoint: params.id ? await readCheckpoint(env.DB, params.id) : null, lastMeasured: params.id ? await lastMeasured(env.DB, params.id) : null, toolReserveChars: (body.web ?? true) ? WEB_RESERVE_CHARS : 0 });

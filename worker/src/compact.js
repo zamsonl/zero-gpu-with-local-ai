@@ -9,6 +9,7 @@ import { GenerationLock } from "./lock.js";
 import { createJobBudget } from "./jobs-transport.js";
 import { listTranscript } from "./store.js";
 import { readTarget, serverInfo } from "./target.js";
+import { readModelSelection, resolveRuntimeTarget } from "./models.js";
 import { nowIso } from "./util.js";
 import { continuationPrompt, thinkSplitter } from "./prompt.js";
 import { COMPACTION_MEMORY_SCHEMA, COMPACTION_MEMORY_INSTRUCTION, CONSOLIDATION_MEMORY_INSTRUCTION, parseCompactionMemory, mergeMemory, splitMemoryForConsolidation } from "./compaction-memory.js";
@@ -25,9 +26,14 @@ const INSTRUCTION = COMPACTION_MEMORY_INSTRUCTION;
 export async function compactSession({ env, ctx, request, params }) {
   const db = env.DB;
   const chat = await requireChat(db, params.id);
-  const registered = await readTarget(db);
+  const [rawRegistered, selection] = await Promise.all([readTarget(db), readModelSelection(db)]);
+  const resolved = resolveRuntimeTarget(env, rawRegistered, selection);
+  if (resolved.backend === "cloud" && !resolved.configured) {
+    throw new HttpError(409, "unconfigured_model", `Set ${resolved.cloudModel?.required_secret || "the API key"} in Worker secrets to use this Cloud model.`);
+  }
+  const registered = resolved.registered;
   if (!registered) throw new HttpError(503, "offline", "Start the model server before compacting this session.");
-  if (picturesHaveGpu(await readMode(db, registered))) throw new HttpError(409, "image_mode", "Switch back to chat before compacting this session.");
+  if (resolved.backend === "colab" && picturesHaveGpu(await readMode(db, registered))) throw new HttpError(409, "image_mode", "Switch back to chat before compacting this session.");
   const acquired = await GenerationLock.acquire(db, chat.id, { operation: "compact" });
   if (acquired.busy) throw new HttpError(409, "busy", "Another operation is using the model right now.", { busy: acquired.busy });
   const { lock } = acquired;
@@ -109,9 +115,10 @@ export async function consolidateDurableMemory({ memory, memoryLimit, numCtx, nu
       let answer = "", final = null, receivedOutput = false;
       for await (const part of streamChat({
         target: registered.target,
+        cloudProvider: registered?.cloudProvider ?? null,
         inferenceTransport,
         requestBudget,
-        reloadTarget: async () => (await readTarget(env.DB))?.target ?? null,
+        reloadTarget: async () => registered?.cloudProvider ? registered.target : ((await readTarget(env.DB))?.target ?? null),
         path: "/api/generate",
         transform: thinkSplitter({ thinking: false }),
         body: {
@@ -164,9 +171,10 @@ export async function compactChatMemory({ env, chat, registered, transcript, che
     try {
       for await (const part of streamChat({
       target: registered.target,
+      cloudProvider: registered?.cloudProvider ?? null,
       inferenceTransport,
       requestBudget,
-      reloadTarget: async () => (await readTarget(env.DB))?.target ?? null,
+      reloadTarget: async () => registered?.cloudProvider ? registered.target : ((await readTarget(env.DB))?.target ?? null),
       // A closed thinking prefix works even when the model's chat template ignores think:false.
       path: "/api/generate",
       transform: thinkSplitter({ thinking: false }),

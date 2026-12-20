@@ -6,7 +6,9 @@ import { settings } from "./config.js";
 import { nowIso } from "./util.js";
 
 const KEY = "target";
-export const validModelSize = (value) => typeof value === "string" && /^[1-9][0-9]?B$/.test(value);
+export const validModelSize = (value) => typeof value === "string" && /^[1-9][0-9]{0,3}B$/.test(value);
+export const validProfileKey = (value) => typeof value === "string" && /^[a-z0-9][a-z0-9_-]{0,40}$/.test(value);
+export const validGpuVramGib = (value) => typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 2048;
 export const validGpuName = (value) => typeof value === "string" && value.trim().length >= 1 && value.trim().length <= 80 && /^[A-Za-z0-9 ._()+/-]+$/.test(value.trim());
 export const validModelName = (value) => typeof value === "string" && value.trim().length >= 1 && value.trim().length <= 80 && /^[A-Za-z0-9 ._()+/-]+$/.test(value.trim());
 export const validModelAuthor = (value) => typeof value === "string" && value.trim().length >= 1 && value.trim().length <= 64 && /^[A-Za-z0-9._-]+$/.test(value.trim());
@@ -25,7 +27,7 @@ export async function readTarget(db) {
   return row ? JSON.parse(row.v) : null;
 }
 
-export async function writeTarget(db, { target, host, num_ctx, vision, quant, control, num_batch, profile_id, inference_transport, job_max_leg_seconds, job_control, control_key, model_size, gpu_name, model_name, model_author, thinking, web_key }) {
+export async function writeTarget(db, { target, host, num_ctx, vision, quant, control, num_batch, profile_id, profile_key, gpu_vram_gib, inference_transport, job_max_leg_seconds, job_control, control_key, model_size, gpu_name, model_name, model_author, thinking, web_key }) {
   const value = {
     target,
     at: nowIso(),
@@ -40,6 +42,8 @@ export async function writeTarget(db, { target, host, num_ctx, vision, quant, co
     ...(control ? { control: true } : {}),
     ...(validBatch(num_batch) ? { num_batch } : {}),
     ...(validProfileId(profile_id) ? { profile_id } : {}),
+    ...(validProfileKey(profile_key) ? { profile_key } : {}),
+    ...(validGpuVramGib(gpu_vram_gib) ? { gpu_vram_gib: Math.round(gpu_vram_gib * 10) / 10 } : {}),
     ...(validInferenceTransport(inference_transport) ? { inference_transport } : {}),
     ...(validJobLegSeconds(job_max_leg_seconds) ? { job_max_leg_seconds } : {}),
     ...(job_control === true ? { job_control: true } : {}),
@@ -70,7 +74,7 @@ export async function clearTarget(db, target) {
 export function serverInfo(env, registered) {
   const config = settings(env);
   return {
-    host: "colab",
+    host: registered?.host === "cloud" ? "cloud" : "colab",
     gpuName: validGpuName(registered?.gpu_name) ? registered.gpu_name.trim() : null,
     modelName: validModelName(registered?.model_name) ? registered.model_name.trim() : null,
     modelAuthor: validModelAuthor(registered?.model_author) ? registered.model_author.trim() : null,
@@ -80,7 +84,10 @@ export function serverInfo(env, registered) {
     control: registered?.control === true,
     numBatch: validBatch(registered?.num_batch) ? registered.num_batch : 512,
     profileId: validProfileId(registered?.profile_id) ? registered.profile_id : null,
+    profileKey: validProfileKey(registered?.profile_key) ? registered.profile_key : null,
+    gpuVramGib: validGpuVramGib(registered?.gpu_vram_gib) ? registered.gpu_vram_gib : null,
     inferenceTransport: validInferenceTransport(registered?.inference_transport) ? registered.inference_transport : null,
+    cloudProvider: registered?.cloudProvider ?? null,
   };
 }
 

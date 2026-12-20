@@ -138,7 +138,7 @@ export async function recoverReasoning({env,chatId,registered,reply,previousReco
       signal.throwIfAborted();
       let text='',final=null,receivedOutput=false;
       try{
-        for await(const part of streamChat({target:registered.target,inferenceTransport,requestBudget,reloadTarget:async()=>(await readTarget(env.DB))?.target??null,path:'/api/generate',transform:thinkSplitter({thinking:false}),
+        for await(const part of streamChat({target:registered.target,cloudProvider:registered?.cloudProvider??null,inferenceTransport,requestBudget,reloadTarget:async()=>registered?.cloudProvider?registered.target:((await readTarget(env.DB))?.target??null),path:'/api/generate',transform:thinkSplitter({thinking:false}),
           body:{model:settings(env).model,prompt:continuationPrompt({system:DRAFT_INSTRUCTION,messages:[{role:'user',content:`<canonical_task_excerpt complete="${taskText.length<=6000}">\n${taskExcerpt}\n</canonical_task_excerpt>\n<previous_working_notes>\n${recovery.notes}\n</previous_working_notes>\n<previous_context>\n${source.slice(Math.max(0,piece.start-256),piece.start)}\n</previous_context>\n<unfinished_assistant_source start="${piece.start}" end="${piece.end}">\n${piece.text}\n</unfinished_assistant_source>`}],partial:{},think:false}),format:COMPACTION_MEMORY_SCHEMA,raw:true,think:false,stream:true,truncate:false,shift:false,keep_alive:-1,options:{num_ctx:numCtx,num_batch:numBatch,num_predict:2048,temperature:0.1}},
           signal,timing:streamTiming(settings(env).timingScale),onStatus:status=>onStatus(withTransportProgress(extractionProgress,status))})){
           if(!receivedOutput&&(part.message?.content||part.message?.thinking)){receivedOutput=true;await onStatus(extractionProgress);}
@@ -217,7 +217,7 @@ export async function recoverReasoning({env,chatId,registered,reply,previousReco
     const thinkingBefore=reply.thinking.length;
     let receivedWorkOutput=false;
     try{
-    for await(const part of streamChat({target:registered.target,inferenceTransport,requestBudget,reloadTarget:async()=>(await readTarget(env.DB))?.target??null,path:'/api/generate',transform,
+    for await(const part of streamChat({target:registered.target,cloudProvider:registered?.cloudProvider??null,inferenceTransport,requestBudget,reloadTarget:async()=>registered?.cloudProvider?registered.target:((await readTarget(env.DB))?.target??null),path:'/api/generate',transform,
       body:thinkingWorkBody({model:settings(env).model,prompt:continuationPrompt({system:logicalPreferences.system_prompt,messages,partial,think:effort}),raw:true,think:effort,stream:true,truncate:false,shift:false,keep_alive:-1,options:sampling(effort,numCtx,logicalPreferences,numBatch)},effort),signal,timing:streamTiming(settings(env).timingScale),onStatus:status=>onStatus(withTransportProgress(workProgress,status))})){
       if(!receivedWorkOutput&&(part.message?.thinking||part.message?.content)){receivedWorkOutput=true;await onStatus(workProgress);}
       if(part.message?.thinking)await onThinking(part.message.thinking);

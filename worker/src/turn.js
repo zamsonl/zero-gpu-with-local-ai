@@ -12,6 +12,7 @@ import { readPreferences } from "./preferences.js";
 import { chatRequestBody } from "./prompt.js";
 import { listTranscript, saveUserMessage } from "./store.js";
 import { readTarget, serverInfo } from "./target.js";
+import { readModelSelection, resolveRuntimeTarget } from "./models.js";
 import { picturesHaveGpu, readMode } from "./images.js";
 import { nowIso } from "./util.js";
 import { AUTO_TITLE_CHARS, expectContent, normalizeTitle } from "./validate.js";
@@ -27,18 +28,24 @@ export async function turn({ env, ctx, request, params }) {
   const db = env.DB;
   const input = parseTurn(await readJsonObject(request, TURN_BODY_LIMIT));
   const chat = await requireChat(db, params.id);
-  const registered = await readTarget(db);
+  const [rawRegistered, selection] = await Promise.all([readTarget(db), readModelSelection(db)]);
+  const resolved = resolveRuntimeTarget(env, rawRegistered, selection);
+  if (resolved.backend === "cloud" && !resolved.configured) {
+    throw new HttpError(409, "unconfigured_model", `Set ${resolved.cloudModel?.required_secret || "the API key"} in Worker secrets to use this Cloud model.`);
+  }
+  const registered = resolved.registered;
   if (!registered) {
     throw new HttpError(503, "offline", "No model server has registered yet. Start the Colab notebook.");
   }
-  if (picturesHaveGpu(await readMode(db, registered))) {
+  if (resolved.backend === "colab" && picturesHaveGpu(await readMode(db, registered))) {
     throw new HttpError(409, "image_mode", "The GPUs are making pictures right now. Switch back to chat first.");
   }
-  // The Colab server that registered decides how much the model can hold, and whether
-  // it can see pictures.
-  const { numCtx, vision, numBatch, inferenceTransport } = serverInfo(env, registered);
+  // The active backend (Colab server or Cloud API model) decides context size and vision support.
+  const { numCtx, vision, numBatch, inferenceTransport, cloudProvider } = serverInfo(env, registered);
   if (!vision && input.attachments.some(isImage)) {
-    throw new HttpError(409, "no_vision", "The model server running now can't see pictures. Restart the Colab notebook with vision enabled.");
+    throw new HttpError(409, "no_vision", resolved.backend === "cloud"
+      ? "The selected Cloud API model does not support images. Switch to a vision-capable model."
+      : "The model server running now can't see pictures. Restart the Colab notebook with vision enabled.");
   }
 
   const acquired = await GenerationLock.acquire(db, chat.id);
@@ -81,6 +88,7 @@ export async function turn({ env, ctx, request, params }) {
       chat: saved.chat,
       userMessage: saved.message,
       target: registered.target,
+      cloudProvider,
       inferenceTransport,
       body: chatRequestBody({ model: config.model, numCtx, numBatch, messages, think: input.think, preferences }),
       requestContext: plan.context,

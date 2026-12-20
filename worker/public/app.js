@@ -22,6 +22,7 @@ import { Thread } from "./js/thread.js";
 import { toast } from "./js/toast.js";
 import { ScreenWakeLock } from "./js/wake-lock.js";
 import { SessionRail } from "./js/session-rail.js";
+import { ModelPicker } from "./js/model-picker.js";
 import { formatProgressStatus } from "./js/progress-status.js";
 
 const NEAR_BOTTOM_PX = 120;
@@ -79,6 +80,11 @@ els.answerNow?.addEventListener('click', () => answerNow());
 const status = new ServerStatus();
 const statusView = new StatusView(status);
 const telemetry = new Telemetry(status);
+const modelPicker = new ModelPicker({
+  status,
+  isBusy: () => Boolean(state.generation || state.compaction || state.longInputPreparing || status.busyElsewhere),
+  onSelect: () => { contextView?.refresh({ immediate: true, force: true }); syncWelcome(); },
+});
 const images = new ImagesView({ root: els.imagesView, status, onCountChange: (n) => setImagesCount(n) });
 
 const sidebar = new Sidebar({
@@ -453,7 +459,8 @@ function syncWelcome() {
   const s = status.status;
   if (sizeLabel) {
     if (contextReady(s) && (s?.gpu_name || s?.model_name || s?.model_author)) {
-      sizeLabel.textContent = [s.model_name || `Qwen ${s.model_size || "27B"}`, s.quant, s.model_author ? `by ${s.model_author}` : null, s.gpu_name].filter(Boolean).join(" · ");
+      const hostLabel = s?.active_backend === "cloud" ? "Cloud API" : s.gpu_name;
+      sizeLabel.textContent = [s.model_name || `Qwen ${s.model_size || "27B"}`, s.quant, s.model_author ? `by ${s.model_author}` : null, hostLabel].filter(Boolean).join(" · ");
     } else {
       sizeLabel.textContent = `Qwen ${s?.model_size || "27B"}`;
     }

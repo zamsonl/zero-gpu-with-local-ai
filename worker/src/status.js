@@ -13,8 +13,9 @@ import { readActiveLock } from "./lock.js";
 import { findLoadedModel, getJson } from "./ollama.js";
 import { DEFAULT_IDLE_MINUTES, readPreferences } from "./preferences.js";
 import { currentBoot, freshCheckin, idleShutdownAt, readState, shutdownRequested } from "./server-control.js";
-import { readTarget, serverInfo, validBatch, validProfileId, validModelSize } from "./target.js";
+import { readTarget, serverInfo, validBatch, validGpuVramGib, validProfileId, validProfileKey, validModelSize } from "./target.js";
 import { readMode } from "./images.js";
+import { readModelSelection, readModelSwitch, resolveRuntimeTarget } from "./models.js";
 
 const PROBE_TIMEOUT_MS = 6_000;
 
@@ -25,7 +26,7 @@ function launchUrls(env, preferences) {
 }
 
 function describeServer(env, registered) {
-  const { host, gpuName, modelName, modelAuthor, numCtx, vision, quant, control } = serverInfo(env, registered);
+  const { host, gpuName, modelName, modelAuthor, numCtx, vision, quant, control, profileKey, gpuVramGib } = serverInfo(env, registered);
   return {
     ...(validModelSize(registered?.model_size) ? { model_size: registered.model_size } : {}),
     ...(gpuName ? { gpu_name: gpuName } : {}),
@@ -38,19 +39,26 @@ function describeServer(env, registered) {
     can_shut_down: control,
     ...(validBatch(registered?.num_batch) ? { num_batch: registered.num_batch } : {}),
     ...(validProfileId(registered?.profile_id) ? { profile_id: registered.profile_id } : {}),
+    ...(validProfileKey(profileKey) ? { profile_key: profileKey } : {}),
+    ...(validGpuVramGib(gpuVramGib) ? { gpu_vram_gib: gpuVramGib } : {}),
   };
 }
 
 export async function getConfig({ env }) {
   const { model, modelLabel, authMode } = settings(env);
-  const [registered, preferences] = await Promise.all([
+  const [registered, preferences, selection] = await Promise.all([
     readTarget(env.DB).catch(() => null),
     readPreferences(env.DB, env),
+    readModelSelection(env.DB),
   ]);
+  const resolved = resolveRuntimeTarget(env, registered, selection);
   return json({
     model,
     model_label: modelLabel,
-    ...describeServer(env, registered),
+    ...describeServer(env, resolved.registered),
+    selected_model: resolved.selectedModel,
+    colab_profile: resolved.colabProfile,
+    active_backend: resolved.backend,
     ...launchUrls(env, preferences),
     auth_mode: authMode,
   });
@@ -82,14 +90,21 @@ export async function getStatus({ env }) {
   let idleMinutes = DEFAULT_IDLE_MINUTES;
   let mode = null;
   let imagesWaiting = 0;
+  let selection = { selected_model: "auto", colab_profile: "auto" };
+  let modelSwitch = null;
   let lookupFailed = false;
   try {
-    [registered, busy, preferences] = await Promise.all([
+    [registered, busy, preferences, selection] = await Promise.all([
       readTarget(env.DB),
       readActiveLock(env.DB),
       readPreferences(env.DB, env),
+      readModelSelection(env.DB),
     ]);
-    [boot, stopping] = await Promise.all([currentBoot(env.DB, registered), shutdownRequested(env.DB, registered?.target)]);
+    [boot, stopping, modelSwitch] = await Promise.all([
+      currentBoot(env.DB, registered),
+      shutdownRequested(env.DB, registered?.target),
+      readModelSwitch(env.DB, registered?.target ?? null),
+    ]);
     idleMinutes = preferences.idle_minutes ?? DEFAULT_IDLE_MINUTES;
     [mode, imagesWaiting] = await Promise.all([
       readMode(env.DB, registered),
@@ -100,11 +115,16 @@ export async function getStatus({ env }) {
     console.error("status lookup failed:", err);
     lookupFailed = true;
   }
+  const resolved = resolveRuntimeTarget(env, registered, selection);
   const report = (server, fields = {}) =>
     json({
       server,
       model,
-      ...describeServer(env, registered),
+      ...describeServer(env, resolved.registered),
+      selected_model: resolved.selectedModel,
+      colab_profile: resolved.colabProfile,
+      active_backend: resolved.backend,
+      model_switch: modelSwitch,
       target_registered_at: null,
       loaded_ctx: null,
       busy: null,
@@ -125,19 +145,38 @@ export async function getStatus({ env }) {
     });
 
   if (lookupFailed) return report("offline");
-  if (!registered) return report("unregistered", { busy, last_stop: await stopped() });
 
-  const [version, ps] = await Promise.all([
-    getJson(registered.target, "/api/version", PROBE_TIMEOUT_MS),
-    getJson(registered.target, "/api/ps", PROBE_TIMEOUT_MS),
-  ]);
-  const fields = { target_registered_at: registered.at, busy };
-  if (!version) {
-    if (await freshCheckin(env.DB, registered).catch(() => false)) return report("reconnecting", fields);
-    return report("offline", { ...fields, last_stop: await stopped() });
+  let colabServer = "unregistered";
+  let colabLoadedCtx = null;
+  if (registered) {
+    const [version, ps] = await Promise.all([
+      getJson(registered.target, "/api/version", PROBE_TIMEOUT_MS),
+      getJson(registered.target, "/api/ps", PROBE_TIMEOUT_MS),
+    ]);
+    if (!version) {
+      colabServer = (await freshCheckin(env.DB, registered).catch(() => false)) ? "reconnecting" : "offline";
+    } else if (mode?.current === "images") {
+      colabServer = "images";
+    } else {
+      const loaded = findLoadedModel(ps, model);
+      colabServer = loaded ? "ready" : "idle";
+      colabLoadedCtx = loaded?.context_length ?? null;
+    }
   }
-  if (mode?.current === "images") return report("images", fields);
-  const loaded = findLoadedModel(ps, model);
-  if (!loaded) return report("idle", fields);
-  return report("ready", { ...fields, loaded_ctx: loaded.context_length ?? null });
+
+  if (resolved.backend === "cloud") {
+    return report(resolved.configured ? "ready" : "unregistered", {
+      busy,
+      colab_server: colabServer,
+      target_registered_at: registered?.at ?? null,
+      loaded_ctx: resolved.configured ? (resolved.registered?.num_ctx ?? null) : null,
+      last_stop: colabServer === "unregistered" || colabServer === "offline" ? await stopped() : null,
+    });
+  }
+
+  if (!registered) return report("unregistered", { busy, colab_server: colabServer, last_stop: await stopped() });
+  const fields = { target_registered_at: registered.at, busy, colab_server: colabServer };
+  if (colabServer === "offline") return report("offline", { ...fields, last_stop: await stopped() });
+  if (colabServer !== "ready") return report(colabServer, fields);
+  return report("ready", { ...fields, loaded_ctx: colabLoadedCtx });
 }

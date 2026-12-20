@@ -364,6 +364,9 @@ describe("open stack", () => {
         vision: false,
         quant: null,
         can_shut_down: false,
+        selected_model: "auto",
+        colab_profile: "auto",
+        active_backend: "colab",
         colab_url: "https://colab.research.google.com/drive/EXAMPLE_NOTEBOOK_ID",
         auth_mode: "open",
       });
@@ -513,19 +516,20 @@ describe("open stack", () => {
 
       await registerColab(open);
       try {
-        assert.deepEqual((await command(open.mock.url)).json, { shutdown: false, reason: null, registered: true, idle_minutes: 45, mode: "chat" });
+        assert.deepEqual((await command(open.mock.url)).json, { shutdown: false, reason: null, registered: true, idle_minutes: 45, desired_profile: "auto", mode: "chat" });
         // A server that another one replaced stops too: nothing reaches it any more.
         assert.deepEqual((await command("https://older.trycloudflare.com")).json, {
           shutdown: true,
           reason: "replaced",
           registered: false,
           idle_minutes: 45,
+          desired_profile: "auto",
         });
 
         const asked = await call(open, "POST", "/v1/server/shutdown");
         assert.equal(asked.status, 200, asked.text);
         assert.equal((await call(open, "GET", "/v1/status")).json.shutting_down, true);
-        assert.deepEqual((await command(open.mock.url)).json, { shutdown: true, reason: "requested", registered: true, idle_minutes: 45 });
+        assert.deepEqual((await command(open.mock.url)).json, { shutdown: true, reason: "requested", registered: true, idle_minutes: 45, desired_profile: "auto" });
 
         // Signing off: a stale notebook can't remove the current server; the current one can.
         const stale = await call(open, "POST", "/_relay/unregister", { body: { target: "https://older.trycloudflare.com" }, headers: withKey });
@@ -533,7 +537,7 @@ describe("open stack", () => {
         const off = await call(open, "POST", "/_relay/unregister", { body: { target: open.mock.url }, headers: withKey });
         assert.deepEqual(off.json, { ok: true, removed: true });
         assert.equal((await call(open, "GET", "/v1/status")).json.server, "unregistered");
-        assert.deepEqual((await command(open.mock.url)).json, { shutdown: false, reason: null, registered: false, idle_minutes: 45 });
+        assert.deepEqual((await command(open.mock.url)).json, { shutdown: false, reason: null, registered: false, idle_minutes: 45, desired_profile: "auto" });
       } finally {
         await register(open, open.mock.url);
       }
@@ -555,6 +559,11 @@ describe("open stack", () => {
         vision: false,
         quant: null,
         can_shut_down: false,
+        selected_model: "auto",
+        colab_profile: "auto",
+        active_backend: "colab",
+        colab_server: "ready",
+        model_switch: null,
         loaded_ctx: 24576,
         busy: null,
         boot: null,

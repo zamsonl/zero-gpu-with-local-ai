@@ -40,7 +40,7 @@ export function startGeneration(ctx, job) {
   return readable;
 }
 
-async function generate(writable, { db, lock, chat, userMessage, target, body, timingScale, signal = null, continued = null, path, transform, requestContext = null, inferenceTransport = null, env = null, registered = null, preferences = {}, plannedThink = body.think, autoCompact = false, forceRecovery = false, recoveryAnswerOnly = false, web = false, selfOrigin = null, continuationNotes = "" }) {
+async function generate(writable, { db, lock, chat, userMessage, target, body, timingScale, signal = null, continued = null, path, transform, requestContext = null, inferenceTransport = null, env = null, registered = null, cloudProvider = registered?.cloudProvider ?? null, preferences = {}, plannedThink = body.think, autoCompact = false, forceRecovery = false, recoveryAnswerOnly = false, web = false, selfOrigin = null, continuationNotes = "" }) {
   // Web tools (search, page reading) are offered on fresh chat turns only. A continued reply keeps
   // what it gathered (`continuationNotes` carries it into the raw prompt).
   const webOn = Boolean(web && env && path !== "/api/generate");
@@ -161,9 +161,10 @@ async function generate(writable, { db, lock, chat, userMessage, target, body, t
     const round = { content: "", thinking: "", calls: [], final: null };
     const chunks = streamChat({
       target,
+      cloudProvider,
       inferenceTransport,
       requestBudget,
-      reloadTarget: async () => (await readTarget(db))?.target ?? null,
+      reloadTarget: async () => cloudProvider ? target : ((await readTarget(db))?.target ?? null),
       body: roundBody,
       path,
       transform,

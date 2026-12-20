@@ -119,7 +119,9 @@ export class ServerStatus extends EventTarget {
   #schedule() {
     clearTimeout(this.#timer);
     const mode = this.status?.mode;
-    const switching = mode && (mode.requested !== mode.current || mode.state === "switching");
+    const sw = this.status?.model_switch;
+    const switching = (mode && (mode.requested !== mode.current || mode.state === "switching"))
+      || (sw && (sw.state === "requested" || sw.state === "switching"));
     const settled = this.status?.server === "ready" && !this.status.busy && !switching;
     this.#timer = setTimeout(() => {
       if (document.visibilityState === "visible") this.refresh();
@@ -271,6 +273,14 @@ export function describe(status, busyElsewhere) {
       label: "Model not loaded",
       detail: "first reply loads the model",
       summary: "The Colab server is running but the model isn't in GPU memory. The next request loads it.",
+    };
+  }
+  if (status.active_backend === "cloud") {
+    return {
+      tone: "ok",
+      label: "Ready",
+      detail: "Cloud API",
+      summary: `${status.model_name || "Cloud API model"} is ready over Cloud API. No Colab GPU is required.`,
     };
   }
   return { tone: "ok", label: "Ready", detail: "", summary: "The model is loaded on Colab and ready for requests." };

@@ -19,6 +19,7 @@ import { compactSession } from "./compact.js";
 import { getSessionMemory } from "./session-memory.js";
 import { createLongInput, listLongInputs, longInputSource, runLongInput } from "./long-input.js";
 import { createImage, deleteImage, getImage, imageFile, listImages, requestMode } from "./images.js";
+import { getModels, selectModel } from "./models.js";
 import { health, login, logout, logoutAll, requireOwner, sessionInfo } from "./owner-auth.js";
 
 const CHAT = "/v1/chats/(?<id>[A-Za-z0-9_-]{1,64})";
@@ -47,9 +48,11 @@ const ROUTES = [
   ["POST", "/v1/logout-all", logoutAll],
   ["GET", "/v1/config", getConfig],
   ["GET", "/v1/status", getStatus],
+  ["GET", "/v1/models", getModels],
   ["POST", "/v1/context", previewContext],
   ["POST", "/v1/stop", stopGeneration],
   ["GET", "/v1/server/log", serverLog],
+  ["POST", "/v1/server/model", selectModel],
   ["POST", "/v1/server/shutdown", requestShutdown],
   ["POST", "/v1/server/presence", recordPresence],
   ["POST", "/v1/server/mode", requestMode],

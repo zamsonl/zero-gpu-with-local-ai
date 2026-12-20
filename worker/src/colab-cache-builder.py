@@ -67,6 +67,62 @@ QWEN4_DEFAULT_PARAMS = {
 
 # Exact pinned profiles matching colab-server.py.
 PROFILES = {
+    "hauhau-q8": {
+        "label": "HauhauCS Qwen4 35B-A3B Balanced Q8_K_P (Colab A100 80 GB / G4 96 GB · up to 256K ctx + vision)",
+        "family": "qwen4exp",
+        "repo": "HauhauCS/Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced",
+        "revision": "0750406588815b19857082c9c05c7ba4ba05ce21",
+        "quant": "Q8_K_P",
+        "cache_id": "colab-cache-v3-hauhau-q8-075040658881",
+        "files": [
+            ("model", "Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-Q8_K_P.gguf", "chat-model.gguf",
+             60488807232, "aec30ecdf08532442fd510875f99c6ee14bcad8a257643f883b14087475d5ef4"),
+            ("projector", "mmproj-Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-f16.gguf", "chat-projector.gguf",
+             899283872, "99133a13e70696c8af52d3bddc33436b49898b3c4bd44b3923a95f91d90a44be"),
+        ],
+    },
+    "hauhau-q6": {
+        "label": "HauhauCS Qwen4 35B-A3B Balanced Q6_K_P (Colab A100 80 GB / G4 96 GB · up to 256K ctx + vision)",
+        "family": "qwen4exp",
+        "repo": "HauhauCS/Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced",
+        "revision": "0750406588815b19857082c9c05c7ba4ba05ce21",
+        "quant": "Q6_K_P",
+        "cache_id": "colab-cache-v3-hauhau-q6-075040658881",
+        "files": [
+            ("model", "Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-Q6_K_P.gguf", "chat-model.gguf",
+             51773567808, "b1707d793e1b8eb43253f585b2461dd130c3cfe64b04128ac3d08ca60cfdbdd1"),
+            ("projector", "mmproj-Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-f16.gguf", "chat-projector.gguf",
+             899283872, "99133a13e70696c8af52d3bddc33436b49898b3c4bd44b3923a95f91d90a44be"),
+        ],
+    },
+    "hauhau-q5": {
+        "label": "HauhauCS Qwen4 35B-A3B Balanced Q5_K_P (Colab A100 40 GB · up to 256K ctx + vision)",
+        "family": "qwen4exp",
+        "repo": "HauhauCS/Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced",
+        "revision": "0750406588815b19857082c9c05c7ba4ba05ce21",
+        "quant": "Q5_K_P",
+        "cache_id": "colab-cache-v3-hauhau-q5-075040658881",
+        "files": [
+            ("model", "Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-Q5_K_P.gguf", "chat-model.gguf",
+             48097146176, "df554e19064fa476d3e38a1026f10448a533ef7ce3a800df1fbc33a57ff6221b"),
+            ("projector", "mmproj-Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-f16.gguf", "chat-projector.gguf",
+             899283872, "99133a13e70696c8af52d3bddc33436b49898b3c4bd44b3923a95f91d90a44be"),
+        ],
+    },
+    "hauhau-q4": {
+        "label": "HauhauCS Qwen4 35B-A3B Balanced Q4_K_P (24–30 GB GPU override · up to 256K ctx + vision)",
+        "family": "qwen4exp",
+        "repo": "HauhauCS/Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced",
+        "revision": "0750406588815b19857082c9c05c7ba4ba05ce21",
+        "quant": "Q4_K_P",
+        "cache_id": "colab-cache-v3-hauhau-q4-075040658881",
+        "files": [
+            ("model", "Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-Q4_K_P.gguf", "chat-model.gguf",
+             44172173120, "7587cadd6b8fe3947d47dc351578f9dc35c7c48646054283d18456dd32d398fd"),
+            ("projector", "mmproj-Qwen4-35B-A3B-Uncensored-HauhauCS-Balanced-f16.gguf", "chat-projector.gguf",
+             899283872, "99133a13e70696c8af52d3bddc33436b49898b3c4bd44b3923a95f91d90a44be"),
+        ],
+    },
     "openuncensored-q8": {
         "label": "OpenUncensored Qwen4 35B-A3B Uncensored Q8_0 (Colab G4 96 GB · up to 256K ctx + vision)",
         "family": "qwen4exp",
@@ -670,7 +726,7 @@ def estimate_bytes(profiles, include_images=False):
 
 def build_cache(config=None):
     cfg = {
-        "PROFILES": ["orcarouter-31g"],
+        "PROFILES": ["hauhau-q5"],
         "INCLUDE_IMAGES": False,
         "CACHE_DIR": "/content/drive/MyDrive/heretic-qwen-cache",
         **(config or {}),
@@ -679,7 +735,7 @@ def build_cache(config=None):
     if isinstance(profiles, str):
         profiles = [profiles]
     if not isinstance(profiles, (list, tuple)) or not profiles:
-        raise ValueError("Set PROFILES to a non-empty list, e.g. ['orcarouter-31g'] or ['9b-q6'].")
+        raise ValueError("Set PROFILES to a non-empty list, e.g. ['hauhau-q5'], ['hauhau-q8'], or ['9b-q6'].")
     for key in profiles:
         if key not in PROFILES:
             raise ValueError(f"Unknown profile {key!r}. Choose from: {', '.join(PROFILES)}")

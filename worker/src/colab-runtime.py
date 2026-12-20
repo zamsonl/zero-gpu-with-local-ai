@@ -32,6 +32,9 @@ QUANT = __QUANT__
 CACHE_ID = __CACHE_ID__
 BATCH_SIZE = __BATCH_SIZE__
 PROFILE_ID = __PROFILE_ID__
+PROFILE_KEY = ""
+GPU_VRAM_GIB = None
+SWITCH_MODEL_HANDLER = None
 MODEL_SIZE = "27B"
 MODEL_DISPLAY_NAME = ""
 MODEL_AUTHOR = ""
@@ -1129,6 +1132,8 @@ def serve(context, vision, quant, url):
             "num_ctx": context,
             "num_batch": BATCH_SIZE,
             **({"profile_id": PROFILE_ID} if PROFILE_ID else {}),
+            **({"profile_key": PROFILE_KEY} if PROFILE_KEY else {}),
+            **({"gpu_vram_gib": round(float(GPU_VRAM_GIB), 1)} if isinstance(GPU_VRAM_GIB, (int, float)) and GPU_VRAM_GIB > 0 else {}),
             "job_max_leg_seconds": 300,
             "job_control": True,
             "control_key": CONTROL_KEY,
@@ -1241,7 +1246,29 @@ def serve(context, vision, quant, url):
                             raise Stop("replaced", "The relay no longer accepts this notebook's key")
                         log(f"registering again failed ({public(err)}); trying on the next poll")
                 wanted = command.get("mode") or "chat"
-                if wanted == "images" and mode == "chat":
+                switch_to = command.get("switch_profile")
+                if switch_to and mode == "chat" and callable(SWITCH_MODEL_HANDLER) and not (jobs and jobs.busy()):
+                    switched = SWITCH_MODEL_HANDLER(switch_to, url, {"context": context, "vision": vision, "quant": quant})
+                    if isinstance(switched, dict) and switched.get("ok"):
+                        context = switched["context"]
+                        vision = switched["vision"]
+                        quant = switched["quant"]
+                        try:
+                            register(url)
+                        except Exception as err:
+                            log(f"registering after model switch failed ({public(err)}); will retry on next poll")
+                        try:
+                            relay("POST", "/_relay/model-status", {
+                                "target": url,
+                                "profile": switched.get("profile_key") or PROFILE_KEY or switch_to,
+                                "state": "ready",
+                                "detail": f"Switched to {MODEL_DISPLAY_NAME or MODEL_SIZE} ({quant})",
+                                "percent": 100,
+                            })
+                        except Exception:
+                            pass
+                    last_used = time.time()
+                elif wanted == "images" and mode == "chat":
                     if switch_to_pictures(PICTURES, url, context):
                         mode = "images"
                     last_used = time.time()

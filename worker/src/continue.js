@@ -12,6 +12,7 @@ import { readPreferences } from "./preferences.js";
 import { continuationPrompt, sampling, thinkSplitter } from "./prompt.js";
 import { lastMessage, listTranscript } from "./store.js";
 import { readTarget, serverInfo } from "./target.js";
+import { readModelSelection, resolveRuntimeTarget } from "./models.js";
 import { picturesHaveGpu, readMode } from "./images.js";
 import {NDJSON_HEADERS} from './event-stream.js';
 import { webNotes } from "./web-tools.js";
@@ -29,11 +30,16 @@ export async function continueReply({ env, ctx, params, request }) {
     throw badRequest("Only a reply that stopped before it finished can be continued.");
   }
   const effort=requestedEffort??([true,false,'medium','low'].includes(last.stats?.think)?last.stats.think:true);
-  const registered = await readTarget(db);
+  const [rawRegistered, selection] = await Promise.all([readTarget(db), readModelSelection(db)]);
+  const resolved = resolveRuntimeTarget(env, rawRegistered, selection);
+  if (resolved.backend === "cloud" && !resolved.configured) {
+    throw new HttpError(409, "unconfigured_model", `Set ${resolved.cloudModel?.required_secret || "the API key"} in Worker secrets to use this Cloud model.`);
+  }
+  const registered = resolved.registered;
   if (!registered) {
     throw new HttpError(503, "offline", "No model server has registered yet. Start the Colab notebook.");
   }
-  if (picturesHaveGpu(await readMode(db, registered))) {
+  if (resolved.backend === "colab" && picturesHaveGpu(await readMode(db, registered))) {
     throw new HttpError(409, "image_mode", "The GPUs are making pictures right now. Switch back to chat first.");
   }
 
@@ -46,7 +52,7 @@ export async function continueReply({ env, ctx, params, request }) {
   let job;
   try {
     let preferences = await readPreferences(db, env);
-    const { numCtx, numBatch, inferenceTransport } = serverInfo(env, registered);
+    const { numCtx, numBatch, inferenceTransport, cloudProvider } = serverInfo(env, registered);
     // Each continued part without thinking: as long as a fresh reply without thinking may be.
     const plain = numCtx >= 49_152 ? 16_384 : 4096;
     if (effort === false) preferences = { ...preferences, max_reply_tokens: Math.min(preferences.max_reply_tokens ?? plain, plain) };
@@ -83,6 +89,7 @@ export async function continueReply({ env, ctx, params, request }) {
       userMessage: lastUser,
       continued: last,
       target: registered.target,
+      cloudProvider,
       inferenceTransport,
       path: "/api/generate",
       transform: thinkSplitter({ thinking: think && !last.content }),
