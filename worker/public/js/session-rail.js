@@ -175,12 +175,25 @@ export class SessionRail {
       this.content.replaceChildren(section("Model", null, model), section("Context", compact, contextBody), section("Saved memory", review, memory), section("In this conversation", documents, files));
     }
     const panels = this.#panels;
+    const lowName = active ? String(server?.model_name || "").toLowerCase() : "";
+    const fromLabel = typeof snapshot.modelLabel === "string" && snapshot.modelLabel.trim()
+      ? snapshot.modelLabel.trim().replace(/^Heretic\s+/i, "")
+      : "";
+    const shortName = lowName.includes("deepseek")
+      ? "DeepSeek"
+      : (lowName.includes("muse") || lowName.includes("glimmer"))
+        ? "Muse"
+        : lowName.includes("qwen")
+          ? "Qwen"
+          : fromLabel || "Qwen";
+    const fallbackSize = shortName === "Muse" ? "30B" : shortName === "DeepSeek" ? "763B" : "27B";
+    const sizeText = (active && server?.model_size) || (!fromLabel && server?.model_size) || fallbackSize;
     panels.model.replaceChildren(
-      h("div", { class: "session-model" }, h("strong", { text: active && server?.model_name ? server.model_name : (snapshot.modelLabel || "Heretic Qwen") }), h("small", { text: `${server?.model_size || "27B"} Qwen${active && server.quant ? ` · ${server.quant}` : ""}` })),
+      h("div", { class: "session-model" }, h("strong", { text: active && server?.model_name ? server.model_name : (snapshot.modelLabel || "Heretic Muse") }), h("small", { text: `${sizeText} ${shortName}${active && server.quant ? ` · ${server.quant}` : ""}` })),
       h(
         "dl",
         { class: "session-details" },
-        row("GPU", active ? (server?.gpu_name || "Colab") : "Not connected"),
+        row("GPU", active ? (server?.active_backend === "cloud" ? "Cloud API" : (server?.gpu_name || "Colab")) : "Not connected"),
         ...(active && server?.model_author ? [row("Author", server.model_author)] : []),
         ...(active && server?.quant ? [row("Quant", server.quant)] : []),
         row("Total context", active ? `${server.num_ctx.toLocaleString()} tokens` : "Pending connection"),

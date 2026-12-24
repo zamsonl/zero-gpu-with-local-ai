@@ -488,6 +488,55 @@ class ColabNotebookTests(unittest.TestCase):
             runtime["load_best"]()
         self.assertEqual(runtime["load"].call_count, 1)
 
+    def test_cache_builder_range_download_and_muse_config(self):
+        ns = {"__name__": "cache_builder_under_test"}
+        exec(compile((ROOT / "src/colab-cache-builder.py").read_text(encoding="utf-8"), "<cache-builder>", "exec"), ns)
+        payload = bytes((i * 7 + 3) % 256 for i in range(40))
+        expected_sha = hashlib.sha256(payload).hexdigest()
+
+        class _RangeResp:
+            def __init__(self, data):
+                self._buf = io.BytesIO(data)
+
+            def read(self, n=-1):
+                return self._buf.read(n)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(req, timeout=180):
+            rng = req.get_header("Range")
+            self.assertTrue(rng and rng.startswith("bytes="))
+            start_s, end_s = rng[len("bytes="):].split("-")
+            start, end = int(start_s), int(end_s)
+            return _RangeResp(payload[start : end + 1])
+
+        ns["RANGE_CHUNK_BYTES"] = 16
+        ns["_fresh_range_url"] = lambda u, s, auth_token="": u
+        with tempfile.TemporaryDirectory(prefix="qwen-cb-range-") as tmp:
+            dest = Path(tmp) / "cache" / "artifact.bin"
+            scratch = Path(tmp) / "scratch"
+            with patch.object(ns["urllib"].request, "urlopen", side_effect=fake_urlopen):
+                out = ns["download_verified"]("https://example.invalid/artifact.bin", dest, len(payload), expected_sha, scratch)
+            self.assertEqual(Path(out).read_bytes(), payload)
+
+        with_vision = json.loads(
+            ns["ollama_config_bytes"]("AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF", "Q6_K", "a" * 64, "b" * 64, family="muse-glimmer")
+        )
+        self.assertEqual(with_vision["model_family"], "muse-glimmer")
+        self.assertEqual(with_vision["renderer"], "glimmer-1.5")
+        self.assertEqual(with_vision["parser"], "glimmer")
+        self.assertEqual(with_vision["requires"], ns["OLLAMA_VERSION"])
+        self.assertIn("vision", with_vision["capabilities"])
+
+        text_only = json.loads(
+            ns["ollama_config_bytes"]("AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF", "IQ3_S_RCO", "a" * 64, None, family="muse-glimmer")
+        )
+        self.assertNotIn("vision", text_only["capabilities"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

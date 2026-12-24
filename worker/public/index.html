@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <title>Heretic Qwen</title>
+  <title>Heretic Muse</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f8f8f8" media="(prefers-color-scheme: light)">
@@ -27,7 +27,7 @@
     <form class="login-card" id="login-form" method="post" action="/v1/login" novalidate>
       <div class="login-brand">
         <img class="login-mark" src="/icon-mark.png" alt="" width="36" height="36">
-        <span class="login-app">Heretic Qwen</span>
+        <span class="login-app" id="login-app">Heretic Muse</span>
       </div>
       <h1 class="login-title" id="login-title">Sign in</h1>
       <p class="login-lead" id="login-lead">This workspace is private.</p>
@@ -50,7 +50,7 @@
       <div class="sidebar-head">
         <a class="brand" href="/" id="brand">
           <img class="brand-mark" src="/icon-mark.png" alt="" width="24" height="24">
-          <span class="brand-name">Heretic Qwen</span>
+          <span class="brand-name" id="brand-name">Heretic Muse</span>
         </a>
         <button class="icon-button" type="button" id="sidebar-close" aria-label="Hide chats" title="Hide chats"></button>
       </div>
@@ -73,7 +73,7 @@
       <nav class="chat-list" id="chat-list" aria-label="Chat history"></nav>
       <div class="meters" id="meters" aria-label="Server usage" hidden></div>
       <div class="sidebar-foot">
-        <p class="workspace-note">Your cloud Qwen workspace</p>
+        <p class="workspace-note" id="workspace-note">Your cloud Muse workspace</p>
         <div class="theme-switch" id="theme-switch" role="radiogroup" aria-label="Theme"></div>
         <button class="settings-button" type="button" id="settings-open" title="Settings (Ctrl+,)">
           <span class="button-label">Settings</span>
@@ -88,7 +88,7 @@
         <button class="icon-button topbar-new" type="button" id="topbar-new" aria-label="New chat" title="New chat (Ctrl+Shift+O)"></button>
         <div class="chat-heading">
           <h1 class="chat-title" id="chat-title">New chat</h1>
-          <div class="chat-subtitle"><span id="active-model-size">Qwen 27B</span><span aria-hidden="true">·</span><span class="chat-count" id="chat-count" hidden></span><span class="chat-subtitle-default">Cloud conversation</span></div>
+          <div class="chat-subtitle"><span id="active-model-size">Muse 30B</span><span aria-hidden="true">·</span><span class="chat-count" id="chat-count" hidden></span><span class="chat-subtitle-default">Cloud conversation</span></div>
         </div>
         <button class="session-toggle" type="button" id="session-toggle" aria-controls="session-rail" aria-expanded="false"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v12H4zM12 4v12"/></svg><span>Session</span></button>
         <button class="icon-button" type="button" id="chat-menu" aria-label="Chat options" aria-haspopup="menu" title="Chat options" hidden></button>
@@ -108,7 +108,7 @@
         <form class="composer" id="composer" autocomplete="off">
           <div class="attachments" id="attachments" aria-label="Attached files" hidden></div>
           <label class="sr-only" for="prompt">Message</label>
-          <textarea class="prompt" id="prompt" rows="1" placeholder="Message Heretic Qwen" enterkeyhint="enter"></textarea>
+          <textarea class="prompt" id="prompt" rows="1" placeholder="Message Heretic Muse" enterkeyhint="enter"></textarea>
           <input class="sr-only" type="file" id="file-picker" multiple tabindex="-1" aria-hidden="true">
           <div class="composer-bar">
             <button class="attach" type="button" id="attach" aria-label="Attach files" title="Attach files (text, code, logs, PDFs)"><span class="attach-label" aria-hidden="true">Attach</span></button>

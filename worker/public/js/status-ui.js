@@ -53,7 +53,7 @@ export class StatusView {
     this.colabLink = document.getElementById("colab-link");
     this.banner = document.getElementById("banner");
     this.urls = { colab: "https://colab.research.google.com/" };
-    this.modelLabel = "Heretic Qwen";
+    this.modelLabel = "Heretic Muse";
     /** Set by the app: stops the reply another device is generating. */
     this.onStop = null;
     /** Set by the app: asks the running Colab notebook to shut down. */
@@ -373,7 +373,7 @@ export class StatusView {
         : colabWaiting
           ? colabRunHint()
           : stop
-            ? `Open your Google Colab notebook and run it again. This page connects when Qwen is ready.${this.status.status?.last_stop?.at ? ` It stopped ${timeAgo(this.status.status.last_stop.at)}.` : ""}`
+            ? `Open your Google Colab notebook and run it again. This page connects when the model is ready.${this.status.status?.last_stop?.at ? ` It stopped ${timeAgo(this.status.status.last_stop.at)}.` : ""}`
             : "Start your Google Colab notebook for chat, vision, web search, Images mode and OpenCode. Run the CPU cache builder once to save models in Google Drive so future starts skip redownloading.";
     const open = h(
       "div",

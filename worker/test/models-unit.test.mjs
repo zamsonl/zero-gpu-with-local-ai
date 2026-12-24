@@ -7,6 +7,7 @@ import { COLAB_MODELS, cloudModelsFor, publicCloudModels, resolveRuntimeTarget }
 import { parseChatMlPrompt, streamCloudChat, toOpenAiRequest } from "../src/cloud-stream.js";
 import { validGpuVramGib, validModelFamily, validModelSize, validProfileKey } from "../src/target.js";
 import { continuationPrompt, rawStopTokens, sampling, thinkSplitter } from "../src/prompt.js";
+import { brandFor } from "../public/js/brand.js";
 
 function sseResponse(events, status = 200) {
   const encoder = new TextEncoder();
@@ -182,5 +183,31 @@ describe("Muse Glimmer 1.5 native prompt, sampling & splitter", () => {
     ].map(split);
     assert.equal(parts.map((p) => p.message.thinking).join(""), "Step 1 ");
     assert.equal(parts.map((p) => p.message.content).join(""), "Hello world");
+  });
+});
+
+describe("dynamic website branding (brandFor)", () => {
+  test("adapts brand name, monogram, size, and cloud flag across models and offline states", () => {
+    assert.deepEqual(brandFor({ server: "offline", selected_model: "auto" }), {
+      shortName: "Muse", brandName: "Heretic Muse", monogram: "HM", modelSize: "30B", isCloud: false,
+    });
+    assert.deepEqual(brandFor({ server: "offline", selected_model: "auto", model_name: "Qwen4 35B-A3B", model_size: "35B" }), {
+      shortName: "Muse", brandName: "Heretic Muse", monogram: "HM", modelSize: "30B", isCloud: false,
+    });
+    assert.deepEqual(brandFor({ server: "offline", selected_model: "hauhau-q5" }), {
+      shortName: "Qwen", brandName: "Heretic Qwen", monogram: "HQ", modelSize: "35B", isCloud: false,
+    });
+    assert.deepEqual(brandFor({ server: "ready", model_name: "Muse Glimmer 1.5 30B Uncensored", model_size: "30B" }), {
+      shortName: "Muse", brandName: "Heretic Muse", monogram: "HM", modelSize: "30B", isCloud: false,
+    });
+    assert.deepEqual(brandFor({ server: "ready", model_name: "Qwen 9B Q6_K", model_size: "9B" }), {
+      shortName: "Qwen", brandName: "Heretic Qwen", monogram: "HQ", modelSize: "9B", isCloud: false,
+    });
+    assert.deepEqual(brandFor({ server: "ready", selected_model: "cloud:openuncensored-deepseek-v4.1-flash", active_backend: "cloud", model_size: "763B" }), {
+      shortName: "DeepSeek", brandName: "Heretic DeepSeek", monogram: "HD", modelSize: "763B", isCloud: true,
+    });
+    assert.deepEqual(brandFor({ server: "ready", selected_model: "cloud:custom", active_backend: "cloud", model_name: "Llama-4 Scout" }), {
+      shortName: "Llama-4", brandName: "Heretic Llama-4", monogram: "HL", modelSize: "35B", isCloud: true,
+    });
   });
 });

@@ -2,8 +2,6 @@
 // private; the sign-in screen (#login in index.html) is shown when a sign-in is needed, and again
 // when any API call answers 401 with `sign_in`. See CONTRACT.md, "Owner login".
 
-const TITLE = "Sign in – Heretic Qwen";
-
 /** GET /v1/session, or null when the site can't be reached (the app then starts as before). */
 export async function readSession() {
   try {
@@ -38,7 +36,8 @@ export function showLogin({ lead } = {}) {
   app.hidden = true;
   app.inert = true;
   view.hidden = false;
-  document.title = TITLE;
+  const appName = document.getElementById("login-app")?.textContent?.trim() || "Heretic Muse";
+  document.title = `Sign in – ${appName}`;
   (username.value ? password : username).focus();
 
   const fail = (message, field) => {

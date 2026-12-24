@@ -1,7 +1,7 @@
 {
-  "name": "Heretic Qwen",
-  "short_name": "Heretic Qwen",
-  "description": "An uncensored Qwen running on your own cloud GPU.",
+  "name": "Heretic Muse",
+  "short_name": "Heretic Muse",
+  "description": "An uncensored AI workspace running on your own cloud GPU or Cloud API.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

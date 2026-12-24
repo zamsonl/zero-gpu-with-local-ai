@@ -40,13 +40,22 @@ export class Thread {
   constructor(el, actions) {
     this.el = el;
     this.actions = actions;
+    this.avatar = "HM";
+  }
+
+  setAvatar(text) {
+    const value = text || "HM";
+    if (this.avatar === value) return;
+    this.avatar = value;
+    for (const node of this.el.querySelectorAll(".msg-assistant > .msg-avatar")) node.textContent = value;
   }
 
   /** Shows the empty state for a new chat: the name, unredacted once, and the server at a glance. */
-  showEmpty({ label, numCtx, active = false, modelSize = "27B" }) {
+  showEmpty({ label, numCtx, active = false, modelSize = "30B", shortName = "Muse", isCloud = false }) {
     const title = h("h2", { class: "empty-title" });
+    title.dataset.brandLabel = label;
     const subtitle = h("p", { class: "empty-text" });
-    const blurb = emptyBlurb(numCtx, active, modelSize);
+    const blurb = emptyBlurb(numCtx, active, modelSize, shortName, isCloud);
     uncensorTitle(title, label).catch(() => {
       title.classList.remove("is-censored");
       title.textContent = label;
@@ -64,10 +73,22 @@ export class Thread {
   }
 
   /** Refresh capacity without replaying the welcome animation on every status poll. */
-  refreshEmpty({ numCtx, active = false, modelSize = "27B" }) {
+  refreshEmpty({ label, numCtx, active = false, modelSize = "30B", shortName = "Muse", isCloud = false }) {
+    if (label) {
+      const title = this.el.querySelector(".empty-title");
+      if (title && title.dataset.brandLabel !== label) {
+        const nextTitle = h("h2", { class: "empty-title" });
+        nextTitle.dataset.brandLabel = label;
+        title.replaceWith(nextTitle);
+        uncensorTitle(nextTitle, label).catch(() => {
+          nextTitle.classList.remove("is-censored");
+          nextTitle.textContent = label;
+        });
+      }
+    }
     const subtitle = this.el.querySelector(".empty-text");
     if (!subtitle) return;
-    const text = emptyBlurb(numCtx, active, modelSize);
+    const text = emptyBlurb(numCtx, active, modelSize, shortName, isCloud);
     if (subtitle.dataset.contextText === text) return;
     subtitle.dataset.contextText = text;
     subtitle.textContent = text;
@@ -206,10 +227,11 @@ export class Thread {
   }
 }
 
-function emptyBlurb(numCtx, active, modelSize = "27B") {
+function emptyBlurb(numCtx, active, modelSize = "30B", shortName = "Muse", isCloud = false) {
+  const host = isCloud ? "via Cloud API" : "on your cloud GPU";
   return active && numCtx
-    ? `A ${modelSize} Qwen model on your cloud GPU, with ${numCtx.toLocaleString()} tokens of total context shared by messages and replies.`
-    : `A ${modelSize} Qwen model on your cloud GPU. The active context capacity appears when the server connects.`;
+    ? `A ${modelSize} ${shortName} model ${host}, with ${numCtx.toLocaleString()} tokens of total context shared by messages and replies.`
+    : `A ${modelSize} ${shortName} model ${host}. The active context capacity appears when the server connects.`;
 }
 
 /** One assistant reply, either saved (`message`) or being streamed (startLive → … → finish). */
@@ -247,7 +269,7 @@ export class AssistantView {
     this.el = h(
       "article",
       { class: "msg msg-assistant", "aria-label": "Reply" },
-      h("span", { class: "msg-avatar", "aria-hidden": "true", text: "HQ" }),
+      h("span", { class: "msg-avatar", "aria-hidden": "true", text: thread.avatar || "HM" }),
       this.main,
     );
     if (message) {

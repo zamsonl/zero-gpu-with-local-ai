@@ -490,23 +490,6 @@ def download_verified(url, destination, expected_size, expected_sha, scratch_dir
                     release_written(dst, released, written - released)
                     released = written
             release_written(dst, released, written - released)
-    elif family == "muse-glimmer":
-        caps = ["completion", "tools", "thinking"]
-        if projector_sha:
-            caps.insert(1, "vision")
-        config = {
-            "model_format": "gguf",
-            "model_family": "muse-glimmer",
-            "model_families": ["muse-glimmer"],
-            "model_type": "27.9B",
-            "file_type": quant,
-            "renderer": "glimmer-1.5",
-            "parser": "glimmer",
-            "requires": OLLAMA_VERSION,
-            "capabilities": caps,
-            "architecture": "amd64",
-            "os": "linux",
-        }
     else:
         with local.open("wb") as f:
             f.truncate(expected_size)

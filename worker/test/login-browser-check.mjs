@@ -67,7 +67,7 @@ try{
       app:document.querySelector('.login-app').textContent.trim(),
       title:document.title,
     }));
-    assert.deepEqual(fields,{user:'username',pass:'current-password',type:'password',remember:'Keep me signed in on this device',button:'Sign in',app:'Heretic Qwen',title:'Sign in – Heretic Qwen'});
+    assert.deepEqual(fields,{user:'username',pass:'current-password',type:'password',remember:'Keep me signed in on this device',button:'Sign in',app:'Heretic Muse',title:'Sign in – Heretic Muse'});
     const size=await fits(page);
     assert(size.scroll<=size.width&&size.bodyScroll<=size.width,`no sideways scroll at ${tag}: ${JSON.stringify(size)}`);
     const card=await page.locator('.login-card').boundingBox();
@@ -101,7 +101,7 @@ try{
     assert(api.includes('GET /v1/chats')&&api.includes('GET /v1/status'),'the app loads after sign-in: '+api.join(', '));
     assert.equal(api.indexOf('POST /v1/login'),api.lastIndexOf('POST /v1/login')-1,'two sign-in attempts');
     assert(api.indexOf('GET /v1/chats')>api.lastIndexOf('POST /v1/login'),'chats only after sign-in');
-    assert.notEqual(await page.title(),'Sign in – Heretic Qwen');
+    assert.notEqual(await page.title(),'Sign in – Heretic Muse');
     const cookies=await context.cookies(stack.url);
     const cookie=cookies.find(c=>c.name==='__Host-qwen_session');
     assert(cookie,'the session cookie is kept: '+JSON.stringify(cookies.map(c=>c.name)));

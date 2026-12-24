@@ -24,6 +24,7 @@ import { ScreenWakeLock } from "./js/wake-lock.js";
 import { SessionRail } from "./js/session-rail.js";
 import { ModelPicker } from "./js/model-picker.js";
 import { formatProgressStatus } from "./js/progress-status.js";
+import { brandFor } from "./js/brand.js";
 
 const NEAR_BOTTOM_PX = 120;
 const RESUME_FOLLOW_PX = 8;
@@ -58,10 +59,14 @@ const els = {
   navImagesCount: document.getElementById("nav-images-count"),
   modeNote: document.getElementById("mode-note"),
   answerNow: document.getElementById("answer-now"),
+  brandName: document.getElementById("brand-name"),
+  workspaceNote: document.getElementById("workspace-note"),
+  loginApp: document.getElementById("login-app"),
+  prompt: document.getElementById("prompt"),
 };
 
 const state = {
-  config: { model_label: "Heretic Qwen", num_ctx: null, colab_url: "https://colab.research.google.com/" },
+  config: { model_label: "Heretic Muse", num_ctx: null, colab_url: "https://colab.research.google.com/" },
   /** The chat on screen: null for a new chat. */
   chat: null,
   messages: [],
@@ -270,7 +275,7 @@ async function start() {
     // The defaults above keep the page usable; /v1/status will show the connection problem.
   }
   statusView.setLaunchUrls({ colab: state.config.colab_url });
-  statusView.modelLabel = modelLabel();
+  syncBrand();
   try {
     sidebar.setChats(await api.listChats());
   } catch (err) {
@@ -313,7 +318,7 @@ function openImages() {
   els.navImages.setAttribute("aria-current", "page");
   els.title.textContent = "Images";
   els.chatMenu.hidden = true;
-  document.title = "Images – Heretic Qwen";
+  syncBrand();
   setImagesCount(images.images.length);
   images.show();
 }
@@ -390,7 +395,8 @@ async function openChat(id) {
     state.chat = null;
     state.messages = [];
     setTitle(null);
-    thread.showEmpty({ label: modelLabel(), modelSize: status.status?.model_size || "27B", numCtx: status.status?.num_ctx, active: contextReady(status.status) });
+    const brand = syncBrand();
+    thread.showEmpty({ label: brand.brandName, modelSize: brand.modelSize, shortName: brand.shortName, isCloud: brand.isCloud, numCtx: status.status?.num_ctx, active: contextReady(status.status) });
     els.conversation.scrollTop = 0;
     state.stickToBottom = true;
     telemetry.setChat(state.messages);
@@ -455,23 +461,43 @@ async function openChat(id) {
 }
 
 function syncWelcome() {
+  const brand = syncBrand();
   const sizeLabel = document.getElementById("active-model-size");
   const s = status.status;
   if (sizeLabel) {
     if (contextReady(s) && (s?.gpu_name || s?.model_name || s?.model_author)) {
       const hostLabel = s?.active_backend === "cloud" ? "Cloud API" : s.gpu_name;
-      sizeLabel.textContent = [s.model_name || `Qwen ${s.model_size || "27B"}`, s.quant, s.model_author ? `by ${s.model_author}` : null, hostLabel].filter(Boolean).join(" · ");
+      sizeLabel.textContent = [s.model_name || `${brand.shortName} ${brand.modelSize}`, s.quant, s.model_author ? `by ${s.model_author}` : null, hostLabel].filter(Boolean).join(" · ");
     } else {
-      sizeLabel.textContent = `Qwen ${s?.model_size || "27B"}`;
+      sizeLabel.textContent = `${brand.shortName} ${brand.modelSize}`;
     }
   }
   if (state.chat !== null || state.generation || isImagesRoute()) return;
-  thread.refreshEmpty({ modelSize: s?.model_size || "27B", numCtx: s?.num_ctx, active: contextReady(s) });
+  thread.refreshEmpty({ label: brand.brandName, modelSize: brand.modelSize, shortName: brand.shortName, isCloud: brand.isCloud, numCtx: s?.num_ctx, active: contextReady(s) });
 }
 
-/** The name people see; the internal model id never reaches the page. */
+function currentBrand() {
+  return brandFor(status.status, state.config);
+}
+
+/** The name people see; adapts dynamically to the active or selected model. */
 function modelLabel() {
-  return state.config.model_label || "Heretic Qwen";
+  return currentBrand().brandName;
+}
+
+function syncBrand() {
+  const brand = currentBrand();
+  if (els.brandName) els.brandName.textContent = brand.brandName;
+  if (els.loginApp) els.loginApp.textContent = brand.brandName;
+  if (els.workspaceNote) els.workspaceNote.textContent = `Your cloud ${brand.shortName} workspace`;
+  if (els.prompt) els.prompt.placeholder = `Message ${brand.brandName}`;
+  statusView.modelLabel = brand.brandName;
+  thread.setAvatar(brand.monogram);
+  if (document.documentElement.dataset.auth !== "signed-out") {
+    if (isImagesRoute()) document.title = `Images – ${brand.brandName}`;
+    else document.title = state.chat?.title ? `${state.chat.title} – ${brand.brandName}` : brand.brandName;
+  }
+  return brand;
 }
 
 function loadingPlaceholder() {
@@ -489,7 +515,10 @@ function setTitle(chat) {
   els.count.textContent = `${count} ${count === 1 ? "message" : "messages"}`;
   els.count.hidden = !count;
   els.chatMenu.hidden = !chat;
-  document.title = chat?.title ? `${chat.title} – Heretic Qwen` : "Heretic Qwen";
+  if (document.documentElement.dataset.auth !== "signed-out") {
+    const brand = modelLabel();
+    document.title = chat?.title ? `${chat.title} – ${brand}` : brand;
+  }
 }
 
 // ---------------------------------------------------------------- sending
