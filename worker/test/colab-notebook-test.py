@@ -63,24 +63,35 @@ class ColabNotebookTests(unittest.TestCase):
         self.assertEqual((t4["key"], t4["model_size"], t4["quant"], t4["contexts"][0], t4["batch_size"], t4["author"], t4["gpu_name"]), ("9b-q6", "9B", "Q6_K", 32768, 128, "HauhauCS", "T4 16GB"))
 
         l4 = select([("NVIDIA L4", 22700)], requested="auto")
-        self.assertEqual((l4["key"], l4["model_size"], l4["quant"], l4["contexts"][0], l4["batch_size"], l4["author"], l4["gpu_name"]), ("27b-q4", "27B", "Q4_K_P", 65536, 256, "HauhauCS", "L4 24GB"))
+        self.assertEqual((l4["key"], l4["model_size"], l4["quant"], l4["contexts"][0], l4["batch_size"], l4["author"], l4["gpu_name"]), ("muse-iq4", "30B", "IQ4_XS", 131072, 256, "AtomicChat", "L4 24GB"))
+        self.assertEqual(l4["family"], "muse-glimmer")
+        self.assertFalse(l4["gated"])
+        self.assertTrue(l4["has_projector"])
 
         a100_40 = select([("NVIDIA A100-SXM4-40GB", 40500)], requested="auto")
-        self.assertEqual((a100_40["key"], a100_40["model_size"], a100_40["quant"], a100_40["contexts"][0], a100_40["batch_size"], a100_40["author"], a100_40["gpu_name"]), ("hauhau-q5", "35B", "Q5_K_P", 262144, 256, "HauhauCS", "A100 40GB"))
-        self.assertEqual(a100_40["family"], "qwen4exp")
+        self.assertEqual((a100_40["key"], a100_40["model_size"], a100_40["quant"], a100_40["contexts"][0], a100_40["batch_size"], a100_40["author"], a100_40["gpu_name"]), ("muse-q6", "30B", "Q6_K", 262144, 256, "AtomicChat", "A100 40GB"))
+        self.assertEqual(a100_40["family"], "muse-glimmer")
         self.assertFalse(a100_40["gated"])
         self.assertTrue(a100_40["has_projector"])
-        self.assertTrue(a100_40["allow_host_engram"])
+        self.assertFalse(a100_40["allow_host_engram"])
 
         a100_80 = select([("NVIDIA A100-SXM4-80GB", 81000)], requested="auto")
-        self.assertEqual((a100_80["key"], a100_80["model_size"], a100_80["quant"], a100_80["contexts"][0], a100_80["batch_size"], a100_80["author"], a100_80["gpu_name"]), ("hauhau-q8", "35B", "Q8_K_P", 262144, 512, "HauhauCS", "A100 80GB"))
+        self.assertEqual((a100_80["key"], a100_80["model_size"], a100_80["quant"], a100_80["contexts"][0], a100_80["batch_size"], a100_80["author"], a100_80["gpu_name"]), ("muse-q8", "30B", "Q8_0", 262144, 512, "AtomicChat", "A100 80GB"))
         self.assertTrue(a100_80["has_projector"])
         self.assertFalse(a100_80["gated"])
 
         g4_96 = select([("NVIDIA RTX PRO 6000 Blackwell Server Edition", 95000)], requested="auto")
-        self.assertEqual((g4_96["key"], g4_96["model_size"], g4_96["quant"], g4_96["contexts"][0], g4_96["batch_size"], g4_96["author"], g4_96["gpu_name"]), ("hauhau-q8", "35B", "Q8_K_P", 262144, 512, "HauhauCS", "G4 (RTX PRO 6000 96GB)"))
+        self.assertEqual((g4_96["key"], g4_96["model_size"], g4_96["quant"], g4_96["contexts"][0], g4_96["batch_size"], g4_96["author"], g4_96["gpu_name"]), ("muse-q8", "30B", "Q8_0", 262144, 512, "AtomicChat", "G4 (RTX PRO 6000 96GB)"))
         self.assertTrue(g4_96["has_projector"])
         self.assertFalse(g4_96["gated"])
+
+        # Explicit HauhauCS Qwen4 and Muse RCO T4 profiles still resolve properly.
+        h8 = select([("NVIDIA A100-SXM4-80GB", 81000)], requested="hauhau-q8")
+        self.assertEqual((h8["key"], h8["quant"], h8["author"], h8["family"]), ("hauhau-q8", "Q8_K_P", "HauhauCS", "qwen4exp"))
+        h5 = select([("NVIDIA A100-SXM4-40GB", 40500)], requested="hauhau-q5")
+        self.assertEqual((h5["key"], h5["quant"], h5["author"], h5["family"]), ("hauhau-q5", "Q5_K_P", "HauhauCS", "qwen4exp"))
+        rco = select([("Tesla T4", 15109)], requested="muse-rco")
+        self.assertEqual((rco["key"], rco["quant"], rco["author"], rco["family"], rco["has_projector"]), ("muse-rco", "IQ3_S_RCO", "AtomicChat", "muse-glimmer", False))
 
         # Explicit Orcarouter profile still resolves as gated text-only Qwen4.
         orca = select([("NVIDIA A100-SXM4-40GB", 40500)], requested="orcarouter-31g")
@@ -119,15 +130,16 @@ class ColabNotebookTests(unittest.TestCase):
             "requests_served": Mock(return_value=0),
             "MAX_RUNTIME_S": 0,
         })
-        runtime["serve"](262144, True, "Q5_K_P", "https://fixture.trycloudflare.com")
+        runtime["serve"](262144, True, "Q6_K", "https://fixture.trycloudflare.com")
         registration = runtime["relay"].call_args_list[0].args[2]
         self.assertEqual(registration["host"], "colab")
-        self.assertEqual(registration["model_size"], "35B")
+        self.assertEqual(registration["model_size"], "30B")
         self.assertEqual(registration["gpu_name"], "A100 40GB")
-        self.assertEqual(registration["model_name"], "Qwen4 35B-A3B Uncensored Balanced")
-        self.assertEqual(registration["model_author"], "HauhauCS")
-        self.assertEqual(registration["quant"], "Q5_K_P")
-        self.assertEqual(registration["profile_key"], "hauhau-q5")
+        self.assertEqual(registration["model_name"], "Muse Glimmer 1.5 30B Uncensored")
+        self.assertEqual(registration["model_author"], "AtomicChat")
+        self.assertEqual(registration["model_family"], "muse-glimmer")
+        self.assertEqual(registration["quant"], "Q6_K")
+        self.assertEqual(registration["profile_key"], "muse-q6")
         self.assertAlmostEqual(registration["gpu_vram_gib"], 39.6, delta=0.2)
         self.assertEqual(registration["num_ctx"], 262144)
         self.assertEqual(registration["num_batch"], 256)
@@ -142,7 +154,7 @@ class ColabNotebookTests(unittest.TestCase):
     def test_profiles_match_cache_builder_and_switch_handler_noop_and_desired_profile(self):
         cache_ns = {"__name__": "cache_builder_test"}
         exec(compile((ROOT / "src/colab-cache-builder.py").read_text(encoding="utf-8"), "<cache-builder>", "exec"), cache_ns)
-        for key in ("hauhau-q8", "hauhau-q6", "hauhau-q5", "hauhau-q4", "openuncensored-q8", "openuncensored-q6", "orcarouter-31g", "orcarouter-33g", "27b-q5", "27b-q4", "9b-q6"):
+        for key in ("muse-q8", "muse-q6", "muse-q5", "muse-iq4", "muse-rco", "hauhau-q8", "hauhau-q6", "hauhau-q5", "hauhau-q4", "openuncensored-q8", "openuncensored-q6", "orcarouter-31g", "orcarouter-33g", "27b-q5", "27b-q4", "9b-q6"):
             self.assertIn(key, self.adapter["PROFILES"])
             self.assertIn(key, cache_ns["PROFILES"])
             srv = self.adapter["PROFILES"][key]
@@ -158,11 +170,34 @@ class ColabNotebookTests(unittest.TestCase):
         runtime.update({"relay": Mock(return_value={}), "log": Mock()})
         handler = self.adapter["make_switch_handler"](runtime, machine, runtime["_base_download"], runtime["_base_signed"], selected)
         # Switching to the already-active auto model is an immediate no-op.
-        res = handler("auto", "https://fixture.trycloudflare.com", {"context": 262144, "vision": True, "quant": "Q8_K_P"})
+        res = handler("auto", "https://fixture.trycloudflare.com", {"context": 262144, "vision": True, "quant": "Q8_0"})
         self.assertTrue(res["ok"])
-        self.assertEqual(res["profile_key"], "hauhau-q8")
+        self.assertEqual(res["profile_key"], "muse-q8")
         self.assertEqual(runtime["relay"].call_args.args[1], "/_relay/model-status")
         self.assertEqual(runtime["relay"].call_args.args[2]["state"], "ready")
+        # Verify Muse Glimmer 1.5 Ollama manifest config + params layer.
+        with tempfile.TemporaryDirectory() as tmp:
+            models = Path(tmp) / "ollama-models"
+            (models / "blobs").mkdir(parents=True)
+            m_sha, p_sha = "1" * 64, "2" * 64
+            runtime["http"] = Mock(return_value={})
+            runtime["install_manifest"](
+                str(models),
+                [("Muse-Glimmer-1.5-30B-Uncensored-Q8_0.gguf", m_sha, 100), ("mmproj.gguf", p_sha, 50)],
+                "Q8_0",
+            )
+            manifest = json.loads((models / "manifests/registry.ollama.ai/library/qwen3.8-hauhau/latest").read_text("utf-8"))
+            self.assertEqual(
+                [l["mediaType"] for l in manifest["layers"]],
+                ["application/vnd.ollama.image.model", "application/vnd.ollama.image.projector", "application/vnd.ollama.image.params"],
+            )
+            cfg_sha = manifest["config"]["digest"].split(":", 1)[1]
+            cfg = json.loads((models / "blobs" / f"sha256-{cfg_sha}").read_text("utf-8"))
+            self.assertEqual((cfg["model_family"], cfg["renderer"], cfg["parser"], cfg["requires"]), ("muse-glimmer", "glimmer-1.5", "glimmer", "0.40.25"))
+            self.assertEqual(cfg["capabilities"], ["completion", "vision", "tools", "thinking"])
+            params_sha = manifest["layers"][2]["digest"].split(":", 1)[1]
+            params = json.loads((models / "blobs" / f"sha256-{params_sha}").read_text("utf-8"))
+            self.assertEqual(params, {"temperature": 1, "top_k": 64, "top_p": 0.95})
         # Requesting a profile that does not fit returns ok=False and reports failed.
         t4_machine = [("Tesla T4", 15109)]
         t4_sel = self.adapter["select_profile"](t4_machine, requested="auto")
@@ -448,8 +483,8 @@ class ColabNotebookTests(unittest.TestCase):
             self.assertTrue(any("0.40.11" in str(c.args[0]) for c in runtime["log"].call_args_list))
 
         # 2. Fatal pre-tokenizer error stops immediately on first context instead of retrying 9 contexts
-        runtime["load"] = Mock(side_effect=RuntimeError("Ollama model load failed (HTTP 500): unknown pre-tokenizer type: 'qwen4'"))
-        with self.assertRaisesRegex(RuntimeError, r"unknown pre-tokenizer.*0\.40\.21"):
+        runtime["load"] = Mock(side_effect=RuntimeError("Ollama model load failed (HTTP 500): unknown pre-tokenizer type: 'muse-glimmer'"))
+        with self.assertRaisesRegex(RuntimeError, r"unknown pre-tokenizer.*0\.40\.25"):
             runtime["load_best"]()
         self.assertEqual(runtime["load"].call_count, 1)
 

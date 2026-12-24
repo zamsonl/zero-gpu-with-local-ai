@@ -9,7 +9,7 @@ import { startGeneration } from "./generation.js";
 import { HttpError, badRequest, readJsonObject } from "./http.js";
 import { GenerationLock } from "./lock.js";
 import { readPreferences } from "./preferences.js";
-import { continuationPrompt, sampling, thinkSplitter } from "./prompt.js";
+import { continuationPrompt, rawStopTokens, sampling, thinkSplitter } from "./prompt.js";
 import { lastMessage, listTranscript } from "./store.js";
 import { readTarget, serverInfo } from "./target.js";
 import { readModelSelection, resolveRuntimeTarget } from "./models.js";
@@ -52,7 +52,7 @@ export async function continueReply({ env, ctx, params, request }) {
   let job;
   try {
     let preferences = await readPreferences(db, env);
-    const { numCtx, numBatch, inferenceTransport, cloudProvider } = serverInfo(env, registered);
+    const { numCtx, numBatch, modelFamily, inferenceTransport, cloudProvider } = serverInfo(env, registered);
     // Each continued part without thinking: as long as a fresh reply without thinking may be.
     const plain = numCtx >= 49_152 ? 16_384 : 4096;
     if (effort === false) preferences = { ...preferences, max_reply_tokens: Math.min(preferences.max_reply_tokens ?? plain, plain) };
@@ -62,7 +62,8 @@ export async function continueReply({ env, ctx, params, request }) {
     // Finish answer explicitly leaves a too-large reasoning trace out of the model
     // request. The original trace stays on `continued:last` and is never deleted.
     const partial = effort === false ? { ...last, thinking: "" } : last;
-    const options = sampling(think, numCtx, preferences, numBatch);
+    const stop = rawStopTokens(modelFamily);
+    const options = { ...sampling(think, numCtx, preferences, numBatch, modelFamily), ...(stop ? { stop } : {}) };
     const earlier = mappedTranscript((await listTranscript(db, chat.id)).filter((m) => m.id !== last.id));
     const lastUser = earlier.findLast((m) => m.role === "user");
     if (!lastUser) throw badRequest("This reply has no question before it to continue from.");
@@ -92,10 +93,10 @@ export async function continueReply({ env, ctx, params, request }) {
       cloudProvider,
       inferenceTransport,
       path: "/api/generate",
-      transform: thinkSplitter({ thinking: think && !last.content }),
+      transform: thinkSplitter({ thinking: think && !last.content, modelFamily }),
       body: {
         model: config.model,
-        prompt: continuationPrompt({ system: preferences.system_prompt, messages, partial, think }),
+        prompt: continuationPrompt({ system: preferences.system_prompt, messages, partial, think, modelFamily }),
         raw: true,
         think,
         stream: true,

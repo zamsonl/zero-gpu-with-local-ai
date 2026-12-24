@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { COLAB_MODELS, cloudModelsFor, publicCloudModels, resolveRuntimeTarget } from "../src/models.js";
 import { parseChatMlPrompt, streamCloudChat, toOpenAiRequest } from "../src/cloud-stream.js";
-import { validGpuVramGib, validModelSize, validProfileKey } from "../src/target.js";
+import { validGpuVramGib, validModelFamily, validModelSize, validProfileKey } from "../src/target.js";
+import { continuationPrompt, rawStopTokens, sampling, thinkSplitter } from "../src/prompt.js";
 
 function sseResponse(events, status = 200) {
   const encoder = new TextEncoder();
@@ -35,13 +36,16 @@ describe("target validators", () => {
     assert.equal(validGpuVramGib(79.3), true);
     assert.equal(validGpuVramGib(0), false);
     assert.equal(validGpuVramGib(9999), false);
+    assert.equal(validModelFamily("muse-glimmer"), true);
+    assert.equal(validModelFamily("qwen4exp"), true);
+    assert.equal(validModelFamily("unknown"), false);
   });
 });
 
 describe("models catalog & resolution", () => {
-  test("COLAB_MODELS exposes HauhauCS Balanced and cloudModelsFor never leaks secrets", () => {
+  test("COLAB_MODELS exposes Muse Glimmer 1.5 and HauhauCS Balanced and cloudModelsFor never leaks secrets", () => {
     const ids = COLAB_MODELS.map((m) => m.id);
-    for (const id of ["auto", "hauhau-q8", "hauhau-q6", "hauhau-q5", "hauhau-q4", "orcarouter-31g", "27b-q4", "9b-q6"]) {
+    for (const id of ["auto", "muse-q8", "muse-q6", "muse-q5", "muse-iq4", "muse-rco", "hauhau-q8", "hauhau-q6", "hauhau-q5", "hauhau-q4", "orcarouter-31g", "27b-q4", "9b-q6"]) {
       assert.ok(ids.includes(id), `missing ${id}`);
     }
     const secret = "sk-test-super-secret-value-12345";
@@ -128,5 +132,55 @@ describe("OpenAI translation & SSE streaming", () => {
     assert.equal(final.prompt_eval_count, 100);
     assert.equal(final.eval_count, 25);
     assert.deepEqual(final.message.tool_calls, [{ id: "tc_1", function: { name: "web_search", arguments: { q: "hi" } } }]);
+  });
+});
+
+describe("Muse Glimmer 1.5 native prompt, sampling & splitter", () => {
+  test("sampling and stop tokens match Glimmer 1.5", () => {
+    const opts = sampling(false, 262_144, {}, 256, "muse-glimmer");
+    assert.deepEqual(opts, { num_ctx: 262_144, temperature: 1.0, top_p: 0.95, top_k: 64, num_predict: 16_384, num_batch: 256 });
+    assert.deepEqual(rawStopTokens("muse-glimmer"), ["<|eot|>", "<|end_of_text|>"]);
+    assert.equal(rawStopTokens("qwen4exp"), null);
+  });
+
+  test("continuationPrompt renders escaped Glimmer 1.5 format", () => {
+    const prompt = continuationPrompt({
+      system: "Be concise.",
+      messages: [
+        { role: "user", content: "Check <|tag|> and <image>" },
+        { role: "assistant", content: "OK" },
+        { role: "user", content: "Continue" },
+      ],
+      partial: { thinking: "Plan step", content: "" },
+      think: "medium",
+      modelFamily: "muse-glimmer",
+    });
+    assert.ok(prompt.startsWith("<|begin_of_text|><|start|>system<|message|>You are an open source large language model trained by Meta Superintelligence Labs"));
+    assert.ok(prompt.includes("Reasoning strength: 32."));
+    assert.ok(prompt.includes("Check < |tag|> and < image>"));
+    assert.ok(prompt.endsWith("<|start|>assistant to=self<|message|>Plan step"));
+
+    const ansPrompt = continuationPrompt({
+      system: "",
+      messages: [{ role: "user", content: "Hi" }],
+      partial: { thinking: "Thought", content: "Hel" },
+      think: true,
+      modelFamily: "muse-glimmer",
+    });
+    assert.ok(ansPrompt.endsWith("<|start|>assistant to=self<|message|>Thought<|eom|><|start|>assistant to=user<|message|>Hel"));
+  });
+
+  test("thinkSplitter handles chunked Glimmer <|eom|> header transition and <|eot|>", () => {
+    const split = thinkSplitter({ thinking: true, modelFamily: "muse-glimmer" });
+    const parts = [
+      { response: "Step 1 " },
+      { response: "<|eo" },
+      { response: "m|><|start|>assistant to=us" },
+      { response: "er<|message|>\n\nHello " },
+      { response: "world<|eo" },
+      { response: "t|>", done: true },
+    ].map(split);
+    assert.equal(parts.map((p) => p.message.thinking).join(""), "Step 1 ");
+    assert.equal(parts.map((p) => p.message.content).join(""), "Hello world");
   });
 });

@@ -2,7 +2,7 @@
 
 Builds a verified persistent cache in Google Drive (Colab's equivalent of a Kaggle Dataset),
 using the same schema-1 cache format validated by colab-cache.py:
-  <CACHE_DIR>/runtime/runtime.json        (shared Ollama 0.40.22 tar + cloudflared 2026.10.3)
+  <CACHE_DIR>/runtime/runtime.json        (shared Ollama 0.40.25 tar + cloudflared 2026.10.3)
   <CACHE_DIR>/models/<profile>/cache.json (per-profile GGUF + optional projector/params + Ollama manifest)
   <CACHE_DIR>/images/images.json          (optional official Comfy-Org Qwen-Image 2.1 files)
 
@@ -32,10 +32,10 @@ RANGE_WORKERS = 8
 RELEASE_BYTES = 32 * 1024 * 1024
 MODEL_NAME = "qwen3.8-hauhau"
 
-OLLAMA_VERSION = "0.40.22"
-OLLAMA_URL = "https://github.com/ollama/ollama/releases/download/v0.40.22/ollama-linux-amd64.tar.zst"
-OLLAMA_SIZE = 1681162041
-OLLAMA_SHA = "6145ff43ff5238ad5ff4ddec271f45ab87e6f068dd6be8c288b95417e78c4bc2"
+OLLAMA_VERSION = "0.40.25"
+OLLAMA_URL = "https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst"
+OLLAMA_SIZE = 1756992961
+OLLAMA_SHA = "48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99"
 
 CLOUDFLARED_VERSION = "2026.10.3"
 CLOUDFLARED_URL = "https://github.com/cloudflare/cloudflared/releases/download/2026.10.3/cloudflared-linux-amd64"
@@ -64,9 +64,82 @@ QWEN4_DEFAULT_PARAMS = {
     "top_k": 20,
     "top_p": 0.95,
 }
+MUSE_GLIMMER_DEFAULT_PARAMS = {
+    "temperature": 1,
+    "top_k": 64,
+    "top_p": 0.95,
+}
 
 # Exact pinned profiles matching colab-server.py.
 PROFILES = {
+    "muse-q8": {
+        "label": "AtomicChat Muse Glimmer 1.5 30B Uncensored Q8_0 (Colab A100 80 GB / G4 96 GB · up to 256K ctx + vision)",
+        "family": "muse-glimmer",
+        "repo": "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+        "revision": "e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2",
+        "quant": "Q8_0",
+        "cache_id": "colab-cache-v4-muse-q8-e7a89419e5ef",
+        "files": [
+            ("model", "Muse-Glimmer-1.5-30B-Uncensored-Q8_0.gguf", "chat-model.gguf",
+             29612982752, "804a11de4dda3d941ff43a3e3fb279288d0d5cf27a92a1e0624ec807b3dd20d7"),
+            ("projector", "mmproj-Muse-Glimmer-1.5-30B-Uncensored-BF16.gguf", "chat-projector.gguf",
+             3852786720, "96ae317bb6741636efe642451abe709c223b6d435977b0ba3134e0483ad2f057"),
+        ],
+    },
+    "muse-q6": {
+        "label": "AtomicChat Muse Glimmer 1.5 30B Uncensored Q6_K (Colab A100 40 GB · up to 256K ctx + vision)",
+        "family": "muse-glimmer",
+        "repo": "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+        "revision": "e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2",
+        "quant": "Q6_K",
+        "cache_id": "colab-cache-v4-muse-q6-e7a89419e5ef",
+        "files": [
+            ("model", "Muse-Glimmer-1.5-30B-Uncensored-Q6_K.gguf", "chat-model.gguf",
+             22867239904, "090ef24490baf0a13ce916e9e9f0144fe0bd451981b9f0e3cb3a27e76b498ef4"),
+            ("projector", "mmproj-Muse-Glimmer-1.5-30B-Uncensored-BF16.gguf", "chat-projector.gguf",
+             3852786720, "96ae317bb6741636efe642451abe709c223b6d435977b0ba3134e0483ad2f057"),
+        ],
+    },
+    "muse-q5": {
+        "label": "AtomicChat Muse Glimmer 1.5 30B Uncensored Q5_K_M (24–30 GB GPU · up to 256K ctx + vision)",
+        "family": "muse-glimmer",
+        "repo": "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+        "revision": "e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2",
+        "quant": "Q5_K_M",
+        "cache_id": "colab-cache-v4-muse-q5-e7a89419e5ef",
+        "files": [
+            ("model", "Muse-Glimmer-1.5-30B-Uncensored-Q5_K_M.gguf", "chat-model.gguf",
+             19811400416, "5a2784cd68d257d42f2507a78ca6da02e13106ccd9dd054e3f64fc8d730878a1"),
+            ("projector", "mmproj-Muse-Glimmer-1.5-30B-Uncensored-BF16.gguf", "chat-projector.gguf",
+             3852786720, "96ae317bb6741636efe642451abe709c223b6d435977b0ba3134e0483ad2f057"),
+        ],
+    },
+    "muse-iq4": {
+        "label": "AtomicChat Muse Glimmer 1.5 30B Uncensored IQ4_XS (Colab L4 24 GB · up to 128K ctx + vision)",
+        "family": "muse-glimmer",
+        "repo": "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+        "revision": "e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2",
+        "quant": "IQ4_XS",
+        "cache_id": "colab-cache-v4-muse-iq4-e7a89419e5ef",
+        "files": [
+            ("model", "Muse-Glimmer-1.5-30B-Uncensored-IQ4_XS.gguf", "chat-model.gguf",
+             15218454464, "be1dfc821e7e89b16e372dff19dd22302385d3dde77ecf9c0e4290695734f9c7"),
+            ("projector", "mmproj-Muse-Glimmer-1.5-30B-Uncensored-BF16.gguf", "chat-projector.gguf",
+             3852786720, "96ae317bb6741636efe642451abe709c223b6d435977b0ba3134e0483ad2f057"),
+        ],
+    },
+    "muse-rco": {
+        "label": "AtomicChat Muse Glimmer 1.5 30B RCO IQ3_S_RCO (Colab T4 16 GB coding option · text-only)",
+        "family": "muse-glimmer",
+        "repo": "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+        "revision": "e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2",
+        "quant": "IQ3_S_RCO",
+        "cache_id": "colab-cache-v4-muse-rco-e7a89419e5ef",
+        "files": [
+            ("model", "Muse-Glimmer-1.5-30B-Uncensored-RCO-10650M-IQ3_S_RCO.gguf", "chat-model.gguf",
+             10649952448, "4f6695bf45e374ca2115ba8c8c2989314474f6d72f16bd2af273a53f2ddf69f8"),
+        ],
+    },
     "hauhau-q8": {
         "label": "HauhauCS Qwen4 35B-A3B Balanced Q8_K_P (Colab A100 80 GB / G4 96 GB · up to 256K ctx + vision)",
         "family": "qwen4exp",
@@ -417,6 +490,23 @@ def download_verified(url, destination, expected_size, expected_sha, scratch_dir
                     release_written(dst, released, written - released)
                     released = written
             release_written(dst, released, written - released)
+    elif family == "muse-glimmer":
+        caps = ["completion", "tools", "thinking"]
+        if projector_sha:
+            caps.insert(1, "vision")
+        config = {
+            "model_format": "gguf",
+            "model_family": "muse-glimmer",
+            "model_families": ["muse-glimmer"],
+            "model_type": "27.9B",
+            "file_type": quant,
+            "renderer": "glimmer-1.5",
+            "parser": "glimmer",
+            "requires": OLLAMA_VERSION,
+            "capabilities": caps,
+            "architecture": "amd64",
+            "os": "linux",
+        }
     else:
         with local.open("wb") as f:
             f.truncate(expected_size)
@@ -499,6 +589,23 @@ def ollama_config_bytes(repo, quant, model_sha, projector_sha=None, *, family="q
             "renderer": "qwen4",
             "parser": "qwen4",
             "requires": "0.40.21",
+            "architecture": "amd64",
+            "os": "linux",
+        }
+    elif family == "muse-glimmer":
+        caps = ["completion", "tools", "thinking"]
+        if projector_sha:
+            caps.insert(1, "vision")
+        config = {
+            "model_format": "gguf",
+            "model_family": "muse-glimmer",
+            "model_families": ["muse-glimmer"],
+            "model_type": "27.9B",
+            "file_type": quant,
+            "renderer": "glimmer-1.5",
+            "parser": "glimmer",
+            "requires": OLLAMA_VERSION,
+            "capabilities": caps,
             "architecture": "amd64",
             "os": "linux",
         }
@@ -635,6 +742,12 @@ def build_model_cache(cache_root, profile_key, scratch_dir):
         (model_dir / "params.json").write_bytes(params_bytes)
         params_entry = {"role": "params", "path": "params.json", "size": len(params_bytes), "sha256": params_sha}
         entries.append(params_entry)
+    elif family == "muse-glimmer":
+        params_bytes = json.dumps(MUSE_GLIMMER_DEFAULT_PARAMS, separators=(",", ":")).encode("utf-8")
+        params_sha = hashlib.sha256(params_bytes).hexdigest()
+        (model_dir / "params.json").write_bytes(params_bytes)
+        params_entry = {"role": "params", "path": "params.json", "size": len(params_bytes), "sha256": params_sha}
+        entries.append(params_entry)
 
     projector_sha = by_role["projector"]["sha256"] if "projector" in by_role else None
     cfg_bytes = ollama_config_bytes(
@@ -726,7 +839,7 @@ def estimate_bytes(profiles, include_images=False):
 
 def build_cache(config=None):
     cfg = {
-        "PROFILES": ["hauhau-q5"],
+        "PROFILES": ["muse-q6"],
         "INCLUDE_IMAGES": False,
         "CACHE_DIR": "/content/drive/MyDrive/heretic-qwen-cache",
         **(config or {}),
@@ -735,7 +848,7 @@ def build_cache(config=None):
     if isinstance(profiles, str):
         profiles = [profiles]
     if not isinstance(profiles, (list, tuple)) or not profiles:
-        raise ValueError("Set PROFILES to a non-empty list, e.g. ['hauhau-q5'], ['hauhau-q8'], or ['9b-q6'].")
+        raise ValueError("Set PROFILES to a non-empty list, e.g. ['muse-q6'], ['muse-q8'], ['hauhau-q5'], or ['9b-q6'].")
     for key in profiles:
         if key not in PROFILES:
             raise ValueError(f"Unknown profile {key!r}. Choose from: {', '.join(PROFILES)}")

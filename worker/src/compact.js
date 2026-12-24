@@ -92,7 +92,7 @@ function budgetFor(env) {
 }
 
 /** Consolidate existing durable memory into a tighter, deduplicated ledger on memory_limit. */
-export async function consolidateDurableMemory({ memory, memoryLimit, numCtx, numBatch, inferenceTransport, env, registered, requestBudget, signal, onStatus = async () => {}, operation = "compact" }) {
+export async function consolidateDurableMemory({ memory, memoryLimit, numCtx, numBatch, modelFamily = "qwen35", inferenceTransport, env, registered, requestBudget, signal, onStatus = async () => {}, operation = "compact" }) {
   if (signal?.aborted) throw signal.reason;
   if (!memory || memory.length <= 1) return null;
   const targetLimit = Math.max(
@@ -113,20 +113,28 @@ export async function consolidateDurableMemory({ memory, memoryLimit, numCtx, nu
         { role: "user", content: "Consolidate into a compact non-redundant JSON object keeping every active constraint, identifier, decision, correction and unfinished task." },
       ];
       let answer = "", final = null, receivedOutput = false;
+      const isGlimmer = modelFamily === "muse-glimmer";
       for await (const part of streamChat({
         target: registered.target,
         cloudProvider: registered?.cloudProvider ?? null,
         inferenceTransport,
         requestBudget,
         reloadTarget: async () => registered?.cloudProvider ? registered.target : ((await readTarget(env.DB))?.target ?? null),
-        path: "/api/generate",
-        transform: thinkSplitter({ thinking: false }),
-        body: {
-          model: settings(env).model,
-          prompt: continuationPrompt({ system: CONSOLIDATION_MEMORY_INSTRUCTION, messages, partial: {}, think: false }),
-          format: COMPACTION_MEMORY_SCHEMA, raw: true, think: false, stream: true, truncate: false, shift: false, keep_alive: -1,
-          options: { num_ctx: numCtx, num_predict: SUMMARY_TOKENS, temperature: 0.1, ...(numBatch !== 512 ? { num_batch: numBatch } : {}) },
-        },
+        path: isGlimmer ? "/api/chat" : "/api/generate",
+        transform: isGlimmer ? null : thinkSplitter({ thinking: false }),
+        body: isGlimmer
+          ? {
+            model: settings(env).model,
+            messages: [{ role: "system", content: CONSOLIDATION_MEMORY_INSTRUCTION }, ...messages],
+            format: COMPACTION_MEMORY_SCHEMA, think: "low", stream: true, truncate: false, shift: false, keep_alive: -1,
+            options: { num_ctx: numCtx, num_predict: SUMMARY_TOKENS, temperature: 0.1, top_k: 64, ...(numBatch !== 512 ? { num_batch: numBatch } : {}) },
+          }
+          : {
+            model: settings(env).model,
+            prompt: continuationPrompt({ system: CONSOLIDATION_MEMORY_INSTRUCTION, messages, partial: {}, think: false }),
+            format: COMPACTION_MEMORY_SCHEMA, raw: true, think: false, stream: true, truncate: false, shift: false, keep_alive: -1,
+            options: { num_ctx: numCtx, num_predict: SUMMARY_TOKENS, temperature: 0.1, ...(numBatch !== 512 ? { num_batch: numBatch } : {}) },
+          },
         signal, timing: streamTiming(settings(env).timingScale),
         onStatus: (status) => onStatus(withTransportProgress(progress, status)),
       })) {
@@ -152,7 +160,8 @@ export async function consolidateDurableMemory({ memory, memoryLimit, numCtx, nu
 export async function compactChatMemory({ env, chat, registered, transcript, checkpoint, prefix, signal, onStatus = async()=>{}, requestBudget = budgetFor(env) }) {
   const abort = { signal };
   const send = onStatus;
-  const { numCtx, numBatch, inferenceTransport } = serverInfo(env, registered);
+  const { numCtx, numBatch, modelFamily, inferenceTransport } = serverInfo(env, registered);
+  const isGlimmer = modelFamily === "muse-glimmer";
   const memoryLimit = Math.min(240000, Math.max(4000, Math.floor((numCtx - SUMMARY_TOKENS - 2048) * 0.9)));
   const maxChars = Math.min(96000, Math.max(0, (numCtx - SUMMARY_TOKENS - 1024) * 3 - memoryLimit - INSTRUCTION.length - 256));
   const chunks = compactChunks(prefix, maxChars);
@@ -176,9 +185,11 @@ export async function compactChatMemory({ env, chat, registered, transcript, che
       requestBudget,
       reloadTarget: async () => registered?.cloudProvider ? registered.target : ((await readTarget(env.DB))?.target ?? null),
       // A closed thinking prefix works even when the model's chat template ignores think:false.
-      path: "/api/generate",
-      transform: thinkSplitter({ thinking: false }),
-      body: { model: settings(env).model, prompt: continuationPrompt({ system: INSTRUCTION, messages, partial: {}, think: false }), format: COMPACTION_MEMORY_SCHEMA, raw: true, think: false, stream: true, truncate: false, shift: false, keep_alive: -1, options: { num_ctx: numCtx, num_predict: SUMMARY_TOKENS, temperature: 0.1, ...(numBatch !== 512 ? { num_batch: numBatch } : {}) } },
+      path: isGlimmer ? "/api/chat" : "/api/generate",
+      transform: isGlimmer ? null : thinkSplitter({ thinking: false }),
+      body: isGlimmer
+        ? { model: settings(env).model, messages: [{ role: "system", content: INSTRUCTION }, ...messages], format: COMPACTION_MEMORY_SCHEMA, think: "low", stream: true, truncate: false, shift: false, keep_alive: -1, options: { num_ctx: numCtx, num_predict: SUMMARY_TOKENS, temperature: 0.1, top_k: 64, ...(numBatch !== 512 ? { num_batch: numBatch } : {}) } }
+        : { model: settings(env).model, prompt: continuationPrompt({ system: INSTRUCTION, messages, partial: {}, think: false }), format: COMPACTION_MEMORY_SCHEMA, raw: true, think: false, stream: true, truncate: false, shift: false, keep_alive: -1, options: { num_ctx: numCtx, num_predict: SUMMARY_TOKENS, temperature: 0.1, ...(numBatch !== 512 ? { num_batch: numBatch } : {}) } },
       signal: abort.signal, timing: streamTiming(settings(env).timingScale),
       onStatus: (status) => send(withTransportProgress(progress,status)),
       })) {
@@ -223,7 +234,7 @@ export async function compactChatMemory({ env, chat, registered, transcript, che
     } catch (error) {
       if (error?.code !== "memory_limit" || !memory.trim()) throw error;
       const consolidated = await consolidateDurableMemory({
-        memory, memoryLimit, numCtx, numBatch, inferenceTransport, env, registered,
+        memory, memoryLimit, numCtx, numBatch, modelFamily, inferenceTransport, env, registered,
         requestBudget, signal: abort.signal, onStatus: send, operation: "compact",
       });
       if (!consolidated) throw error;

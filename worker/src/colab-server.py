@@ -18,6 +18,115 @@ DEFAULT_CACHE_DIR = "/content/drive/MyDrive/heretic-qwen-cache"
 
 # Pinned model profiles matching the Colab CPU cache builder (colab-cache-builder.py).
 PROFILES = {
+    "muse-q8": {
+        "label": "AtomicChat Muse Glimmer 1.5 30B Q8_0",
+        "display_name": "Muse Glimmer 1.5 30B Uncensored",
+        "author": "AtomicChat",
+        "model_size": "30B",
+        "family": "muse-glimmer",
+        "gated": False,
+        "has_projector": True,
+        "allow_host_engram": False,
+        "min_vram_gib": 36,
+        "min_ollama_version": "0.40.25",
+        "repo": "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+        "revision": "e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2",
+        "quant": "Q8_0",
+        "batch_size": 512,
+        "contexts": [262144, 196608, 163840, 131072, 98304, 81920, 65536, 49152, 32768],
+        "default_context": 262144,
+        "files": [
+            ("Muse-Glimmer-1.5-30B-Uncensored-Q8_0.gguf", "804a11de4dda3d941ff43a3e3fb279288d0d5cf27a92a1e0624ec807b3dd20d7", 29612982752),
+            ("mmproj-Muse-Glimmer-1.5-30B-Uncensored-BF16.gguf", "96ae317bb6741636efe642451abe709c223b6d435977b0ba3134e0483ad2f057", 3852786720),
+        ],
+    },
+    "muse-q6": {
+        "label": "AtomicChat Muse Glimmer 1.5 30B Q6_K",
+        "display_name": "Muse Glimmer 1.5 30B Uncensored",
+        "author": "AtomicChat",
+        "model_size": "30B",
+        "family": "muse-glimmer",
+        "gated": False,
+        "has_projector": True,
+        "allow_host_engram": False,
+        "min_vram_gib": 28,
+        "min_ollama_version": "0.40.25",
+        "repo": "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+        "revision": "e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2",
+        "quant": "Q6_K",
+        "batch_size": 256,
+        "contexts": [262144, 196608, 163840, 131072, 98304, 81920, 65536, 49152, 32768],
+        "default_context": 262144,
+        "files": [
+            ("Muse-Glimmer-1.5-30B-Uncensored-Q6_K.gguf", "090ef24490baf0a13ce916e9e9f0144fe0bd451981b9f0e3cb3a27e76b498ef4", 22867239904),
+            ("mmproj-Muse-Glimmer-1.5-30B-Uncensored-BF16.gguf", "96ae317bb6741636efe642451abe709c223b6d435977b0ba3134e0483ad2f057", 3852786720),
+        ],
+    },
+    "muse-q5": {
+        "label": "AtomicChat Muse Glimmer 1.5 30B Q5_K_M",
+        "display_name": "Muse Glimmer 1.5 30B Uncensored",
+        "author": "AtomicChat",
+        "model_size": "30B",
+        "family": "muse-glimmer",
+        "gated": False,
+        "has_projector": True,
+        "allow_host_engram": False,
+        "min_vram_gib": 24,
+        "min_ollama_version": "0.40.25",
+        "repo": "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+        "revision": "e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2",
+        "quant": "Q5_K_M",
+        "batch_size": 256,
+        "contexts": [262144, 196608, 163840, 131072, 98304, 81920, 65536, 49152, 32768],
+        "default_context": 262144,
+        "files": [
+            ("Muse-Glimmer-1.5-30B-Uncensored-Q5_K_M.gguf", "5a2784cd68d257d42f2507a78ca6da02e13106ccd9dd054e3f64fc8d730878a1", 19811400416),
+            ("mmproj-Muse-Glimmer-1.5-30B-Uncensored-BF16.gguf", "96ae317bb6741636efe642451abe709c223b6d435977b0ba3134e0483ad2f057", 3852786720),
+        ],
+    },
+    "muse-iq4": {
+        "label": "AtomicChat Muse Glimmer 1.5 30B IQ4_XS",
+        "display_name": "Muse Glimmer 1.5 30B Uncensored",
+        "author": "AtomicChat",
+        "model_size": "30B",
+        "family": "muse-glimmer",
+        "gated": False,
+        "has_projector": True,
+        "allow_host_engram": False,
+        "min_vram_gib": 19,
+        "min_ollama_version": "0.40.25",
+        "repo": "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+        "revision": "e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2",
+        "quant": "IQ4_XS",
+        "batch_size": 256,
+        "contexts": [131072, 98304, 81920, 65536, 49152, 32768, 24576, 16384],
+        "default_context": 131072,
+        "files": [
+            ("Muse-Glimmer-1.5-30B-Uncensored-IQ4_XS.gguf", "be1dfc821e7e89b16e372dff19dd22302385d3dde77ecf9c0e4290695734f9c7", 15218454464),
+            ("mmproj-Muse-Glimmer-1.5-30B-Uncensored-BF16.gguf", "96ae317bb6741636efe642451abe709c223b6d435977b0ba3134e0483ad2f057", 3852786720),
+        ],
+    },
+    "muse-rco": {
+        "label": "AtomicChat Muse Glimmer 1.5 30B RCO IQ3_S",
+        "display_name": "Muse Glimmer 1.5 30B Uncensored",
+        "author": "AtomicChat",
+        "model_size": "30B",
+        "family": "muse-glimmer",
+        "gated": False,
+        "has_projector": False,
+        "allow_host_engram": False,
+        "min_vram_gib": 12,
+        "min_ollama_version": "0.40.25",
+        "repo": "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+        "revision": "e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2",
+        "quant": "IQ3_S_RCO",
+        "batch_size": 128,
+        "contexts": [65536, 49152, 32768, 24576, 16384, 8192],
+        "default_context": 32768,
+        "files": [
+            ("Muse-Glimmer-1.5-30B-Uncensored-RCO-10650M-IQ3_S_RCO.gguf", "4f6695bf45e374ca2115ba8c8c2989314474f6d72f16bd2af273a53f2ddf69f8", 10649952448),
+        ],
+    },
     "hauhau-q8": {
         "label": "HauhauCS Qwen4 35B-A3B Balanced Q8_K_P",
         "display_name": "Qwen4 35B-A3B Uncensored Balanced",
@@ -331,7 +440,7 @@ PROFILES = {
 }
 
 config = {
-    "PROFILE": "auto",  # "auto" | "hauhau-q8" | "hauhau-q6" | "hauhau-q5" | "hauhau-q4" | "openuncensored-q8" | "openuncensored-q6" | "orcarouter-31g" | "orcarouter-33g" | "9b-q6" | "27b-q4" | "27b-q5"
+    "PROFILE": "auto",  # "auto" | "muse-q8" | "muse-q6" | "muse-q5" | "muse-iq4" | "muse-rco" | "hauhau-q8" | "hauhau-q6" | "hauhau-q5" | "hauhau-q4" | "openuncensored-q8" | "openuncensored-q6" | "orcarouter-31g" | "orcarouter-33g" | "9b-q6" | "27b-q4" | "27b-q5"
     "CONTEXT": None,  # None uses the selected profile's GPU-appropriate default max (up to 262144 on A100/G4)
     "MODEL_DIR": "/content/ollama-models",
     "USE_DRIVE_CACHE": True,
@@ -448,14 +557,14 @@ def select_profile(machine, requested="auto", max_context=None):
 
     if requested == "auto":
         if available_gib >= 55:
-            key = "hauhau-q8"
+            key = "muse-q8"
             auto_max_ctx = 262144
         elif available_gib >= 30:
-            key = "hauhau-q5"
+            key = "muse-q6"
             auto_max_ctx = 262144
         elif available_gib >= 20.5:
-            key = "27b-q4"
-            auto_max_ctx = 65536
+            key = "muse-iq4"
+            auto_max_ctx = 131072
         elif available_gib >= 10:
             key = "9b-q6"
             auto_max_ctx = 32768
@@ -463,7 +572,7 @@ def select_profile(machine, requested="auto", max_context=None):
             raise RuntimeError(f"Only {available_gib:.1f} GiB GPU memory is free. Select a Colab GPU with at least 12 GiB VRAM (G4, A100, L4, or T4).")
     else:
         key = requested
-        auto_max_ctx = 262144 if key in ("hauhau-q8", "hauhau-q6", "hauhau-q5", "hauhau-q4", "openuncensored-q8", "openuncensored-q6", "orcarouter-31g", "orcarouter-33g", "qwen4-q6", "qwen4-q4") and available_gib >= 30 else PROFILES[key]["default_context"]
+        auto_max_ctx = 262144 if key in ("muse-q8", "muse-q6", "muse-q5", "hauhau-q8", "hauhau-q6", "hauhau-q5", "hauhau-q4", "openuncensored-q8", "openuncensored-q6", "orcarouter-31g", "orcarouter-33g", "qwen4-q6", "qwen4-q4") and available_gib >= 30 else PROFILES[key]["default_context"]
 
     profile = PROFILES[key]
     if profile.get("allow_host_engram"):
@@ -783,6 +892,20 @@ def make_switch_handler(runtime, machine, base_download, base_signed, initial_pr
                 if tok:
                     runtime["HF_TOKEN"] = tok
             bind_profile_helpers(runtime, target, base_download, base_signed)
+            min_ver = target.get("min_ollama_version")
+            if min_ver:
+                try:
+                    cur_info = runtime["http"]("GET", runtime["OLLAMA"] + "/api/version", timeout=5)
+                    cur_ver = cur_info.get("version") if isinstance(cur_info, dict) else ""
+                except Exception:
+                    cur_ver = ""
+                if cur_ver and runtime["parse_version"](cur_ver) < runtime["parse_version"](min_ver):
+                    post_status("switching", f"Upgrading Ollama {cur_ver} -> {min_ver}…", 2, target["key"])
+                    runtime["log"](f"Upgrading Ollama live for {target['key']}: {cur_ver} -> >= {min_ver}")
+                    subprocess.run(["pkill", "-f", "ollama serve"], capture_output=True, timeout=10)
+                    time.sleep(1)
+                    runtime["install"](None, os.path.join(os.path.dirname(models), "heretic-runtime"))
+                    runtime["start_ollama"](models)
             context, vision, quant = _load_profile_into_ollama(runtime, target, models, lambda st, dt, pct=None: post_status(st, dt, pct, target["key"]))
             active_profile[0] = target
             runtime["log"](f"Hot-switch complete: {target['label']} at {context:,} ctx, vision {'on' if vision else 'off'}")

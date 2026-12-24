@@ -54,6 +54,11 @@ QWEN4_DEFAULT_PARAMS = {
     "top_k": 20,
     "top_p": 0.95,
 }
+MUSE_GLIMMER_DEFAULT_PARAMS = {
+    "temperature": 1,
+    "top_k": 64,
+    "top_p": 0.95,
+}
 REPO = "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF"
 MODEL = "qwen3.8-hauhau"
 OLLAMA = "http://127.0.0.1:11434"
@@ -519,6 +524,29 @@ def install_manifest(models, files, quant):
             "architecture": "amd64",
             "os": "linux",
         }
+    elif MODEL_FAMILY == "muse-glimmer":
+        params_raw = json.dumps(MUSE_GLIMMER_DEFAULT_PARAMS, separators=(",", ":")).encode()
+        params_sha = hashlib.sha256(params_raw).hexdigest()
+        with open(os.path.join(models, "blobs", f"sha256-{params_sha}"), "wb") as f:
+            f.write(params_raw)
+        layers.append({"mediaType": "application/vnd.ollama.image.params", "digest": f"sha256:{params_sha}", "size": len(params_raw)})
+        diff_ids.append(f"sha256:{params_sha}")
+        caps = ["completion", "tools", "thinking"]
+        if projector is not None:
+            caps.insert(1, "vision")
+        config = {
+            "model_format": "gguf",
+            "model_family": "muse-glimmer",
+            "model_families": ["muse-glimmer"],
+            "model_type": "27.9B",
+            "file_type": quant,
+            "renderer": "glimmer-1.5",
+            "parser": "glimmer",
+            "requires": MIN_OLLAMA_VERSION or "0.40.25",
+            "capabilities": caps,
+            "architecture": "amd64",
+            "os": "linux",
+        }
     else:
         try:
             manifest = http(
@@ -671,11 +699,11 @@ def sees_pictures(context):
             {
                 "model": MODEL,
                 "stream": False,
-                "think": False,
+                "think": "low" if MODEL_FAMILY == "muse-glimmer" else False,
                 "keep_alive": -1,
                 "shift": False,
                 "messages": [{"role": "user", "content": "What colour fills this picture? Answer with one word.", "images": [base64.b64encode(red_square_png()).decode()]}],
-                "options": {"num_ctx": context, "num_batch": BATCH_SIZE, "num_predict": 16, "temperature": 0},
+                "options": {"num_ctx": context, "num_batch": BATCH_SIZE, "num_predict": 512 if MODEL_FAMILY == "muse-glimmer" else 16, "temperature": 0},
             },
             timeout=600,
         )
@@ -1129,6 +1157,7 @@ def serve(context, vision, quant, url):
             **({"gpu_name": GPU_NAME} if GPU_NAME else {}),
             **({"model_name": MODEL_DISPLAY_NAME} if MODEL_DISPLAY_NAME else {}),
             **({"model_author": MODEL_AUTHOR} if MODEL_AUTHOR else {}),
+            **({"model_family": MODEL_FAMILY} if MODEL_FAMILY else {}),
             "num_ctx": context,
             "num_batch": BATCH_SIZE,
             **({"profile_id": PROFILE_ID} if PROFILE_ID else {}),

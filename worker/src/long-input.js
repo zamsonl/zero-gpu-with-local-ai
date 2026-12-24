@@ -189,7 +189,11 @@ async function scanSection({ env, source, text, profile, registered, abort, send
     const messages = [{ role: "user", content: `${source.notes ? `<previous_memory>\n${source.notes}\n</previous_memory>\n\n` : ""}<conversation_source>\n${longInputChunk(text, range, source.user_message_id)}\n</conversation_source>` }];
     let answer = "", final = null;
     try {
-      for await (const part of modelParts({ env, profile, registered, abort, budget, send, progress, body: { model: settings(env).model, prompt: continuationPrompt({ system: EXTRACT_INSTRUCTION, messages, partial: {}, think: false }), raw: true, format: COMPACTION_MEMORY_SCHEMA, think: false, stream: true, truncate: false, shift: false, keep_alive: -1, options: { num_ctx: profile.numCtx, num_predict: EXTRACT_TOKENS, temperature: 0.1, num_batch: profile.numBatch } } })) {
+      const isGlimmer = profile.modelFamily === "muse-glimmer";
+      const scanBody = isGlimmer
+        ? { model: settings(env).model, messages: [{ role: "system", content: EXTRACT_INSTRUCTION }, ...messages], format: COMPACTION_MEMORY_SCHEMA, think: "low", stream: true, truncate: false, shift: false, keep_alive: -1, options: { num_ctx: profile.numCtx, num_predict: EXTRACT_TOKENS, temperature: 0.1, top_k: 64, num_batch: profile.numBatch } }
+        : { model: settings(env).model, prompt: continuationPrompt({ system: EXTRACT_INSTRUCTION, messages, partial: {}, think: false }), raw: true, format: COMPACTION_MEMORY_SCHEMA, think: false, stream: true, truncate: false, shift: false, keep_alive: -1, options: { num_ctx: profile.numCtx, num_predict: EXTRACT_TOKENS, temperature: 0.1, num_batch: profile.numBatch } };
+      for await (const part of modelParts({ env, profile, registered, abort, budget, send, progress, path: isGlimmer ? "/api/chat" : "/api/generate", body: scanBody })) {
         answer += part.message?.content ?? "";
         if (answer.length > 18000) break;
         if (part.done) final = part;
@@ -213,6 +217,7 @@ async function scanSection({ env, source, text, profile, registered, abort, send
         consolidatedOnce = true;
         const consolidated = await consolidateDurableMemory({
           memory: source.notes, memoryLimit, numCtx: profile.numCtx, numBatch: profile.numBatch,
+          modelFamily: profile.modelFamily,
           inferenceTransport: profile.inferenceTransport, env, registered,
           requestBudget: budget, signal: abort.signal, onStatus: send, operation: "long_input",
         });
@@ -244,7 +249,11 @@ async function answerSource({ env, source, text, chat, profile, registered, abor
   await send(progress);
   const instructions = [preferences.system_prompt, "Answer the user's saved long input using the source-attributed reading notes. The original source remains available through its full-input link. Preserve exact requirements and later corrections, and acknowledge uncertainty rather than inventing omitted details."].filter(Boolean).join("\n\n");
   let answer = "", thinking = "", final = null;
-  for await (const part of modelParts({ env, profile, registered, abort, budget: budgetFor(env), send, progress, thinking: think !== false, body: { model: settings(env).model, prompt: continuationPrompt({ system: instructions, messages: plan.messages, partial: {}, think }), raw: true, think, stream: true, truncate: false, shift: false, keep_alive: -1, options: { ...plan.options, num_predict: 4096, num_batch: profile.numBatch } } })) {
+  const isGlimmer = profile.modelFamily === "muse-glimmer";
+  const answerBody = isGlimmer
+    ? { model: settings(env).model, messages: [{ role: "system", content: instructions }, ...plan.messages], think, stream: true, truncate: false, shift: false, keep_alive: -1, options: { ...plan.options, top_k: 64, num_predict: 4096, num_batch: profile.numBatch } }
+    : { model: settings(env).model, prompt: continuationPrompt({ system: instructions, messages: plan.messages, partial: {}, think }), raw: true, think, stream: true, truncate: false, shift: false, keep_alive: -1, options: { ...plan.options, num_predict: 4096, num_batch: profile.numBatch } };
+  for await (const part of modelParts({ env, profile, registered, abort, budget: budgetFor(env), send, progress, path: isGlimmer ? "/api/chat" : "/api/generate", thinking: think !== false, body: answerBody })) {
     const text = part.message?.content ?? "";
     answer += text;
     const thought = part.message?.thinking ?? "";
@@ -271,10 +280,11 @@ async function answerSource({ env, source, text, chat, profile, registered, abor
   return source;
 }
 
-async function* modelParts({ env, profile, registered, abort, budget, send, body, progress, thinking = false }) {
+async function* modelParts({ env, profile, registered, abort, budget, send, body, progress, thinking = false, path = "/api/generate" }) {
   const base=progress??phaseStatus('long_input',body.format?'reading':'preparing_answer');
   let outputPhase=null;
-  for await(const part of streamChat({ target: registered.target, cloudProvider: profile.cloudProvider ?? registered?.cloudProvider ?? null, inferenceTransport: profile.inferenceTransport, requestBudget: budget, reloadTarget: async () => registered?.cloudProvider ? registered.target : ((await readTarget(env.DB))?.target ?? null), path: "/api/generate", transform: thinkSplitter({ thinking }), body, signal: abort.signal, timing: streamTiming(settings(env).timingScale), onStatus: status => send(withTransportProgress(base,status)) })){
+  const transform = path === "/api/chat" ? null : thinkSplitter({ thinking, modelFamily: profile.modelFamily });
+  for await(const part of streamChat({ target: registered.target, cloudProvider: profile.cloudProvider ?? registered?.cloudProvider ?? null, inferenceTransport: profile.inferenceTransport, requestBudget: budget, reloadTarget: async () => registered?.cloudProvider ? registered.target : ((await readTarget(env.DB))?.target ?? null), path, transform, body, signal: abort.signal, timing: streamTiming(settings(env).timingScale), onStatus: status => send(withTransportProgress(base,status)) })){
     const next=part.message?.thinking?phaseStatus('long_input','thinking'):part.message?.content?(body.format?base:phaseStatus('long_input','answering')):null;
     if(next&&next.phase!==outputPhase){outputPhase=next.phase;await send(next);}
     yield part;

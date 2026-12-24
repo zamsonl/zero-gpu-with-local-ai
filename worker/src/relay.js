@@ -41,6 +41,7 @@ import {
   validInferenceTransport,
   validJobLegSeconds,
   validModelAuthor,
+  validModelFamily,
   validModelName,
   validModelSize,
   validProfileId,
@@ -139,6 +140,7 @@ async function register(request, env, config) {
     gpu_name,
     model_name,
     model_author,
+    model_family,
     web_key,
   } = fields;
   if (typeof target !== "string" || !config.targetPattern.test(target)) return text("bad target\n", 400);
@@ -151,6 +153,7 @@ async function register(request, env, config) {
   if (gpu_name != null && !validGpuName(gpu_name)) return text("bad gpu_name\n", 400);
   if (model_name != null && !validModelName(model_name)) return text("bad model_name\n", 400);
   if (model_author != null && !validModelAuthor(model_author)) return text("bad model_author\n", 400);
+  if (model_family != null && !validModelFamily(model_family)) return text("bad model_family\n", 400);
   if (quant != null && !(typeof quant === "string" && QUANT.test(quant))) return text("bad quant\n", 400);
   if (control != null && typeof control !== "boolean") return text("bad control\n", 400);
   if (mode != null && mode !== "chat" && mode !== "images") return text("bad mode\n", 400);
@@ -182,6 +185,7 @@ async function register(request, env, config) {
     gpu_name,
     model_name,
     model_author,
+    model_family,
     web_key,
   });
   if (mode === "images") {

@@ -41,7 +41,7 @@ export async function turn({ env, ctx, request, params }) {
     throw new HttpError(409, "image_mode", "The GPUs are making pictures right now. Switch back to chat first.");
   }
   // The active backend (Colab server or Cloud API model) decides context size and vision support.
-  const { numCtx, vision, numBatch, inferenceTransport, cloudProvider } = serverInfo(env, registered);
+  const { numCtx, vision, numBatch, modelFamily, inferenceTransport, cloudProvider } = serverInfo(env, registered);
   if (!vision && input.attachments.some(isImage)) {
     throw new HttpError(409, "no_vision", resolved.backend === "cloud"
       ? "The selected Cloud API model does not support images. Switch to a vision-capable model."
@@ -90,7 +90,7 @@ export async function turn({ env, ctx, request, params }) {
       target: registered.target,
       cloudProvider,
       inferenceTransport,
-      body: chatRequestBody({ model: config.model, numCtx, numBatch, messages, think: input.think, preferences }),
+      body: chatRequestBody({ model: config.model, numCtx, numBatch, modelFamily, messages, think: input.think, preferences }),
       requestContext: plan.context,
       timingScale: config.timingScale,
       signal: request.signal,

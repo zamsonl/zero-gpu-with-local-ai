@@ -13,6 +13,8 @@ export const validGpuName = (value) => typeof value === "string" && value.trim()
 export const validModelName = (value) => typeof value === "string" && value.trim().length >= 1 && value.trim().length <= 80 && /^[A-Za-z0-9 ._()+/-]+$/.test(value.trim());
 export const validModelAuthor = (value) => typeof value === "string" && value.trim().length >= 1 && value.trim().length <= 64 && /^[A-Za-z0-9._-]+$/.test(value.trim());
 export const HOSTS = ["colab"];
+export const MODEL_FAMILIES = ["qwen35", "qwen4exp", "muse-glimmer"];
+export const validModelFamily = (value) => typeof value === "string" && MODEL_FAMILIES.includes(value);
 export const validBatch = (value) => Number.isInteger(value) && value >= 32 && value <= 2048;
 export const validProfileId = (value) => typeof value === "string" && /^[A-Za-z0-9_.:-]{1,200}$/.test(value);
 export const validInferenceTransport = (value) => value === "jobs-v1";
@@ -27,7 +29,7 @@ export async function readTarget(db) {
   return row ? JSON.parse(row.v) : null;
 }
 
-export async function writeTarget(db, { target, host, num_ctx, vision, quant, control, num_batch, profile_id, profile_key, gpu_vram_gib, inference_transport, job_max_leg_seconds, job_control, control_key, model_size, gpu_name, model_name, model_author, thinking, web_key }) {
+export async function writeTarget(db, { target, host, num_ctx, vision, quant, control, num_batch, profile_id, profile_key, gpu_vram_gib, model_family, inference_transport, job_max_leg_seconds, job_control, control_key, model_size, gpu_name, model_name, model_author, thinking, web_key }) {
   const value = {
     target,
     at: nowIso(),
@@ -36,6 +38,7 @@ export async function writeTarget(db, { target, host, num_ctx, vision, quant, co
     ...(validGpuName(gpu_name) ? { gpu_name: gpu_name.trim() } : {}),
     ...(validModelName(model_name) ? { model_name: model_name.trim() } : {}),
     ...(validModelAuthor(model_author) ? { model_author: model_author.trim() } : {}),
+    ...(validModelFamily(model_family) ? { model_family } : {}),
     ...(num_ctx ? { num_ctx } : {}),
     ...(vision ? { vision: true } : {}),
     ...(quant ? { quant } : {}),
@@ -78,6 +81,7 @@ export function serverInfo(env, registered) {
     gpuName: validGpuName(registered?.gpu_name) ? registered.gpu_name.trim() : null,
     modelName: validModelName(registered?.model_name) ? registered.model_name.trim() : null,
     modelAuthor: validModelAuthor(registered?.model_author) ? registered.model_author.trim() : null,
+    modelFamily: validModelFamily(registered?.model_family) ? registered.model_family : "qwen35",
     numCtx: registered?.num_ctx ?? config.numCtx,
     vision: registered?.vision === true,
     quant: registered?.quant ?? null,

@@ -77,7 +77,7 @@ async function generate(writable, { db, lock, chat, userMessage, target, body, t
       preparedProgress=phaseStatus('generation','preparing',{context:requestContext});
       live.update(preparedProgress);
       await events.send(preparedProgress);
-      body=path==='/api/generate'?{...body,prompt:continuationPrompt({system:preferences.system_prompt,messages:plan.messages,partial:promptPartial,think:plannedThink})}:chatRequestBody({model:body.model,numCtx:body.options.num_ctx,numBatch:body.options.num_batch??512,messages:plan.messages,think:plannedThink,preferences});
+      body=path==='/api/generate'?{...body,prompt:continuationPrompt({system:preferences.system_prompt,messages:plan.messages,partial:promptPartial,think:plannedThink,modelFamily:registered?.model_family??'qwen35'})}:chatRequestBody({model:body.model,numCtx:body.options.num_ctx,numBatch:body.options.num_batch??512,messages:plan.messages,think:plannedThink,preferences,modelFamily:registered?.model_family??'qwen35'});
     }
     // The total context/reply reservation stays logical. Each inference window
     // is shorter so unfinished reasoning can be checkpointed before job expiry.

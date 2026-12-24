@@ -21,6 +21,7 @@ function shortButtonLabel(status, catalog) {
   if (selected === "auto") {
     if (status?.model_name && status?.quant) {
       const q = status.quant;
+      if (status.model_name.includes("Muse Glimmer")) return `Auto · Muse ${q}`;
       if (status.model_name.includes("Qwen4")) return `Auto · Qwen4 ${q}`;
       if (status.model_name.includes("27B")) return `Auto · 27B ${q}`;
       if (status.model_name.includes("9B")) return `Auto · 9B ${q}`;
@@ -29,6 +30,8 @@ function shortButtonLabel(status, catalog) {
   }
   const colab = catalog?.colab_models?.find((m) => m.id === selected);
   if (colab) {
+    if (colab.id === "muse-rco") return "Muse RCO";
+    if (colab.id.startsWith("muse-")) return `Muse ${colab.quant}`;
     if (colab.id.startsWith("hauhau-")) return `Qwen4 ${colab.quant}`;
     if (colab.id.startsWith("openuncensored-")) return `OU Qwen4 ${colab.quant}`;
     if (colab.id.startsWith("orcarouter-")) return `Orca ${colab.quant}`;
