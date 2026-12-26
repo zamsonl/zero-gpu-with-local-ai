@@ -7,7 +7,22 @@ import { h } from "./dom.js";
 import { closePopover, openPopover } from "./popover.js";
 import { toast } from "./toast.js";
 
-function shortButtonLabel(status, catalog) {
+const KNOWN_COLAB_LABELS = Object.freeze({
+  "muse-q8": "Muse Q8_0",
+  "muse-q6": "Muse Q6_K",
+  "muse-q5": "Muse Q5_K_M",
+  "muse-iq4": "Muse IQ4_XS",
+  "muse-rco": "Muse RCO",
+  "hauhau-q8": "Qwen4 Q8_K_P",
+  "hauhau-q6": "Qwen4 Q6_K",
+  "hauhau-q5": "Qwen4 Q5_K_P",
+  "hauhau-q4": "Qwen4 Q4_K_M",
+  "orcarouter-31g": "Orca Mix-31G",
+  "27b-q4": "27B Q4_K_M",
+  "9b-q6": "9B Q6_K",
+});
+
+export function shortButtonLabel(status, catalog) {
   const sw = status?.model_switch;
   if (sw && (sw.state === "requested" || sw.state === "switching")) {
     return sw.percent != null ? `Switching ${sw.percent}%` : "Switching…";
@@ -37,6 +52,12 @@ function shortButtonLabel(status, catalog) {
     if (colab.id.startsWith("openuncensored-")) return `OU Qwen4 ${colab.quant}`;
     if (colab.id.startsWith("orcarouter-")) return `Orca ${colab.quant}`;
     return `${colab.model_size} ${colab.quant}`;
+  }
+  if (KNOWN_COLAB_LABELS[selected]) return KNOWN_COLAB_LABELS[selected];
+  if (typeof selected === "string") {
+    if (selected.startsWith("muse-")) return `Muse ${selected.slice(5).toUpperCase()}`;
+    if (selected.startsWith("hauhau-")) return `Qwen4 ${selected.slice(7).toUpperCase()}`;
+    if (selected.startsWith("orcarouter-")) return `Orca ${selected.slice(11).toUpperCase()}`;
   }
   return selected;
 }

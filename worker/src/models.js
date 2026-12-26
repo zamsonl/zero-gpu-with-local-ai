@@ -2,9 +2,11 @@
 // selection (D1 state k='model_selection'), hot-switch status (k='model_switch'), and runtime
 // resolution for inference endpoints.
 
+import { recordCuCheckin } from "./compute-units.js";
 import { HttpError, badRequest, json, readJsonObject } from "./http.js";
 import { readActiveLock } from "./lock.js";
-import { readState, writeState } from "./server-control.js";
+import { getJson } from "./ollama.js";
+import { freshCheckin, readState, recordIdle, writeState } from "./server-control.js";
 import { readTarget, validProfileId } from "./target.js";
 import { nowIso } from "./util.js";
 
@@ -14,6 +16,8 @@ const SWITCH_STALE_MS = 30 * 60_000;
 const SWITCH_READY_MS = 60_000;
 const SWITCH_STATES = ["requested", "switching", "ready", "failed"];
 const MAX_DETAIL_CHARS = 200;
+const MODEL_PROBE_TIMEOUT_MS = 2_500;
+const REGISTER_FRESH_MS = 90_000;
 
 export const COLAB_MODELS = [
   {
@@ -556,24 +560,35 @@ export function resolveRuntimeTarget(env, registered, selection) {
   };
 }
 
+async function isColabTargetOnline(db, registered) {
+  if (!registered?.target) return false;
+  if (await freshCheckin(db, registered).catch(() => false)) return true;
+  const regAge = Date.now() - Date.parse(registered.at);
+  if (Number.isFinite(regAge) && regAge >= 0 && regAge < REGISTER_FRESH_MS) return true;
+  const version = await getJson(registered.target, "/api/version", MODEL_PROBE_TIMEOUT_MS);
+  return Boolean(version);
+}
+
 /** GET /v1/models: catalog + current selection + active Colab GPU / hot-switch status. */
 export async function getModels({ env }) {
   const [registered, selection] = await Promise.all([
     readTarget(env.DB).catch(() => null),
     readModelSelection(env.DB),
   ]);
-  const modelSwitch = await readModelSwitch(env.DB, registered?.target ?? null);
-  const resolved = resolveRuntimeTarget(env, registered, selection);
+  const online = await isColabTargetOnline(env.DB, registered);
+  const liveReg = online ? registered : null;
+  const modelSwitch = liveReg ? await readModelSwitch(env.DB, liveReg.target) : null;
+  const resolved = resolveRuntimeTarget(env, liveReg, selection);
   return json({
     selected_model: resolved.selectedModel,
     colab_profile: resolved.colabProfile,
     active_backend: resolved.backend,
     active_configured: resolved.configured,
-    active_profile_key: registered?.profile_key ?? null,
-    gpu_name: registered?.gpu_name ?? null,
-    gpu_vram_gib: typeof registered?.gpu_vram_gib === "number" ? registered.gpu_vram_gib : null,
-    colab_online: Boolean(registered),
-    colab_can_switch: Boolean(registered?.control),
+    active_profile_key: liveReg?.profile_key ?? null,
+    gpu_name: liveReg?.gpu_name ?? null,
+    gpu_vram_gib: typeof liveReg?.gpu_vram_gib === "number" ? liveReg.gpu_vram_gib : null,
+    colab_online: online,
+    colab_can_switch: Boolean(liveReg?.control),
     model_switch: modelSwitch,
     cloud_models: publicCloudModels(env),
     colab_models: COLAB_MODELS,
@@ -617,12 +632,15 @@ export async function selectModel({ env, request }) {
   const colabSpec = getColabModel(model);
   if (!colabSpec) throw badRequest("Unknown model.");
 
-  if (registered && model !== "auto" && typeof registered.gpu_vram_gib === "number" && registered.gpu_vram_gib < colabSpec.min_vram_gib) {
+  const online = await isColabTargetOnline(env.DB, registered);
+  const liveReg = online ? registered : null;
+
+  if (liveReg && model !== "auto" && typeof liveReg.gpu_vram_gib === "number" && liveReg.gpu_vram_gib < colabSpec.min_vram_gib) {
     throw new HttpError(
       409,
       "insufficient_vram",
-      `${colabSpec.label} needs at least ${colabSpec.min_vram_gib} GiB VRAM, but the connected GPU has ${registered.gpu_vram_gib.toFixed(1)} GiB free.`,
-      { required_vram_gib: colabSpec.min_vram_gib, gpu_vram_gib: registered.gpu_vram_gib },
+      `${colabSpec.label} needs at least ${colabSpec.min_vram_gib} GiB VRAM, but the connected GPU has ${liveReg.gpu_vram_gib.toFixed(1)} GiB free.`,
+      { required_vram_gib: colabSpec.min_vram_gib, gpu_vram_gib: liveReg.gpu_vram_gib },
     );
   }
 
@@ -631,7 +649,7 @@ export async function selectModel({ env, request }) {
     colab_profile: model,
   });
 
-  if (!registered || !registered.control) {
+  if (!liveReg || !liveReg.control) {
     await clearModelSwitch(env.DB);
     return json({
       ok: true,
@@ -641,7 +659,7 @@ export async function selectModel({ env, request }) {
     });
   }
 
-  if (model !== "auto" && registered.profile_key && registered.profile_key === model) {
+  if (model !== "auto" && liveReg.profile_key && liveReg.profile_key === model) {
     await clearModelSwitch(env.DB);
     return json({
       ok: true,
@@ -653,7 +671,7 @@ export async function selectModel({ env, request }) {
 
   const label = model === "auto" ? "the best model for this GPU" : colabSpec.label;
   await writeModelSwitch(env.DB, {
-    target: registered.target,
+    target: liveReg.target,
     profile: model,
     state: "requested",
     detail: `Queued switch to ${label}…`,
@@ -693,12 +711,16 @@ export async function reportModelSwitch(request, env) {
   if (percent != null && !(Number.isInteger(percent) && percent >= 0 && percent <= 100)) return new Response("bad percent\n", { status: 400 });
   const current = await readTarget(env.DB);
   if (current && current.target !== target) return Response.json({ ok: true, ignored: true });
-  await writeModelSwitch(env.DB, {
-    target,
-    profile,
-    state,
-    detail: cleanDetail(detail),
-    percent: percent ?? null,
-  });
+  await Promise.all([
+    writeModelSwitch(env.DB, {
+      target,
+      profile,
+      state,
+      detail: cleanDetail(detail),
+      percent: percent ?? null,
+    }),
+    current?.target === target ? recordIdle(env.DB, target, 0).catch(() => {}) : null,
+    current?.target === target ? recordCuCheckin(env.DB, { target }).catch(() => {}) : null,
+  ]);
   return Response.json({ ok: true });
 }

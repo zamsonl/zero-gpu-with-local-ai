@@ -25,7 +25,7 @@ import { SessionRail } from "./js/session-rail.js";
 import { ModelPicker } from "./js/model-picker.js";
 import { formatProgressStatus } from "./js/progress-status.js";
 import { brandFor, logoFor } from "./js/brand.js";
-import { liveComputeUnits, openComputeUnitsDialog } from "./js/compute-units-ui.js";
+import { colabServerState, liveComputeUnits, openComputeUnitsDialog } from "./js/compute-units-ui.js";
 
 const NEAR_BOTTOM_PX = 120;
 const RESUME_FOLLOW_PX = 8;
@@ -609,7 +609,7 @@ function syncTopbarStatus(brand = currentBrand()) {
     tone = "neutral";
     text = "Server offline";
   }
-  const cuLive = s?.compute_units ? liveComputeUnits(s.compute_units, s.server, telemetry.receivedAt) : null;
+  const cuLive = s?.compute_units ? liveComputeUnits(s.compute_units, colabServerState(s), telemetry.receivedAt) : null;
   if (cuLive?.configured && cuLive.remainingCu != null && s) {
     text = `${text} · ${cuLive.remainingCu.toFixed(1)} CU`;
   }

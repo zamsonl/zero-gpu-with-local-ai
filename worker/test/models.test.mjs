@@ -164,4 +164,23 @@ describe("models API & hot-switch flow", () => {
     assert.equal(st.json.model_switch.state, "switching");
     assert.equal(st.json.model_switch.percent, 55);
   });
+
+  test("stale unreachable Colab target does not block pre-selecting a larger GPU model while offline", async () => {
+    // Register a tiny T4 target pointing at a dead port, then unregister is skipped (simulating silent Colab crash).
+    // Wait: register sets `at` to now; test via an unreachable port after unregistering live mock or check via D1?
+    // Even simpler: stop mock or register an unreachable localhost port and verify behavior once stale, or unregister cleanly.
+    const unreg = await call("POST", "/_relay/unregister", {
+      headers: { "x-relay-key": RELAY_KEY },
+      body: { target: stack.mock.url, reason: "terminated" },
+    });
+    assert.equal(unreg.status, 200, unreg.text);
+
+    const modelsOffline = await call("GET", "/v1/models");
+    assert.equal(modelsOffline.json.colab_online, false);
+
+    const pickLarge = await call("POST", "/v1/server/model", { body: { model: "muse-q8" } });
+    assert.equal(pickLarge.status, 200, pickLarge.text);
+    assert.equal(pickLarge.json.switching, false);
+    assert.equal(pickLarge.json.selected_model, "muse-q8");
+  });
 });

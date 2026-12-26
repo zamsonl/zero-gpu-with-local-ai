@@ -12,7 +12,7 @@ import {
   recordCuUnregister,
   runTotalSeconds,
 } from "../src/compute-units.js";
-import { liveComputeUnits } from "../public/js/compute-units-ui.js";
+import { colabServerState, liveComputeUnits } from "../public/js/compute-units-ui.js";
 
 function memoryDb() {
   const rows = new Map();
@@ -110,6 +110,49 @@ describe("precision Colab CU lifecycle accounting", () => {
       s = await readComputeUnitsStatus(db, { colabServer: "ready" }, t0 + 3600_000);
       assert.equal(s.active.tier, "l4");
       assert.equal(s.remaining_cu, 92); // 100 - 6 (A100 0.5h) - 2 (L4 0.5h)
+      assert.equal(s.active.session_burned_cu, 8); // 6 CU + 2 CU exact across rate change
+
+      await recordCuUnregister(db, { target: "https://new.trycloudflare.com", run_id: runId, uptime_s: 3600, reason: "requested" }, t0 + 3600_000);
+      const afterStop = await readComputeUnitsStatus(db, { colabServer: "offline" }, t0 + 3600_000);
+      assert.equal(afterStop.history[0].burned_cu, 8);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
+  test("putComputeUnits finalizes silently crashed session instead of calibrating dead offline hours, and getComputeUnits honors freshCheckin", async () => {
+    const db = memoryDb();
+    const env = { DB: db };
+    const t0 = 1_700_000_000_000;
+    const realNow = Date.now;
+    Date.now = () => t0;
+    try {
+      await putComputeUnits({ env, request: jsonReq("PUT", { balance_cu: 100, rates: { a100_40gb: 12 } }) });
+      const target = "https://stale-target.example.invalid";
+      const runId = "deadbeef0123456789abcdef";
+      db.rows.set("target", JSON.stringify({ target, at: new Date(t0).toISOString() }));
+      await recordCuRegister(db, { target, gpu_name: "A100 40GB", run_id: runId, uptime_s: 0 }, t0);
+      await recordCuCheckin(db, { target, run_id: runId, uptime_s: 595 }, t0 + 595_000);
+
+      // 55s after last CU checkin (>35s grace) while server_idle is fresh (within 90s): getComputeUnits stays alive.
+      db.rows.set("server_idle", JSON.stringify({ target, idle_s: 10, at: new Date(t0 + 620_000).toISOString() }));
+      Date.now = () => t0 + 650_000;
+      const duringHiccup = await (await getComputeUnits({ env })).json();
+      assert.equal(duringHiccup.active.is_alive, true);
+
+      // 5 hours later without unregistering (`target` still in D1!): user syncs balance to 98.00 CU (2.00 CU used over ~600s).
+      Date.now = () => t0 + 5 * 3600_000;
+      const synced = await (await putComputeUnits({
+        env,
+        request: jsonReq("PUT", { balance_cu: 98, auto_calibrate: true }),
+      })).json();
+      assert.equal(synced.active, null);
+      assert.equal(synced.history.length, 1);
+      assert.equal(synced.history[0].reason, "disconnected");
+      assert.equal(synced.history[0].duration_s, 600);
+      assert.equal(synced.calibrated.available, true);
+      assert.equal(synced.calibrated.elapsed_s, 600);
+      assert.equal(synced.calibrated.measured_rate, 12);
     } finally {
       Date.now = realNow;
     }
@@ -221,8 +264,8 @@ describe("precision Colab CU lifecycle accounting", () => {
     Date.now = () => t0;
     try {
       await putComputeUnits({ env, request: jsonReq("PUT", { balance_cu: 50, plan_total_cu: 100 }) });
-      await recordCuRegister(db, { target: "https://topup.trycloudflare.com", gpu_name: "A100 40GB", uptime_s: 0 }, t0);
-      await recordCuUnregister(db, { target: "https://topup.trycloudflare.com", uptime_s: 3600, reason: "idle" }, t0 + 3600_000);
+      await recordCuRegister(db, { target: "https://topup.example.invalid", gpu_name: "A100 40GB", uptime_s: 0 }, t0);
+      await recordCuUnregister(db, { target: "https://topup.example.invalid", uptime_s: 3600, reason: "idle" }, t0 + 3600_000);
       Date.now = () => t0 + 3600_000;
       const afterTopup = await (await putComputeUnits({ env, request: jsonReq("PUT", { add_cu: 100 }) })).json();
       assert.equal(afterTopup.anchor.balance_cu, 150);
@@ -274,5 +317,9 @@ describe("client-side liveComputeUnits interpolation", () => {
     const offline = liveComputeUnits({ ...cu, active: { ...cu.active, is_alive: false } }, "offline", 1000, 31_000);
     assert.equal(offline.isLive, false);
     assert.equal(offline.remainingCu, 50);
+
+    assert.equal(colabServerState({ server: "ready", colab_server: "offline" }), "offline");
+    assert.equal(colabServerState({ server: "unregistered", colab_server: "ready" }), "ready");
+    assert.equal(colabServerState({ server: "ready" }), "ready");
   });
 });

@@ -8,6 +8,8 @@
 // each GPU tier's real CU/hr burn rate when the owner syncs their balance from Colab.
 
 import { badRequest, json, readJsonObject } from "./http.js";
+import { getJson } from "./ollama.js";
+import { freshCheckin } from "./server-control.js";
 import { readTarget } from "./target.js";
 import { nowIso } from "./util.js";
 
@@ -130,6 +132,7 @@ function normalizeLedger(raw) {
         last_seen_ms: Number.isFinite(raw.active.last_seen_ms) ? raw.active.last_seen_ms : raw.active.started_ms,
         max_uptime_s: Number.isFinite(raw.active.max_uptime_s) && raw.active.max_uptime_s >= 0 ? raw.active.max_uptime_s : 0,
         settled_s: Number.isFinite(raw.active.settled_s) && raw.active.settled_s >= 0 ? raw.active.settled_s : 0,
+        settled_burned_cu: Number.isFinite(raw.active.settled_burned_cu) && raw.active.settled_burned_cu >= 0 ? raw.active.settled_burned_cu : 0,
         rate_cu_per_hr: Number.isFinite(raw.active.rate_cu_per_hr) && raw.active.rate_cu_per_hr > 0
           ? raw.active.rate_cu_per_hr
           : (rates[raw.active.tier] ?? rates.other),
@@ -202,6 +205,7 @@ function settleActivePartial(ledger, isAlive, nowMs) {
     const burned = (unsettledS / 3600) * active.rate_cu_per_hr;
     if (ledger.configured) ledger.balance_cu = Math.max(0, ledger.balance_cu - burned);
     addAnchorSeconds(ledger, active.tier, unsettledS);
+    active.settled_burned_cu = round4((active.settled_burned_cu || 0) + burned);
     active.settled_s = totalS;
   }
   return totalS;
@@ -214,6 +218,7 @@ function finalizeActive(ledger, { reason = "stopped", isAlive = false, explicitU
   const totalS = validUptimeSeconds(explicitUptimeS) ? Math.max(explicitUptimeS, active.max_uptime_s || 0) : baseTotal;
   const unsettledS = Math.max(0, totalS - (active.settled_s || 0));
   const unsettledBurned = (unsettledS / 3600) * active.rate_cu_per_hr;
+  const totalBurned = (active.settled_burned_cu || 0) + unsettledBurned;
   if (ledger.configured && unsettledBurned > 0) {
     ledger.balance_cu = Math.max(0, ledger.balance_cu - unsettledBurned);
   }
@@ -228,7 +233,7 @@ function finalizeActive(ledger, { reason = "stopped", isAlive = false, explicitU
     ended_at: new Date(Math.min(nowMs, active.started_ms + Math.round(totalS * 1000))).toISOString(),
     duration_s: Math.round(totalS),
     rate_cu_per_hr: round4(active.rate_cu_per_hr),
-    burned_cu: round4((totalS / 3600) * active.rate_cu_per_hr),
+    burned_cu: round4(totalBurned),
     reason,
   };
   ledger.history = [entry, ...(ledger.history || [])].slice(0, MAX_HISTORY);
@@ -330,6 +335,7 @@ export async function recordCuRegister(db, { target, gpu_name = null, gpu_vram_g
       last_seen_ms: nowMs,
       max_uptime_s: safeUptime ?? 0,
       settled_s: 0,
+      settled_burned_cu: 0,
       rate_cu_per_hr: rate,
     };
     ledger.pending_boot = null;
@@ -435,6 +441,7 @@ function buildSnapshot(ledger, { isAlive = false, boot = null, nowMs = Date.now(
     const totalS = runTotalSeconds(active, isAlive, nowMs);
     const unsettledS = Math.max(0, totalS - (active.settled_s || 0));
     unsettledBurned = (unsettledS / 3600) * active.rate_cu_per_hr;
+    const totalBurned = (active.settled_burned_cu || 0) + unsettledBurned;
     const tierMeta = TIER_BY_ID.get(active.tier) ?? TIER_BY_ID.get("other");
     activeInfo = {
       tier: active.tier,
@@ -445,7 +452,7 @@ function buildSnapshot(ledger, { isAlive = false, boot = null, nowMs = Date.now(
       started_at: new Date(active.started_ms).toISOString(),
       total_elapsed_s: Math.round(totalS * 10) / 10,
       unsettled_elapsed_s: Math.round(unsettledS * 10) / 10,
-      session_burned_cu: round4((totalS / 3600) * active.rate_cu_per_hr),
+      session_burned_cu: round4(totalBurned),
       unsettled_burned_cu: round4(unsettledBurned),
       is_alive: isAlive,
     };
@@ -495,17 +502,23 @@ export async function readComputeUnitsStatus(db, { colabServer = "offline", boot
   return buildSnapshot(ledger, { isAlive, boot, nowMs });
 }
 
+const CU_PROBE_TIMEOUT_MS = 2_000;
+
+async function isActiveSessionAlive(db, registered, active, nowMs = Date.now()) {
+  if (!active || !registered || registered.target !== active.target) return false;
+  if (nowMs - active.last_seen_ms <= HEARTBEAT_GRACE_MS) return true;
+  if (await freshCheckin(db, registered).catch(() => false)) return true;
+  const version = await getJson(registered.target, "/api/version", CU_PROBE_TIMEOUT_MS);
+  return Boolean(version);
+}
+
 export async function getComputeUnits({ env }) {
   const nowMs = Date.now();
   const [registered, ledger] = await Promise.all([
     readTarget(env.DB).catch(() => null),
     readLedger(env.DB),
   ]);
-  const isAlive = Boolean(
-    ledger.active &&
-    registered?.target === ledger.active.target &&
-    nowMs - ledger.active.last_seen_ms <= HEARTBEAT_GRACE_MS,
-  );
+  const isAlive = await isActiveSessionAlive(env.DB, registered, ledger.active, nowMs);
   const cu = await readComputeUnitsStatus(env.DB, { colabServer: isAlive ? "ready" : "offline" }, nowMs);
   return json(cu);
 }
@@ -520,7 +533,11 @@ export async function putComputeUnits({ env, request }) {
   const nowMs = Date.now();
   const ledger = await readLedger(dbFromEnv(env));
   const registered = await readTarget(env.DB).catch(() => null);
-  const isAlive = Boolean(ledger.active && registered && registered.target === ledger.active.target);
+  let isAlive = await isActiveSessionAlive(env.DB, registered, ledger.active, nowMs);
+  if (ledger.active && !isAlive && nowMs - ledger.active.last_seen_ms > STALE_FINALIZE_MS) {
+    finalizeActive(ledger, { reason: "disconnected", isAlive: false, nowMs });
+    isAlive = false;
+  }
 
   if (body.plan_total_cu !== undefined) {
     const v = body.plan_total_cu;
@@ -582,8 +599,12 @@ export async function putComputeUnits({ env, request }) {
     ledger.balance_cu = round4(newBal);
     ledger.last_synced_at = new Date(nowMs).toISOString();
     if (ledger.active) {
-      ledger.active.settled_s = runTotalSeconds(ledger.active, isAlive, nowMs);
-      ledger.active.rate_cu_per_hr = ledger.rates[ledger.active.tier] ?? ledger.rates.other;
+      const nextRate = ledger.rates[ledger.active.tier] ?? ledger.rates.other;
+      const totalS = runTotalSeconds(ledger.active, isAlive, nowMs);
+      const priorUnsettledS = Math.max(0, totalS - (ledger.active.settled_s || 0));
+      ledger.active.settled_burned_cu = round4((ledger.active.settled_burned_cu || 0) + (priorUnsettledS / 3600) * nextRate);
+      ledger.active.settled_s = totalS;
+      ledger.active.rate_cu_per_hr = nextRate;
     }
     ledger.anchor = { balance_cu: round4(newBal), at_ms: nowMs, tier_seconds: {} };
   }
@@ -594,7 +615,10 @@ export async function putComputeUnits({ env, request }) {
       throw badRequest('"add_cu" must be a number from 0.01 to 100000.');
     }
     if (ledger.active && !ledger.configured) {
-      ledger.active.settled_s = runTotalSeconds(ledger.active, isAlive, nowMs);
+      const totalS = runTotalSeconds(ledger.active, isAlive, nowMs);
+      const priorUnsettledS = Math.max(0, totalS - (ledger.active.settled_s || 0));
+      ledger.active.settled_burned_cu = round4((ledger.active.settled_burned_cu || 0) + (priorUnsettledS / 3600) * ledger.active.rate_cu_per_hr);
+      ledger.active.settled_s = totalS;
       ledger.balance_cu = round4(delta);
     } else {
       ledger.balance_cu = round4(Math.min(100_000, ledger.balance_cu + delta));

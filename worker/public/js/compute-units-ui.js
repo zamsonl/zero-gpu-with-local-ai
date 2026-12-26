@@ -4,6 +4,7 @@
 import { api } from "./api.js";
 import { h, icon } from "./dom.js";
 import { animateDialogDismissal, dismiss } from "./motion.js";
+import { timeAgo } from "./time.js";
 import { toast } from "./toast.js";
 
 const LIVE_SERVERS = new Set(["ready", "idle", "images", "reconnecting"]);
@@ -13,6 +14,10 @@ const MIN_CALIBRATION_BURN_CU = 0.05;
 const MIN_DOMINANT_SHARE = 0.85;
 const MIN_CALIBRATED_RATE = 0.2;
 const MAX_CALIBRATED_RATE = 60;
+
+export function colabServerState(statusObj) {
+  return statusObj?.colab_server || statusObj?.server || null;
+}
 
 export function formatCu(value, decimals = 2) {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
@@ -167,18 +172,23 @@ export async function openComputeUnitsDialog({ status } = {}) {
   activeDialog = dialog;
 
   let cu = status?.status?.compute_units || null;
+  let cuReceivedAt = Date.now();
   let balanceInput = null;
   let capInput = null;
   let autoCalInput = null;
   let rateInputs = new Map();
+  let rateSourceBadges = new Map();
   let dirtyBalance = false;
   let dirtyCap = false;
   let dirtyRates = new Set();
   let liveTickTimer = null;
+  let onStatusChange = null;
 
   const stop = () => {
     clearInterval(liveTickTimer);
     liveTickTimer = null;
+    if (onStatusChange) status?.removeEventListener?.("change", onStatusChange);
+    onStatusChange = null;
     if (activeDialog === dialog) activeDialog = null;
   };
   close.addEventListener("click", () => dismiss(dialog));
@@ -193,6 +203,7 @@ export async function openComputeUnitsDialog({ status } = {}) {
 
   try {
     cu = await api.computeUnits();
+    cuReceivedAt = Date.now();
   } catch (err) {
     if (!cu) {
       body.replaceChildren(h("p", { class: "settings-note is-error", text: `Couldn't load compute units: ${err.message}` }));
@@ -251,6 +262,7 @@ export async function openComputeUnitsDialog({ status } = {}) {
       errorEl.hidden = true;
       try {
         cu = await api.saveComputeUnits({ add_cu: 100 });
+        cuReceivedAt = Date.now();
         dirtyBalance = false;
         balanceInput.value = cu.remaining_cu != null ? cu.remaining_cu.toFixed(2) : "100.00";
         renderSummary();
@@ -287,8 +299,13 @@ export async function openComputeUnitsDialog({ status } = {}) {
   });
 
   rateInputs = new Map();
+  rateSourceBadges = new Map();
   const makeRateRow = (tier, { primary = false } = {}) => {
     const src = cu.rate_sources?.[tier.id] || "default";
+    const badge = h("span", { class: `cu-source-badge is-${src}`, text: SOURCE_LABELS[src] || "Default" });
+    const badgeList = rateSourceBadges.get(tier.id) || [];
+    badgeList.push(badge);
+    rateSourceBadges.set(tier.id, badgeList);
     const input = h("input", {
       class: "settings-input cu-rate-input",
       id: `cu-rate-${tier.id}${primary ? "-primary" : ""}`,
@@ -317,10 +334,20 @@ export async function openComputeUnitsDialog({ status } = {}) {
         "label",
         { class: "cu-rate-label", for: input.id },
         h("span", { text: tier.label }),
-        h("span", { class: `cu-source-badge is-${src}`, text: SOURCE_LABELS[src] || "Default" }),
+        badge,
       ),
       h("div", { class: "cu-rate-field" }, input, h("span", { class: "cu-rate-unit", text: "CU/hr" })),
     );
+  };
+
+  const syncRateBadges = () => {
+    for (const tier of tiers) {
+      const src = cu.rate_sources?.[tier.id] || "default";
+      for (const badge of rateSourceBadges.get(tier.id) || []) {
+        badge.className = `cu-source-badge is-${src}`;
+        badge.textContent = SOURCE_LABELS[src] || "Default";
+      }
+    }
   };
 
   const resetRates = h("button", {
@@ -332,11 +359,13 @@ export async function openComputeUnitsDialog({ status } = {}) {
       errorEl.hidden = true;
       try {
         cu = await api.saveComputeUnits({ reset_rates: true });
+        cuReceivedAt = Date.now();
         dirtyRates.clear();
         for (const tier of tiers) {
-          const val = Number(cu.rates?.[tier.id] ?? tier.defaultRate).toFixed(2);
+          const val = formatRateInput(cu.rates?.[tier.id] ?? tier.defaultRate);
           for (const input of rateInputs.get(tier.id) || []) input.value = val;
         }
+        syncRateBadges();
         renderSummary();
         updateCalibrationPreview();
         await status?.refresh();
@@ -351,10 +380,34 @@ export async function openComputeUnitsDialog({ status } = {}) {
   });
 
   const historyWrap = h("div", { class: "cu-history" });
+  const clearHistoryBtn = h("button", {
+    class: "text-button cu-clear-btn",
+    type: "button",
+    text: "Clear",
+    hidden: !(cu.history?.length),
+    onclick: async () => {
+      clearHistoryBtn.disabled = true;
+      errorEl.hidden = true;
+      try {
+        cu = await api.saveComputeUnits({ clear_history: true });
+        cuReceivedAt = Date.now();
+        renderHistory();
+        await status?.refresh();
+        toast("Cleared session history.", { tone: "ok" });
+      } catch (err) {
+        errorEl.textContent = err.message || "Couldn't clear session history.";
+        errorEl.hidden = false;
+      } finally {
+        clearHistoryBtn.disabled = false;
+      }
+    },
+  });
+
   const renderHistory = () => {
+    clearHistoryBtn.hidden = !(cu.history?.length);
     const items = [];
     if (cu.active) {
-      const live = liveComputeUnits(cu, status?.status?.server, cu.as_of_ms || Date.now());
+      const live = liveComputeUnits(cu, colabServerState(status?.status), cuReceivedAt);
       items.push(
         h(
           "div",
@@ -384,10 +437,11 @@ export async function openComputeUnitsDialog({ status } = {}) {
   };
 
   const renderSummary = () => {
-    const live = liveComputeUnits(cu, status?.status?.server, cu.as_of_ms || Date.now());
+    const live = liveComputeUnits(cu, colabServerState(status?.status), cuReceivedAt);
     if (live?.configured && live.remainingCu != null) {
       remainingVal.textContent = `${formatCu(live.remainingCu)} CU`;
-      remainingSub.textContent = `of ${formatCu(live.planTotal, 0)} CU`;
+      const synced = cu.last_synced_at ? ` · synced ${timeAgo(cu.last_synced_at)}` : "";
+      remainingSub.textContent = `of ${formatCu(live.planTotal, 0)} CU${synced}`;
     } else {
       remainingVal.textContent = "Not set";
       remainingSub.textContent = "Sync once from Colab";
@@ -454,21 +508,42 @@ export async function openComputeUnitsDialog({ status } = {}) {
     h(
       "section",
       { class: "settings-section cu-section" },
-      h("h3", { class: "settings-section-title", text: "Recent sessions" }),
+      h("div", { class: "cu-section-head" }, h("h3", { class: "settings-section-title", text: "Recent sessions" }), clearHistoryBtn),
       historyWrap,
     ),
   );
+
+  const syncLiveTimer = () => {
+    const shouldTick = Boolean(cu?.active?.is_alive);
+    if (shouldTick && !liveTickTimer) {
+      liveTickTimer = setInterval(() => {
+        renderSummary();
+        renderHistory();
+      }, 1000);
+    } else if (!shouldTick && liveTickTimer) {
+      clearInterval(liveTickTimer);
+      liveTickTimer = null;
+    }
+  };
+
+  onStatusChange = () => {
+    const next = status?.status?.compute_units;
+    if (!next || !dialog.isConnected) return;
+    cu = next;
+    cuReceivedAt = Date.now();
+    syncLiveTimer();
+    syncRateBadges();
+    renderSummary();
+    renderHistory();
+    updateCalibrationPreview();
+  };
+  status?.addEventListener?.("change", onStatusChange);
 
   renderSummary();
   renderHistory();
   save.disabled = false;
   balanceInput.focus();
-  if (cu.active?.is_alive) {
-    liveTickTimer = setInterval(() => {
-      renderSummary();
-      renderHistory();
-    }, 1000);
-  }
+  syncLiveTimer();
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();

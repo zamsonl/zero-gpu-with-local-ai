@@ -9,8 +9,9 @@
 // POST /v1/server/mode asks it to switch (D1 state k='mode_request'); it reports how the switch is
 // going (k='server_mode'); chat turns are refused while pictures have the GPUs.
 
+import { recordCuCheckin } from "./compute-units.js";
 import { HttpError, badRequest, json, notFound, readJsonObject, text } from "./http.js";
-import { readState, writeState } from "./server-control.js";
+import { readState, recordIdle, writeState } from "./server-control.js";
 import { readTarget } from "./target.js";
 import { nowIso, randomId } from "./util.js";
 
@@ -240,7 +241,11 @@ export async function reportMode(request, env) {
   if (detail != null && typeof detail !== "string") return text("bad detail\n", 400);
   if (percent != null && !(Number.isInteger(percent) && percent >= 0 && percent <= 100)) return text("bad percent\n", 400);
   const clean = detail?.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, MAX_DETAIL_CHARS) || null;
-  await writeState(env.DB, "server_mode", { target, mode, state, detail: clean, percent: percent ?? null });
+  await Promise.all([
+    writeState(env.DB, "server_mode", { target, mode, state, detail: clean, percent: percent ?? null }),
+    recordIdle(env.DB, target, 0).catch(() => {}),
+    recordCuCheckin(env.DB, { target }).catch(() => {}),
+  ]);
   // A switch that failed leaves the notebook where it was; the page's request follows it there.
   if (state === "failed") await writeState(env.DB, "mode_request", { target, mode: mode === "images" ? "chat" : "images" });
   return Response.json({ ok: true });
@@ -260,6 +265,15 @@ export async function reportImageProgress(request, env) {
     .prepare("UPDATE images SET step = MIN(?2, steps), updated_at = ?3 WHERE id = ?1 AND status = 'running' RETURNING id")
     .bind(id, step, nowIso())
     .first();
+  if (row) {
+    const registered = await readTarget(env.DB).catch(() => null);
+    if (registered?.target) {
+      await Promise.all([
+        recordIdle(env.DB, registered.target, 0).catch(() => {}),
+        recordCuCheckin(env.DB, { target: registered.target }).catch(() => {}),
+      ]);
+    }
+  }
   return Response.json({ ok: true, cancel: !row });
 }
 

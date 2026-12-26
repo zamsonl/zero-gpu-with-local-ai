@@ -3,11 +3,12 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { COLAB_MODELS, cloudModelsFor, publicCloudModels, resolveRuntimeTarget } from "../src/models.js";
+import { COLAB_MODELS, cloudModelsFor, getModels, publicCloudModels, resolveRuntimeTarget, selectModel } from "../src/models.js";
 import { parseChatMlPrompt, streamCloudChat, toOpenAiRequest } from "../src/cloud-stream.js";
 import { validGpuVramGib, validModelFamily, validModelSize, validProfileKey } from "../src/target.js";
 import { continuationPrompt, rawStopTokens, sampling, thinkSplitter } from "../src/prompt.js";
 import { brandFor, logoFor } from "../public/js/brand.js";
+import { shortButtonLabel } from "../public/js/model-picker.js";
 
 function sseResponse(events, status = 200) {
   const encoder = new TextEncoder();
@@ -73,6 +74,60 @@ describe("models catalog & resolution", () => {
     assert.equal(cloud.registered.host, "cloud");
     assert.equal(cloud.registered.model_size, "763B");
     assert.equal(cloud.registered.cloudProvider.apiModel, "deepseek-v4.1-flash-1214-uncensored");
+  });
+
+  test("getModels and selectModel ignore silently crashed stale T4 target in D1 so user can pre-select 30B/35B models", async () => {
+    const rows = new Map();
+    const twoHoursAgo = new Date(Date.now() - 2 * 3600_000).toISOString();
+    rows.set("target", JSON.stringify({
+      target: "http://127.0.0.1:1",
+      host: "colab",
+      gpu_name: "Tesla T4",
+      gpu_vram_gib: 14.6,
+      profile_key: "9b-q6",
+      control: true,
+      at: twoHoursAgo,
+    }));
+    const db = {
+      prepare(sql) {
+        let args = [];
+        const stmt = {
+          bind(...values) { args = values; return stmt; },
+          async first() {
+            if (sql.includes("FROM state WHERE k = ?1")) {
+              const v = rows.get(args[0]);
+              return v === undefined ? null : { v };
+            }
+            if (sql.includes("FROM state WHERE k = 'gen_lock'")) return null;
+            return null;
+          },
+          async run() {
+            if (sql.includes("INSERT INTO state")) rows.set(args[0], args[1]);
+            else if (sql.includes("DELETE FROM state")) rows.delete(args[0]);
+            return { success: true };
+          },
+        };
+        return stmt;
+      },
+    };
+    const env = { DB: db };
+    const catalog = await (await getModels({ env })).json();
+    assert.equal(catalog.colab_online, false);
+    assert.equal(catalog.colab_can_switch, false);
+    assert.equal(catalog.gpu_vram_gib, null);
+
+    const pick = await selectModel({
+      env,
+      request: new Request("https://relay.example.invalid/v1/server/model", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: "muse-q8" }),
+      }),
+    });
+    assert.equal(pick.status, 200);
+    const body = await pick.json();
+    assert.equal(body.switching, false);
+    assert.equal(body.selected_model, "muse-q8");
   });
 });
 
@@ -232,5 +287,39 @@ describe("dynamic website branding (brandFor)", () => {
 
     assert.deepEqual(logoFor({ server: "ready", selected_model: "cloud:custom", active_backend: "cloud", model_name: "Llama-4 Scout" }), custom);
     assert.deepEqual(logoFor(brandFor({ server: "ready", selected_model: "cloud:custom", active_backend: "cloud", model_name: "Llama-4 Scout" })), custom);
+
+    // Queued or active Colab hot-switch immediately updates brand & logo to target profile.
+    const switchingToQwen = {
+      server: "ready",
+      selected_model: "hauhau-q5",
+      model_name: "Muse Glimmer 1.5 30B Uncensored",
+      model_size: "30B",
+      model_switch: { state: "switching", profile: "hauhau-q5", percent: 42 },
+    };
+    assert.deepEqual(brandFor(switchingToQwen), {
+      shortName: "Qwen", brandName: "Heretic Qwen", monogram: "HQ", modelSize: "35B", isCloud: false,
+    });
+    assert.deepEqual(logoFor(switchingToQwen), qwen);
+
+    const switchingTo9B = {
+      server: "ready",
+      selected_model: "9b-q6",
+      model_name: "Muse Glimmer 1.5 30B Uncensored",
+      model_size: "30B",
+      model_switch: { state: "requested", profile: "9b-q6", percent: 0 },
+    };
+    assert.deepEqual(brandFor(switchingTo9B), {
+      shortName: "Qwen", brandName: "Heretic Qwen", monogram: "HQ", modelSize: "9B", isCloud: false,
+    });
+  });
+
+  test("shortButtonLabel renders human labels before catalog loads and during hot-switch", () => {
+    assert.equal(shortButtonLabel({ selected_model: "muse-q6" }, null), "Muse Q6_K");
+    assert.equal(shortButtonLabel({ selected_model: "muse-rco" }, null), "Muse RCO");
+    assert.equal(shortButtonLabel({ selected_model: "hauhau-q5" }, null), "Qwen4 Q5_K_P");
+    assert.equal(shortButtonLabel({ selected_model: "orcarouter-31g" }, null), "Orca Mix-31G");
+    assert.equal(shortButtonLabel({ selected_model: "9b-q6" }, null), "9B Q6_K");
+    assert.equal(shortButtonLabel({ selected_model: "cloud:openuncensored-deepseek-v4.1-flash" }, null), "DeepSeek-V4.1");
+    assert.equal(shortButtonLabel({ selected_model: "hauhau-q5", model_switch: { state: "switching", percent: 45 } }, null), "Switching 45%");
   });
 });

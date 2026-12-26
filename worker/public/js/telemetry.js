@@ -4,7 +4,8 @@
 // open chat's messages.
 
 import { h } from "./dom.js";
-import { formatCu, formatHoursLeft, liveComputeUnits } from "./compute-units-ui.js";
+import { colabServerState, formatCu, formatHoursLeft, liveComputeUnits } from "./compute-units-ui.js";
+import { toast } from "./toast.js";
 
 const SPARK_POINTS = 16;
 const EFFORT_NAMES = { true: "Deep", medium: "Balanced", low: "Quick", false: "Off" };
@@ -27,6 +28,7 @@ export class Telemetry {
   #receivedAt = Date.now();
   #cuTimer = null;
   #cuSessionRow = null;
+  #warnedLowCuKey = null;
 
   /** @param {import("./server-status.js").ServerStatus} status */
   constructor(status) {
@@ -141,12 +143,23 @@ export class Telemetry {
 
   #renderBadge() {
     const s = this.#status.status;
+    const live = ["ready", "idle", "images", "reconnecting"].includes(s?.server);
+    if (!live) {
+      this.badge.hidden = true;
+      return;
+    }
+    if (s?.active_backend === "cloud") {
+      this.badge.textContent = `${s?.model_size || "Cloud"} · API`;
+      this.badge.title = [s?.model_name, s?.model_author ? `by ${s.model_author}` : null, "Cloud API"].filter(Boolean).join(" · ");
+      this.badge.hidden = false;
+      return;
+    }
     const quant = s?.quant;
     const size = s?.model_size || "Colab";
     const infoParts = [s?.gpu_name, s?.model_name, s?.model_author ? `by ${s.model_author}` : null, quant].filter(Boolean);
     this.badge.textContent = s?.gpu_name ? `${s.gpu_name.split(" (")[0]} · ${quant || size}` : (quant ? `${size} · ${quant}` : size);
     this.badge.title = infoParts.length ? infoParts.join(" · ") : "Google Colab server";
-    this.badge.hidden = !s;
+    this.badge.hidden = false;
   }
 
   #renderMeters() {
@@ -154,9 +167,10 @@ export class Telemetry {
     const rows = [];
     const cu = status?.compute_units;
     if (cu) {
-      const live = liveComputeUnits(cu, status?.server, this.#receivedAt);
+      const live = liveComputeUnits(cu, colabServerState(status), this.#receivedAt);
       rows.push(this.#buildCuCard(cu, live, status));
       this.#renderCuSessionRow(cu, live);
+      this.#checkLowCuWarning(cu, live);
     } else if (this.#cuSessionRow) {
       this.#cuSessionRow.hidden = true;
     }
@@ -168,6 +182,20 @@ export class Telemetry {
     }
     this.meters.replaceChildren(...rows);
     this.meters.hidden = rows.length === 0;
+  }
+
+  #checkLowCuWarning(cu, live) {
+    if (!live?.configured || !cu?.active?.is_alive || live.remainingCu == null) return;
+    if (live.remainingCu > 15 && (live.hoursLeft == null || live.hoursLeft > 0.75)) {
+      this.#warnedLowCuKey = null;
+      return;
+    }
+    const low = live.remainingCu <= 10 || (live.hoursLeft != null && live.hoursLeft <= 0.5);
+    if (!low) return;
+    const key = cu.active.started_at || "active";
+    if (this.#warnedLowCuKey === key || !document.getElementById("toasts")) return;
+    this.#warnedLowCuKey = key;
+    toast(`Low Colab compute: ~${formatCu(live.remainingCu, 1)} CU left (~${formatHoursLeft(live.hoursLeft)} on ${cu.active.label}).`, { tone: "warn", duration: 6000 });
   }
 
   #buildCuCard(cu, live, status) {

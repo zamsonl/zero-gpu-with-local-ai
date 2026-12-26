@@ -12,6 +12,11 @@ export function brandFor(status = null, config = null) {
   const isCloud =
     (status?.active_backend || config?.active_backend) === "cloud" ||
     selected.startsWith("cloud:");
+  const sw = status?.model_switch;
+  const switchingProfile =
+    !isCloud && sw && (sw.state === "requested" || sw.state === "switching") && typeof sw.profile === "string"
+      ? sw.profile
+      : "";
 
   const fromKey = (id) => {
     if (id.includes("deepseek")) return "DeepSeek";
@@ -22,8 +27,8 @@ export function brandFor(status = null, config = null) {
     return null;
   };
 
-  let shortName = null;
-  if (live) {
+  let shortName = switchingProfile && switchingProfile !== "auto" ? fromKey(switchingProfile) : null;
+  if (!shortName && live) {
     if (lowName.includes("deepseek")) shortName = "DeepSeek";
     else if (lowName.includes("muse") || lowName.includes("glimmer") || family === "muse-glimmer") shortName = "Muse";
     else if (lowName.includes("qwen") || family === "qwen4exp" || family === "qwen35") shortName = "Qwen";
@@ -37,17 +42,21 @@ export function brandFor(status = null, config = null) {
 
   const brandName = `Heretic ${shortName}`;
   const monogram = `H${(shortName[0] || "M").toUpperCase()}`;
+  const sizeKey = switchingProfile && switchingProfile !== "auto" ? switchingProfile : selected;
   const defaultSize =
     shortName === "Muse"
       ? "30B"
       : shortName === "DeepSeek"
         ? "763B"
-        : selected.startsWith("9b-")
+        : sizeKey.startsWith("9b-")
           ? "9B"
-          : selected.startsWith("27b-")
+          : sizeKey.startsWith("27b-")
             ? "27B"
             : "35B";
-  const modelSize = (live && (status?.model_size || config?.model_size)) || defaultSize;
+  const modelSize =
+    (switchingProfile && switchingProfile !== "auto" ? defaultSize : null) ||
+    (live && (status?.model_size || config?.model_size)) ||
+    defaultSize;
 
   return { shortName, brandName, monogram, modelSize, isCloud };
 }

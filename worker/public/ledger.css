@@ -722,6 +722,14 @@ kbd.shortcut {
 
 .cu-dialog {
   width: min(520px, calc(100vw - 24px));
+  overflow: hidden;
+}
+
+.cu-dialog .settings-form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
 }
 
 .cu-dialog .settings-head {
@@ -750,8 +758,9 @@ kbd.shortcut {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 14px 20px 16px;
-  max-height: calc(100dvh - 150px);
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--control) transparent;
@@ -817,6 +826,17 @@ kbd.shortcut {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.cu-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cu-clear-btn {
+  font-size: 12px;
 }
 
 .cu-input-grid {
