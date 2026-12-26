@@ -90,6 +90,10 @@
           <h1 class="chat-title" id="chat-title">New chat</h1>
           <div class="chat-subtitle"><span id="active-model-size">Muse 30B</span><span aria-hidden="true">·</span><span class="chat-count" id="chat-count" hidden></span><span class="chat-subtitle-default">Cloud conversation</span></div>
         </div>
+        <button class="topbar-status" type="button" id="topbar-status" data-tone="neutral" title="Open session & server status">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="topbar-status-text" id="topbar-status-text">Checking</span>
+        </button>
         <button class="session-toggle" type="button" id="session-toggle" aria-controls="session-rail" aria-expanded="false"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v12H4zM12 4v12"/></svg><span>Session</span></button>
         <button class="icon-button" type="button" id="chat-menu" aria-label="Chat options" aria-haspopup="menu" title="Chat options" hidden></button>
       </header>
@@ -128,6 +132,7 @@
             <button class="send" type="submit" id="send" aria-label="Send" title="Send (Enter)"></button>
           </div>
         </form>
+        <div class="starter-grid" id="starter-grid" aria-label="Quick start prompts"></div>
       </div>
 
       <aside class="session-rail" id="session-rail" aria-label="Current session">

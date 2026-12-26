@@ -63,6 +63,9 @@ const els = {
   workspaceNote: document.getElementById("workspace-note"),
   loginApp: document.getElementById("login-app"),
   prompt: document.getElementById("prompt"),
+  topbarStatus: document.getElementById("topbar-status"),
+  topbarStatusText: document.getElementById("topbar-status-text"),
+  starterGrid: document.getElementById("starter-grid"),
 };
 
 const state = {
@@ -160,6 +163,38 @@ for (const kbd of document.querySelectorAll("kbd[data-keys]")) kbd.textContent =
 els.topbarNew.append(icon("newChat"));
 els.navImages.prepend(icon("image"));
 els.topbarNew.addEventListener("click", () => newChat());
+els.topbarStatus?.addEventListener("click", () => sessionRail.open());
+const STARTERS = [
+  { icon: "code", label: "Debug code", prompt: "Help me debug this issue and explain the root cause:\n\n" },
+  { icon: "layers", label: "Explain architecture", prompt: "Break down how this system works, key tradeoffs, and bottlenecks:\n\n" },
+  { icon: "terminal", label: "Write a script", prompt: "Write a clean, well-structured script to " },
+  { icon: "attach", label: "Analyze a file", action: "attach" },
+];
+if (els.starterGrid) {
+  els.starterGrid.replaceChildren(
+    ...STARTERS.map((item) =>
+      h(
+        "button",
+        {
+          class: "starter-chip",
+          type: "button",
+          onclick: () => {
+            if (item.action === "attach") {
+              document.getElementById("file-picker")?.click();
+              return;
+            }
+            composer.value = item.prompt;
+            composer.focus();
+            const len = composer.value.length;
+            composer.input.setSelectionRange?.(len, len);
+          },
+        },
+        icon(item.icon),
+        h("span", { text: item.label }),
+      ),
+    ),
+  );
+}
 els.chatMenu.append(icon("more"));
 els.chatMenu.addEventListener("click", () => state.chat && sidebar.openChatMenu(els.chatMenu, state.chat));
 els.jump.prepend(icon("arrowDown"));
@@ -318,6 +353,7 @@ function openImages() {
   els.navImages.setAttribute("aria-current", "page");
   els.title.textContent = "Images";
   els.chatMenu.hidden = true;
+  els.main?.classList?.toggle("is-empty", false);
   syncBrand();
   setImagesCount(images.images.length);
   images.show();
@@ -394,6 +430,7 @@ async function openChat(id) {
   if (id === null) {
     state.chat = null;
     state.messages = [];
+    els.main?.classList?.toggle("is-empty", !state.generation);
     setTitle(null);
     const brand = syncBrand();
     thread.showEmpty({ label: brand.brandName, modelSize: brand.modelSize, shortName: brand.shortName, isCloud: brand.isCloud, numCtx: status.status?.num_ctx, active: contextReady(status.status) });
@@ -407,6 +444,7 @@ async function openChat(id) {
     return;
   }
 
+  els.main?.classList?.toggle("is-empty", false);
   // Returning to the chat this page is generating in: its live view is still attached to it.
   const live = state.generation?.chatId === id ? state.generation : null;
   const abort = (state.loadAbort = new AbortController());
@@ -462,6 +500,7 @@ async function openChat(id) {
 
 function syncWelcome() {
   const brand = syncBrand();
+  els.main?.classList?.toggle("is-empty", state.chat === null && !state.generation && !isImagesRoute());
   const sizeLabel = document.getElementById("active-model-size");
   const s = status.status;
   if (sizeLabel) {
@@ -492,12 +531,41 @@ function syncBrand() {
   if (els.workspaceNote) els.workspaceNote.textContent = `Your cloud ${brand.shortName} workspace`;
   if (els.prompt) els.prompt.placeholder = `Message ${brand.brandName}`;
   statusView.modelLabel = brand.brandName;
-  thread.setAvatar(brand.monogram);
+  thread.setBrand(brand.brandName, brand.monogram);
   if (document.documentElement.dataset.auth !== "signed-out") {
     if (isImagesRoute()) document.title = `Images – ${brand.brandName}`;
     else document.title = state.chat?.title ? `${state.chat.title} – ${brand.brandName}` : brand.brandName;
   }
+  syncTopbarStatus(brand);
   return brand;
+}
+
+function syncTopbarStatus(brand = currentBrand()) {
+  if (!els.topbarStatus || !els.topbarStatusText) return;
+  const s = status.status;
+  const sw = s?.model_switch;
+  let tone = "neutral";
+  let text = "Server offline";
+  if (sw && (sw.state === "requested" || sw.state === "switching")) {
+    tone = "info";
+    text = sw.percent != null ? `Switching ${sw.percent}%` : "Switching…";
+  } else if (s?.server === "ready" || s?.server === "idle") {
+    tone = "ok";
+    text = s.active_backend === "cloud"
+      ? `${brand.shortName} · Cloud`
+      : [s.quant ? `${brand.shortName} ${s.quant}` : brand.shortName, s.gpu_name].filter(Boolean).join(" · ");
+  } else if (s?.server === "images") {
+    tone = "info";
+    text = "Images mode";
+  } else if (s?.server === "reconnecting") {
+    tone = "warn";
+    text = "Reconnecting…";
+  } else if (s?.boot && ["installing", "downloading", "loading", "starting"].includes(s.boot.stage)) {
+    tone = "info";
+    text = "Starting…";
+  }
+  els.topbarStatus.dataset.tone = tone;
+  els.topbarStatusText.textContent = text;
 }
 
 function loadingPlaceholder() {
@@ -573,6 +641,7 @@ async function send(text, { replaceFrom = null, attachments = [], draftSnapshot 
     navigate(chatPath(chat.id), { silent: true });
     setTitle(chat);
     els.thread.replaceChildren();
+    els.main?.classList?.toggle("is-empty", false);
   }
 
   if (replaceFrom) {
@@ -582,6 +651,7 @@ async function send(text, { replaceFrom = null, attachments = [], draftSnapshot 
     telemetry.setChat(state.messages);
   }
 
+  els.main?.classList?.toggle("is-empty", false);
   const pendingUser = thread.appendPendingUser(text, attachments);
   const view = thread.appendLiveAssistant();
   const abort = new AbortController();

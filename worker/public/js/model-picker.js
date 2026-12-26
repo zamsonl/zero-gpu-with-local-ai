@@ -49,6 +49,7 @@ export class ModelPicker {
     this.labelEl = document.getElementById("model-picker-label");
     this.catalog = null;
     if (!this.button) return;
+    if (!this.button.querySelector(".model-dot")) this.button.prepend(h("span", { class: "model-dot", "aria-hidden": "true" }));
 
     this.button.addEventListener("click", () => this.#open());
     this.status?.addEventListener("change", () => this.render());
@@ -57,17 +58,24 @@ export class ModelPicker {
 
   render() {
     if (!this.button) return;
+    if (!this.button.querySelector(".model-dot")) this.button.prepend(h("span", { class: "model-dot", "aria-hidden": "true" }));
     const text = shortButtonLabel(this.status?.status, this.catalog);
     if (this.labelEl) this.labelEl.textContent = text;
     else this.button.textContent = text;
     const sw = this.status?.status?.model_switch;
     const isSwitching = Boolean(sw && (sw.state === "requested" || sw.state === "switching"));
     this.button.dataset.switching = isSwitching ? "true" : "false";
+    const srv = this.status?.status?.server;
+    this.button.dataset.tone = isSwitching ? "info"
+      : (srv === "ready" || srv === "idle") ? "ok"
+      : srv === "reconnecting" ? "warn"
+      : "neutral";
     this.button.title = isSwitching && sw.detail ? sw.detail : "Choose model (Colab GPU or Cloud API)";
   }
 
   async #open() {
     if (!this.button) return;
+    if (!this.button.querySelector(".model-dot")) this.button.prepend(h("span", { class: "model-dot", "aria-hidden": "true" }));
     if (this.button.getAttribute("aria-expanded") === "true") {
       closePopover();
       return;
@@ -178,8 +186,8 @@ export class ModelPicker {
       ...colabButtons,
     );
 
-    openPopover(this.button, panel, {
-      align: "start",
+    const el = openPopover(this.button, panel, {
+      align: "end",
       className: "popover-panel model-popover",
       label: "Choose model",
       onKeydown: (event) => {
@@ -197,6 +205,7 @@ export class ModelPicker {
         }
       },
     });
+    if (el) (panel.querySelector(".model-option.is-active") ?? panel.querySelector(".model-option"))?.focus({ preventScroll: true });
   }
 
   async #pick(item, kind, tooSmall = false) {

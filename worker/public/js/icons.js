@@ -50,4 +50,7 @@ export const ICONS = {
     '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/>' +
     '<path d="M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5c-2.3-2.4-3.4-5.2-3.4-8.5s1.1-6.1 3.4-8.5z"/>',
   spark: '<path d="M12 3.5 20.5 12 12 20.5 3.5 12z"/><path d="M12 8.5 15.5 12 12 15.5 8.5 12z" fill="currentColor" stroke="none"/>',
+  code: '<path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2.5-13-3 16"/>',
+  layers: '<path d="m12 3 9 4.5-9 4.5-9-4.5z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>',
+  terminal: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="m8 10 3 2.5L8 15m5 0h3.5"/>',
 };

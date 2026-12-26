@@ -41,6 +41,16 @@ export class Thread {
     this.el = el;
     this.actions = actions;
     this.avatar = "HM";
+    this.brandName = "Heretic Muse";
+  }
+
+  setBrand(brandName, monogram) {
+    const name = brandName || "Heretic Muse";
+    if (this.brandName !== name) {
+      this.brandName = name;
+      for (const node of this.el.querySelectorAll(".msg-assistant > .msg-main")) node.dataset.brand = name;
+    }
+    this.setAvatar(monogram);
   }
 
   setAvatar(text) {
@@ -66,6 +76,7 @@ export class Thread {
       h(
         "div",
         { class: "empty" },
+        h("img", { class: "empty-mark", src: "/icon-mark.png", alt: "", width: "40", height: "40" }),
         title,
         subtitle,
       ),
@@ -266,6 +277,7 @@ export class AssistantView {
     this.liveEl = null;
     this.footer = h("div", { class: "msg-foot" });
     this.main = h("div", { class: "msg-main" }, this.body, this.footer);
+    this.main.dataset.brand = thread.brandName || "Heretic Muse";
     this.el = h(
       "article",
       { class: "msg msg-assistant", "aria-label": "Reply" },
