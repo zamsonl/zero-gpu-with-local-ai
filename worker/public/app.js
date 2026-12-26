@@ -24,7 +24,7 @@ import { ScreenWakeLock } from "./js/wake-lock.js";
 import { SessionRail } from "./js/session-rail.js";
 import { ModelPicker } from "./js/model-picker.js";
 import { formatProgressStatus } from "./js/progress-status.js";
-import { brandFor } from "./js/brand.js";
+import { brandFor, logoFor } from "./js/brand.js";
 
 const NEAR_BOTTOM_PX = 120;
 const RESUME_FOLLOW_PX = 8;
@@ -60,6 +60,10 @@ const els = {
   modeNote: document.getElementById("mode-note"),
   answerNow: document.getElementById("answer-now"),
   brandName: document.getElementById("brand-name"),
+  brandMark: document.getElementById("brand-mark"),
+  loginMark: document.getElementById("login-mark"),
+  favicon: document.getElementById("app-favicon"),
+  sidebarScopeText: document.getElementById("sidebar-scope-text"),
   workspaceNote: document.getElementById("workspace-note"),
   loginApp: document.getElementById("login-app"),
   prompt: document.getElementById("prompt"),
@@ -183,7 +187,15 @@ if (els.starterGrid) {
               document.getElementById("file-picker")?.click();
               return;
             }
-            composer.value = item.prompt;
+            const current = composer.value;
+            const isStarter = STARTERS.some((s) => s.prompt && current === s.prompt);
+            if (!current.trim() || isStarter) {
+              composer.value = item.prompt;
+            } else {
+              composer.value = item.prompt.endsWith("\n\n")
+                ? `${item.prompt}${current.trimStart()}`
+                : `${current.trimEnd()}\n\n${item.prompt}`;
+            }
             composer.focus();
             const len = composer.value.length;
             composer.input.setSelectionRange?.(len, len);
@@ -433,7 +445,7 @@ async function openChat(id) {
     els.main?.classList?.toggle("is-empty", !state.generation);
     setTitle(null);
     const brand = syncBrand();
-    thread.showEmpty({ label: brand.brandName, modelSize: brand.modelSize, shortName: brand.shortName, isCloud: brand.isCloud, numCtx: status.status?.num_ctx, active: contextReady(status.status) });
+    thread.showEmpty({ label: brand.brandName, modelSize: brand.modelSize, shortName: brand.shortName, isCloud: brand.isCloud, numCtx: status.status?.num_ctx, active: contextReady(status.status), logoSrc: brand.logoSrc });
     els.conversation.scrollTop = 0;
     state.stickToBottom = true;
     telemetry.setChat(state.messages);
@@ -504,15 +516,19 @@ function syncWelcome() {
   const sizeLabel = document.getElementById("active-model-size");
   const s = status.status;
   if (sizeLabel) {
-    if (contextReady(s) && (s?.gpu_name || s?.model_name || s?.model_author)) {
-      const hostLabel = s?.active_backend === "cloud" ? "Cloud API" : s.gpu_name;
-      sizeLabel.textContent = [s.model_name || `${brand.shortName} ${brand.modelSize}`, s.quant, s.model_author ? `by ${s.model_author}` : null, hostLabel].filter(Boolean).join(" · ");
+    if (contextReady(s) && (s?.quant || s?.model_author || s?.active_backend === "cloud")) {
+      const shortMeta = [
+        s.quant && s.quant !== "Cloud API" ? s.quant : null,
+        s.model_author || null,
+        s.active_backend === "cloud" ? "Cloud API" : null,
+      ].filter(Boolean).join(" · ");
+      sizeLabel.textContent = shortMeta || `${brand.shortName} ${brand.modelSize}`;
     } else {
       sizeLabel.textContent = `${brand.shortName} ${brand.modelSize}`;
     }
   }
   if (state.chat !== null || state.generation || isImagesRoute()) return;
-  thread.refreshEmpty({ label: brand.brandName, modelSize: brand.modelSize, shortName: brand.shortName, isCloud: brand.isCloud, numCtx: s?.num_ctx, active: contextReady(s) });
+  thread.refreshEmpty({ label: brand.brandName, modelSize: brand.modelSize, shortName: brand.shortName, isCloud: brand.isCloud, numCtx: s?.num_ctx, active: contextReady(s), logoSrc: brand.logoSrc });
 }
 
 function currentBrand() {
@@ -526,18 +542,24 @@ function modelLabel() {
 
 function syncBrand() {
   const brand = currentBrand();
+  const logo = logoFor(brand);
+  if (document.documentElement?.dataset) document.documentElement.dataset.brandLogo = logo.key;
+  if (els.brandMark && els.brandMark.getAttribute("src") !== logo.src) els.brandMark.src = logo.src;
+  if (els.loginMark && els.loginMark.getAttribute("src") !== logo.src) els.loginMark.src = logo.src;
+  if (els.favicon && els.favicon.getAttribute("href") !== logo.src) els.favicon.href = logo.src;
   if (els.brandName) els.brandName.textContent = brand.brandName;
   if (els.loginApp) els.loginApp.textContent = brand.brandName;
-  if (els.workspaceNote) els.workspaceNote.textContent = `Your cloud ${brand.shortName} workspace`;
+  if (els.sidebarScopeText) els.sidebarScopeText.textContent = brand.isCloud ? "Cloud API" : "Colab GPU · Drive cache";
+  if (els.workspaceNote) els.workspaceNote.textContent = brand.isCloud ? `${brand.shortName} · Cloud API` : `${brand.shortName} · Google Drive cache`;
   if (els.prompt) els.prompt.placeholder = `Message ${brand.brandName}`;
   statusView.modelLabel = brand.brandName;
-  thread.setBrand(brand.brandName, brand.monogram);
+  thread.setBrand(brand.brandName, brand.monogram, logo.src);
   if (document.documentElement.dataset.auth !== "signed-out") {
     if (isImagesRoute()) document.title = `Images – ${brand.brandName}`;
     else document.title = state.chat?.title ? `${state.chat.title} – ${brand.brandName}` : brand.brandName;
   }
   syncTopbarStatus(brand);
-  return brand;
+  return { ...brand, logoSrc: logo.src, logoKey: logo.key };
 }
 
 function syncTopbarStatus(brand = currentBrand()) {
@@ -545,24 +567,33 @@ function syncTopbarStatus(brand = currentBrand()) {
   const s = status.status;
   const sw = s?.model_switch;
   let tone = "neutral";
-  let text = "Server offline";
-  if (sw && (sw.state === "requested" || sw.state === "switching")) {
+  let text = "Checking…";
+  if (!s) {
+    tone = "neutral";
+    text = "Checking…";
+  } else if (sw && (sw.state === "requested" || sw.state === "switching")) {
     tone = "info";
     text = sw.percent != null ? `Switching ${sw.percent}%` : "Switching…";
-  } else if (s?.server === "ready" || s?.server === "idle") {
+  } else if (s.server === "ready" || s.server === "idle") {
     tone = "ok";
     text = s.active_backend === "cloud"
       ? `${brand.shortName} · Cloud`
       : [s.quant ? `${brand.shortName} ${s.quant}` : brand.shortName, s.gpu_name].filter(Boolean).join(" · ");
-  } else if (s?.server === "images") {
+  } else if (s.server === "images") {
     tone = "info";
     text = "Images mode";
-  } else if (s?.server === "reconnecting") {
+  } else if (s.server === "reconnecting") {
     tone = "warn";
     text = "Reconnecting…";
-  } else if (s?.boot && ["installing", "downloading", "loading", "starting"].includes(s.boot.stage)) {
+  } else if (s.boot?.stage === "failed") {
+    tone = "err";
+    text = "Startup failed";
+  } else if (s.boot && ["installing", "downloading", "loading", "connecting", "starting"].includes(s.boot.stage)) {
     tone = "info";
     text = "Starting…";
+  } else {
+    tone = "neutral";
+    text = "Server offline";
   }
   els.topbarStatus.dataset.tone = tone;
   els.topbarStatusText.textContent = text;

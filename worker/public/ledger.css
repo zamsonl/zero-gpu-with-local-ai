@@ -1,51 +1,51 @@
-/* Heretic Muse — "Obsidian Atelier" (dark default) / "Alabaster Studio" (light).
+/* Heretic Muse — Carbon & Cobalt (dark) / Paper & Graphite (light).
  *
  * Layered over app.css so every existing control keeps its behavior while the frame,
- * palette, centered empty-state command canvas, floating composer, topbar, dynamic
- * assistant identity, reasoning trace, code cards, and source citations match flagship
- * AI chat workspaces. Only self-hosted Inter, Charis SIL, and JetBrains Mono are used. */
+ * dynamic model logos (Muse / Qwen / DeepSeek), centered empty state, composer, topbar,
+ * reasoning trace, code cards, and source citations stay restrained and consistent.
+ * Only self-hosted Inter, Charis SIL, and JetBrains Mono are used. */
 
 :root {
-  --ground: #fafafc;
-  --sidebar-bg: #f2f4f8;
+  --ground: #f8f9fb;
+  --sidebar-bg: #f1f3f6;
   --surface: #ffffff;
-  --raised: #eceff5;
-  --active: #e4e8f2;
+  --raised: #eceff4;
+  --active: #e2e7ef;
   --border: rgb(15 23 42 / 0.09);
   --control: rgb(15 23 42 / 0.15);
   --text: #0f172a;
   --muted: #475569;
-  --faint: #5b667a;
+  --faint: #64748b;
   --primary: #0f172a;
   --primary-ink: #ffffff;
-  --iris: #5b4fe8;
-  --iris-hover: #4b3fd6;
-  --iris-fill: rgb(91 79 232 / 0.09);
-  --iris-line: rgb(91 79 232 / 0.32);
-  --iris-ink: #4338ca;
+  --iris: #0064e0;
+  --iris-hover: #0052b8;
+  --iris-fill: rgb(0 100 224 / 0.09);
+  --iris-line: rgb(0 100 224 / 0.28);
+  --iris-ink: #0052b8;
   --data: var(--iris);
-  --user-bubble: #eef1f8;
+  --user-bubble: #eef1f5;
   --user-bubble-border: rgb(15 23 42 / 0.08);
   --hover: rgb(15 23 42 / 0.045);
   --press: rgb(15 23 42 / 0.08);
   --code-bg: #f6f8fb;
   --code-head: #edf0f6;
   --code-gutter: #94a3b8;
-  --ok: #0e9f6e;
-  --ok-fill: rgb(14 159 110 / 0.10);
+  --ok: #059669;
+  --ok-fill: rgb(5 150 105 / 0.10);
   --warn: #a35f00;
   --warn-fill: #fef3dc;
   --amber: #a35f00;
   --err: #be2541;
   --err-fill: #fde8ec;
-  --info: #4338ca;
-  --info-fill: rgb(91 79 232 / 0.09);
-  --ambient: radial-gradient(640px 280px at 50% 62%, rgb(91 79 232 / 0.06), transparent 72%);
+  --info: #0052b8;
+  --info-fill: rgb(0 100 224 / 0.09);
+  --brand-logo: url("/logos/muse.svg");
   --shadow-1: 0 1px 2px rgb(15 23 42 / 0.05);
   --shadow-2: 0 8px 28px rgb(15 23 42 / 0.10), 0 1px 3px rgb(15 23 42 / 0.05);
   --shadow-3: 0 18px 44px -12px rgb(15 23 42 / 0.18), 0 2px 8px rgb(15 23 42 / 0.06);
   --shadow-composer: 0 8px 26px -10px rgb(15 23 42 / 0.12), 0 1px 2px rgb(15 23 42 / 0.05);
-  --shadow-composer-focus: 0 10px 30px -10px rgb(91 79 232 / 0.16), 0 0 0 3px rgb(91 79 232 / 0.14);
+  --shadow-composer-focus: 0 10px 28px -10px rgb(15 23 42 / 0.14), 0 0 0 3px rgb(0 100 224 / 0.13);
   --glow: 0 0 transparent;
   --scrim: rgb(15 23 42 / 0.30);
   --focus: 0 0 0 2px var(--ground), 0 0 0 4px var(--iris);
@@ -66,32 +66,44 @@
   color-scheme: light;
 }
 
+:root[data-brand-logo="qwen"] {
+  --brand-logo: url("/logos/qwen.svg");
+}
+
+:root[data-brand-logo="deepseek"] {
+  --brand-logo: url("/logos/deepseek.svg");
+}
+
+:root[data-brand-logo="custom"] {
+  --brand-logo: url("/logos/custom.svg");
+}
+
 :root[data-theme="dark"] {
-  --ground: #0d0f14;
-  --sidebar-bg: #090b0f;
-  --surface: #151821;
-  --raised: #1c202c;
-  --active: #242938;
+  --ground: #0c0d10;
+  --sidebar-bg: #08090b;
+  --surface: #13151a;
+  --raised: #1a1d24;
+  --active: #22262f;
   --border: rgb(255 255 255 / 0.08);
   --control: rgb(255 255 255 / 0.14);
-  --text: #f1f3f8;
-  --muted: #9ca3b5;
-  --faint: #7c8498;
-  --primary: #f1f3f8;
-  --primary-ink: #0d0f14;
-  --iris: #8178ff;
-  --iris-hover: #968eff;
-  --iris-fill: rgb(129 120 255 / 0.14);
-  --iris-line: rgb(129 120 255 / 0.36);
-  --iris-ink: #c1bbff;
+  --text: #f3f4f6;
+  --muted: #9ca3af;
+  --faint: #848d9c;
+  --primary: #f3f4f6;
+  --primary-ink: #0c0d10;
+  --iris: #3b82f6;
+  --iris-hover: #60a5fa;
+  --iris-fill: rgb(59 130 246 / 0.14);
+  --iris-line: rgb(59 130 246 / 0.34);
+  --iris-ink: #93c5fd;
   --data: var(--iris);
-  --user-bubble: #1b1f2b;
+  --user-bubble: #1a1d24;
   --user-bubble-border: rgb(255 255 255 / 0.09);
   --hover: rgb(255 255 255 / 0.05);
   --press: rgb(255 255 255 / 0.09);
-  --code-bg: #0a0c11;
-  --code-head: #11141d;
-  --code-gutter: #4f5870;
+  --code-bg: #090a0d;
+  --code-head: #111318;
+  --code-gutter: #4f5866;
   --ok: #34d399;
   --ok-fill: rgb(52 211 153 / 0.13);
   --warn: #f5b95b;
@@ -99,45 +111,44 @@
   --amber: #f5b95b;
   --err: #ff7b8b;
   --err-fill: rgb(255 123 139 / 0.14);
-  --info: #a5b4fc;
-  --info-fill: rgb(129 120 255 / 0.14);
-  --ambient: radial-gradient(640px 280px at 50% 62%, rgb(129 120 255 / 0.09), transparent 72%);
+  --info: #93c5fd;
+  --info-fill: rgb(59 130 246 / 0.14);
   --shadow-1: 0 1px 2px rgb(0 0 0 / 0.45);
   --shadow-2: 0 10px 28px rgb(0 0 0 / 0.38), 0 1px 3px rgb(0 0 0 / 0.32);
   --shadow-3: 0 20px 52px -14px rgb(0 0 0 / 0.62), 0 4px 14px rgb(0 0 0 / 0.35);
   --shadow-composer: 0 12px 32px -12px rgb(0 0 0 / 0.65), inset 0 1px 0 rgb(255 255 255 / 0.03);
-  --shadow-composer-focus: 0 14px 36px -12px rgb(0 0 0 / 0.72), 0 0 0 3px rgb(129 120 255 / 0.18);
+  --shadow-composer-focus: 0 14px 36px -12px rgb(0 0 0 / 0.72), 0 0 0 3px rgb(59 130 246 / 0.18);
   --scrim: rgb(0 0 0 / 0.56);
   color-scheme: dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --ground: #0d0f14;
-    --sidebar-bg: #090b0f;
-    --surface: #151821;
-    --raised: #1c202c;
-    --active: #242938;
+    --ground: #0c0d10;
+    --sidebar-bg: #08090b;
+    --surface: #13151a;
+    --raised: #1a1d24;
+    --active: #22262f;
     --border: rgb(255 255 255 / 0.08);
     --control: rgb(255 255 255 / 0.14);
-    --text: #f1f3f8;
-    --muted: #9ca3b5;
-    --faint: #7c8498;
-    --primary: #f1f3f8;
-    --primary-ink: #0d0f14;
-    --iris: #8178ff;
-    --iris-hover: #968eff;
-    --iris-fill: rgb(129 120 255 / 0.14);
-    --iris-line: rgb(129 120 255 / 0.36);
-    --iris-ink: #c1bbff;
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+    --faint: #848d9c;
+    --primary: #f3f4f6;
+    --primary-ink: #0c0d10;
+    --iris: #3b82f6;
+    --iris-hover: #60a5fa;
+    --iris-fill: rgb(59 130 246 / 0.14);
+    --iris-line: rgb(59 130 246 / 0.34);
+    --iris-ink: #93c5fd;
     --data: var(--iris);
-    --user-bubble: #1b1f2b;
+    --user-bubble: #1a1d24;
     --user-bubble-border: rgb(255 255 255 / 0.09);
     --hover: rgb(255 255 255 / 0.05);
     --press: rgb(255 255 255 / 0.09);
-    --code-bg: #0a0c11;
-    --code-head: #11141d;
-    --code-gutter: #4f5870;
+    --code-bg: #090a0d;
+    --code-head: #111318;
+    --code-gutter: #4f5866;
     --ok: #34d399;
     --ok-fill: rgb(52 211 153 / 0.13);
     --warn: #f5b95b;
@@ -145,14 +156,13 @@
     --amber: #f5b95b;
     --err: #ff7b8b;
     --err-fill: rgb(255 123 139 / 0.14);
-    --info: #a5b4fc;
-    --info-fill: rgb(129 120 255 / 0.14);
-    --ambient: radial-gradient(640px 280px at 50% 62%, rgb(129 120 255 / 0.09), transparent 72%);
+    --info: #93c5fd;
+    --info-fill: rgb(59 130 246 / 0.14);
     --shadow-1: 0 1px 2px rgb(0 0 0 / 0.45);
     --shadow-2: 0 10px 28px rgb(0 0 0 / 0.38), 0 1px 3px rgb(0 0 0 / 0.32);
     --shadow-3: 0 20px 52px -14px rgb(0 0 0 / 0.62), 0 4px 14px rgb(0 0 0 / 0.35);
     --shadow-composer: 0 12px 32px -12px rgb(0 0 0 / 0.65), inset 0 1px 0 rgb(255 255 255 / 0.03);
-    --shadow-composer-focus: 0 14px 36px -12px rgb(0 0 0 / 0.72), 0 0 0 3px rgb(129 120 255 / 0.18);
+    --shadow-composer-focus: 0 14px 36px -12px rgb(0 0 0 / 0.72), 0 0 0 3px rgb(59 130 246 / 0.18);
     --scrim: rgb(0 0 0 / 0.56);
     color-scheme: dark;
   }
@@ -188,7 +198,7 @@
 
 :root[data-theme="dark"],
 :root:not([data-theme]) {
-  --on-accent: #0d0f14;
+  --on-accent: #0c0d10;
 }
 
 /* ---------------------------------------------------------------- base frame */
@@ -261,7 +271,7 @@ body {
 }
 
 .main.is-empty {
-  background: var(--ambient), var(--ground);
+  background: var(--ground);
 }
 
 /* ---------------------------------------------------------------- sidebar */
@@ -293,8 +303,12 @@ body {
 .brand-mark {
   width: 24px;
   height: 24px;
+  padding: 3px;
   border-radius: 7px;
-  box-shadow: inset 0 0 0 1px var(--border);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: none;
+  object-fit: contain;
 }
 
 .sidebar-head .brand:has(+ .brand-badge[hidden]) {
@@ -327,11 +341,16 @@ body {
   text-overflow: ellipsis;
 }
 
+.sidebar-scope:has(#brand-badge:not([hidden])) #sidebar-scope-text {
+  display: none;
+}
+
 .brand-badge {
   display: inline-flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   align-items: center;
   justify-content: center;
+  min-width: 0;
   max-width: 100%;
   min-height: 20px;
   margin: 0;
@@ -344,6 +363,8 @@ body {
   font: 500 10.5px/1.2 var(--ui);
   letter-spacing: 0;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .new-chat {
@@ -586,12 +607,7 @@ kbd.shortcut {
 }
 
 .workspace-note {
-  flex-basis: 100%;
-  width: 100%;
-  margin: 0;
-  padding: 0 6px 2px;
-  color: var(--faint);
-  font-size: 11px;
+  display: none;
 }
 
 .theme-switch {
@@ -693,7 +709,9 @@ kbd.shortcut {
   content: none;
 }
 
-.chat-count:not([hidden]) + .chat-subtitle-default {
+.chat-count:not([hidden]) + .chat-subtitle-default,
+.chat-subtitle-default,
+.chat-subtitle:has(#chat-count[hidden]) .chat-subtitle-sep {
   display: none;
 }
 
@@ -866,17 +884,16 @@ kbd.shortcut {
   position: absolute;
   left: 2px;
   top: 0;
-  display: grid;
-  place-items: center;
+  display: block;
   width: 24px;
   height: 24px;
   border-radius: 7px;
-  background: var(--iris-fill);
-  border: 1px solid var(--iris-line);
+  background: var(--brand-logo) center / 72% 72% no-repeat, var(--surface);
+  border: 1px solid var(--border);
   box-shadow: none;
-  color: var(--iris-ink);
-  font: 600 10px/1 var(--ui);
-  letter-spacing: 0.02em;
+  color: transparent;
+  font-size: 0;
+  overflow: hidden;
 }
 
 .msg-assistant .msg-main::before {
@@ -1164,12 +1181,24 @@ kbd.shortcut {
 
 /* ---------------------------------------------------------------- centered empty state */
 
+@keyframes empty-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .empty {
   width: 100%;
   max-width: 56ch;
   margin-inline: auto;
   padding: 0;
   text-align: center;
+  animation: empty-enter 180ms var(--ease-out) both;
 }
 
 .empty-kicker,
@@ -1182,9 +1211,12 @@ kbd.shortcut {
   width: 40px;
   height: 40px;
   margin: 0 auto 14px;
-  border-radius: 11px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--surface);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--shadow-1);
+  object-fit: contain;
 }
 
 .empty-title {
@@ -1437,6 +1469,13 @@ kbd.shortcut {
   box-shadow: inset 0 0 0 1px var(--control);
 }
 
+.model-btn-logo {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  object-fit: contain;
+}
+
 .model-dot {
   width: 6px;
   height: 6px;
@@ -1553,13 +1592,19 @@ kbd.shortcut {
 }
 
 .context-toggle::after {
+  content: "";
   display: inline-block;
-  transform: translateY(-2.5px);
-  color: var(--faint);
+  width: 6px;
+  height: 6px;
+  margin-left: 2px;
+  border-right: 1.5px solid var(--faint);
+  border-bottom: 1.5px solid var(--faint);
+  transform: translateY(-1.5px) rotate(45deg);
+  transition: transform var(--fast) ease;
 }
 
 .context-details[open] > .context-toggle::after {
-  transform: rotate(180deg) translateY(-1px);
+  transform: translateY(1.5px) rotate(-135deg);
 }
 
 .context-track {
@@ -1861,7 +1906,8 @@ kbd.shortcut {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: url("/icon-mark.png") center / cover no-repeat;
+  border: 1px solid var(--border);
+  background: var(--brand-logo) center / 72% 72% no-repeat, var(--surface);
 }
 
 .session-model strong {
@@ -2088,6 +2134,18 @@ button.session-file:hover {
   opacity: 0.9;
 }
 
+.toasts {
+  z-index: 120;
+}
+
+.toast {
+  max-width: min(520px, calc(100vw - 24px));
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--control);
+  box-shadow: var(--shadow-3);
+}
+
 .model-popover {
   width: min(370px, calc(100vw - 16px));
   max-height: min(56dvh, 420px);
@@ -2096,12 +2154,32 @@ button.session-file:hover {
   background: var(--surface);
   border: 1px solid var(--control);
   box-shadow: var(--shadow-3);
+  scrollbar-width: thin;
+  scrollbar-color: var(--control) transparent;
 }
 
 .model-option {
   border-radius: 12px;
   padding: 9px 11px;
   transition: background-color var(--fast) ease, border-color var(--fast) ease;
+}
+
+.model-option-top {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.model-option-logo {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  object-fit: contain;
+}
+
+.model-option-check {
+  margin-left: auto;
 }
 
 .model-option.is-active {
@@ -2196,7 +2274,17 @@ button.session-file:hover {
 /* ---------------------------------------------------------------- login */
 
 .login {
-  background: var(--ambient), var(--ground);
+  background: var(--ground);
+}
+
+.login-mark {
+  width: 36px;
+  height: 36px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  object-fit: contain;
 }
 
 .login-card {

@@ -6,9 +6,10 @@
   <title>Heretic Muse</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f8f8f8" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0c0d10" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" id="app-favicon" href="/logos/muse.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -26,7 +27,7 @@
   <section class="login" id="login" aria-labelledby="login-title" hidden>
     <form class="login-card" id="login-form" method="post" action="/v1/login" novalidate>
       <div class="login-brand">
-        <img class="login-mark" src="/icon-mark.png" alt="" width="36" height="36">
+        <img class="login-mark" id="login-mark" src="/logos/muse.svg" alt="" width="36" height="36">
         <span class="login-app" id="login-app">Heretic Muse</span>
       </div>
       <h1 class="login-title" id="login-title">Sign in</h1>
@@ -49,12 +50,12 @@
     <aside class="sidebar" id="sidebar" aria-label="Chats">
       <div class="sidebar-head">
         <a class="brand" href="/" id="brand">
-          <img class="brand-mark" src="/icon-mark.png" alt="" width="24" height="24">
+          <img class="brand-mark" id="brand-mark" src="/logos/muse.svg" alt="" width="24" height="24">
           <span class="brand-name" id="brand-name">Heretic Muse</span>
         </a>
         <button class="icon-button" type="button" id="sidebar-close" aria-label="Hide chats" title="Hide chats"></button>
       </div>
-      <div class="sidebar-scope"><span>Cloud workspace</span><span class="brand-badge" id="brand-badge" title="The model the server runs" hidden></span></div>
+      <div class="sidebar-scope"><span id="sidebar-scope-text">Colab GPU · Drive cache</span><span class="brand-badge" id="brand-badge" title="The model the server runs" hidden></span></div>
       <button class="new-chat" type="button" id="new-chat" title="New chat (Ctrl+Shift+O)">
         <span class="new-chat-label">New conversation</span>
         <kbd class="shortcut" data-keys="mod+shift+o"></kbd>
@@ -88,7 +89,7 @@
         <button class="icon-button topbar-new" type="button" id="topbar-new" aria-label="New chat" title="New chat (Ctrl+Shift+O)"></button>
         <div class="chat-heading">
           <h1 class="chat-title" id="chat-title">New chat</h1>
-          <div class="chat-subtitle"><span id="active-model-size">Muse 30B</span><span aria-hidden="true">·</span><span class="chat-count" id="chat-count" hidden></span><span class="chat-subtitle-default">Cloud conversation</span></div>
+          <div class="chat-subtitle"><span id="active-model-size">Muse 30B</span><span class="chat-subtitle-sep" aria-hidden="true">·</span><span class="chat-count" id="chat-count" hidden></span><span class="chat-subtitle-default"></span></div>
         </div>
         <button class="topbar-status" type="button" id="topbar-status" data-tone="neutral" title="Open session & server status">
           <span class="status-dot" aria-hidden="true"></span>

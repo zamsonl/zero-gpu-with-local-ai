@@ -1,9 +1,67 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Qwen in OpenCode · Heretic Qwen</title><link rel="stylesheet" href="/agent/setup.css"></head>
-<body><main><a class="back" href="/">← Back to Heretic Qwen</a><p class="product">Heretic Qwen · Local agent</p><h1>Set up Qwen in OpenCode</h1><p class="intro">Double-click the launcher. A local setup window lets you choose a project folder, connect to your Google Colab Qwen server through your relay, and open OpenCode.</p><div class="setup-actions"><a class="download" href="/agent/qwen-local-agent.zip" download>Download guided connector</a><a class="token-link" href="/notebooks/heretic-qwen-colab.ipynb" download="heretic-qwen-colab.ipynb">Download Colab server notebook ↗</a><a class="token-link" href="/notebooks/heretic-qwen-colab-cache.ipynb" download="heretic-qwen-colab-cache.ipynb">Download Drive cache builder ↗</a></div><p class="caption">Windows guided setup · Node.js 20+ · Google Colab GPU + Drive cache · no local AI model</p>
-<section><h2>Start with a double-click</h2><ol><li><em>(Once, recommended)</em> Upload <strong>heretic-qwen-colab-cache.ipynb</strong> to Google Colab on a free <strong>CPU runtime</strong> and run all cells to save Ollama, cloudflared, and your chosen model(s) in Google Drive.</li><li>Start <strong>heretic-qwen-colab.ipynb</strong> on a Colab <strong>GPU runtime</strong> (<code>Runtime → Run all</code>). It automatically picks the best model for your GPU (T4 → 9B Q6_K, L4 → 27B Q4_K_P, A100 → 27B Q5_K_P) and reuses your Google Drive cache.</li><li>Extract the connector ZIP and double-click <strong>Start Qwen OpenCode.cmd</strong>. Choose your project folder and allow installation of any missing reviewed OpenCode and Playwright tools.</li><li>Paste your <strong>Relay Key</strong> (the same <code>QWEN_RELAY_KEY</code> used in Colab Secrets) into the local setup window. Windows remembers it encrypted with DPAPI, so later launches skip key entry.</li><li>Click <strong>Start Qwen</strong>. Setup waits for your Colab notebook to report Ready, reads its live context window, and opens OpenCode in its own terminal.</li></ol><details><summary>Prefer a terminal?</summary><pre><code>node app\opencode.mjs --setup</code></pre><p>Advanced options remain in <strong>OPENCODE.md</strong> inside the <strong>app</strong> folder. Add <code>--continue</code> to resume a saved OpenCode conversation.</p></details><p>On Windows, your Relay Key is remembered using CurrentUser DPAPI encryption; it is never sent to the model or saved as plaintext. Use <code>--forget-relay-key</code> to remove the saved key or <code>--no-remember-key</code> to skip credential storage. <strong>Start Qwen Agent.cmd</strong> opens the same guided setup.</p></section>
-<section><h2>Your first task</h2><p>When OpenCode opens, type this and press Enter:</p><pre><code>List the files in this folder and explain what this project does. Don't edit anything yet.</code></pre><p>For a browser check, ask: <strong>Use the browser to open https://example.com and tell me its heading.</strong> Review tool approvals before accepting. Your model is <code>colab-qwen/qwen3.8-hauhau</code>; the connector enables only this Qwen provider for every agent.</p><p><strong>Thinking modes:</strong> press <strong>Ctrl+T</strong> inside OpenCode (or type <code>/variants</code>) to switch between <strong>fast</strong> (no thinking), <strong>light</strong>, <strong>normal</strong> and <strong>deep</strong>. With no mode chosen, Qwen uses normal.</p></section>
-<section><h2>Visible thinking and automatic compaction</h2><p>Balanced thinking is enabled and visible by default. Use <code>/thinking</code> to collapse or expand it. Before context fills, OpenCode asks the same hosted Qwen on Colab to preserve your task, corrections, files, test results and next steps, then continues automatically. Original conversations remain saved locally.</p><p>The connector adapts automatically to whatever model and context window your Colab GPU loaded (32K on T4 9B, 65K on L4 27B Q4, or 98K–131K on A100 27B Q5). Model requests can wait up to <strong>two hours</strong>. Web chat and OpenCode share the same running Colab server and serialize cleanly; switch back from Images mode to chat before using OpenCode.</p><p>When you close OpenCode, your Colab notebook stays running so you can keep chatting or run another task. Click <strong>Stop Colab server</strong> in the setup window or disconnect the runtime in Colab when finished.</p></section>
-<section><h2>Browser tools, without another setup command</h2><p>Guided setup includes Playwright browser and search tools automatically. Approve one installation if needed; the launcher then checks an isolated, sandboxed browser before connecting. Web searches use the browser and your hosted Qwen, with no other AI provider.</p><p>Windows prefers installed Chrome, then Edge. Advanced launches can select <code>--with-browser --browser chrome</code> or <code>--browser msedge</code>. Browser interactions ask for approval and stay separate from your normal browser profile. Use <code>--setup --no-browser</code> to skip browser tools.</p></section>
-<section><h2>Keep control of your project</h2><p>Ordinary reads and file discovery can run automatically. Edits, terminal commands, searches, external folders, network requests and browser actions ask for approval; known credential files are denied by policy. <strong>Approved terminal commands run with your Windows account's permissions.</strong> Relevant project text and tool results pass through your Cloudflare relay to Qwen in your Google Colab notebook. OpenCode history stays on your PC.</p></section>
-</main></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OpenCode Setup · Heretic Muse</title>
+  <link rel="icon" href="/logos/muse.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/agent/setup.css">
+</head>
+<body>
+<main>
+  <a class="back" href="/">← Back to Heretic Muse</a>
+  <p class="product">Heretic Muse · Local coding agent</p>
+  <h1>Set up OpenCode on your PC</h1>
+  <p class="intro">Use the guided launcher to pick a project folder, connect OpenCode to your Google Colab server through your relay, and start working with local file and browser tools.</p>
+  <div class="setup-actions">
+    <a class="download" href="/agent/qwen-local-agent.zip" download>Download guided connector</a>
+    <a class="token-link" href="/notebooks/heretic-qwen-colab.ipynb" download="heretic-qwen-colab.ipynb">Download Colab server notebook ↗</a>
+    <a class="token-link" href="/notebooks/heretic-qwen-colab-cache.ipynb" download="heretic-qwen-colab-cache.ipynb">Download Drive cache builder ↗</a>
+  </div>
+  <p class="caption">Windows setup · Node.js 20+ · Google Colab GPU + Drive cache · no local AI model required</p>
+
+  <section>
+    <h2>Start with a double-click</h2>
+    <ol>
+      <li><em>(Once, recommended)</em> Upload <strong>heretic-qwen-colab-cache.ipynb</strong> to Google Colab on a free <strong>CPU runtime</strong> and run all cells to cache Ollama, cloudflared, and model weights in Google Drive.</li>
+      <li>Start <strong>heretic-qwen-colab.ipynb</strong> on a Colab <strong>GPU runtime</strong> (<code>Runtime → Run all</code>). It automatically picks the best profile for your GPU (<code>T4 → Qwen 9B Q6_K</code>, <code>L4 / G4 → Muse Glimmer 1.5 30B IQ4_XS</code>, <code>A100 40GB → Muse Glimmer 1.5 30B Q6_K</code>, <code>A100 80GB / H100 → Muse Glimmer 1.5 30B Q8_0</code>) and reuses your Google Drive cache. Optional Qwen4 35B profiles can also be selected from the model picker.</li>
+      <li>Extract the connector ZIP and double-click <strong>Start Qwen OpenCode.cmd</strong>. Choose your project folder and allow installation of any missing reviewed OpenCode and Playwright tools.</li>
+      <li>Paste your <strong>Relay Key</strong> (the same <code>QWEN_RELAY_KEY</code> stored in Colab Secrets) into the local setup window. Windows stores it encrypted with DPAPI so later launches skip key entry.</li>
+      <li>Click <strong>Start Qwen</strong>. Setup waits for your Colab notebook to report Ready, reads its live context window, and opens OpenCode in its own terminal.</li>
+    </ol>
+    <details>
+      <summary>Prefer a terminal?</summary>
+      <pre><code>node app\opencode.mjs --setup</code></pre>
+      <p>Advanced options are documented in <strong>OPENCODE.md</strong> inside the <strong>app</strong> folder. Add <code>--continue</code> to resume a saved OpenCode conversation.</p>
+    </details>
+    <p>On Windows, your Relay Key is saved using CurrentUser DPAPI encryption; it is never sent to the model or written as plaintext. Use <code>--forget-relay-key</code> to remove the saved key or <code>--no-remember-key</code> to skip credential storage. <strong>Start Qwen Agent.cmd</strong> opens the same setup window.</p>
+  </section>
+
+  <section>
+    <h2>Your first task</h2>
+    <p>When OpenCode opens, type this and press Enter:</p>
+    <pre><code>List the files in this folder and explain what this project does. Don't edit anything yet.</code></pre>
+    <p>For a browser check, ask: <strong>Use the browser to open https://example.com and tell me its heading.</strong> Review tool approvals before accepting. The connector routes through <code>colab-qwen/qwen3.8-hauhau</code> as the provider ID and uses whichever model is active on your Colab server.</p>
+    <p><strong>Thinking modes:</strong> press <strong>Ctrl+T</strong> inside OpenCode (or type <code>/variants</code>) to switch between <strong>fast</strong> (no thinking), <strong>light</strong>, <strong>normal</strong>, and <strong>deep</strong>. With no mode chosen, normal is used.</p>
+  </section>
+
+  <section>
+    <h2>Visible thinking and automatic compaction</h2>
+    <p>Balanced thinking is enabled and visible by default. Use <code>/thinking</code> to collapse or expand it. Before context fills, OpenCode asks your hosted model on Colab to summarize the task, corrections, files, test results, and next steps, then continues without dropping saved history.</p>
+    <p>The connector adapts to whatever model and context window your Colab GPU loaded (for example, up to 32K on T4 9B, 65K–131K on L4 / A100 40GB, and up to 262K on A100 80GB). Requests can wait up to <strong>two hours</strong>. Web chat and OpenCode share the same running Colab server and serialize cleanly; switch back from Images mode to chat before using OpenCode.</p>
+    <p>When you close OpenCode, your Colab notebook stays running so you can keep chatting or run another task. Click <strong>Stop Colab server</strong> in the setup window or disconnect the runtime in Colab when finished.</p>
+  </section>
+
+  <section>
+    <h2>Browser tools</h2>
+    <p>Guided setup includes Playwright browser and search tools automatically. Approve one installation if needed; the launcher checks an isolated, sandboxed browser before connecting. Web searches run through the browser and your hosted server with no third-party AI provider.</p>
+    <p>Windows prefers installed Chrome, then Edge. Advanced launches can select <code>--with-browser --browser chrome</code> or <code>--browser msedge</code>. Browser interactions ask for approval and stay separate from your normal browser profile. Use <code>--setup --no-browser</code> to skip browser tools.</p>
+  </section>
+
+  <section>
+    <h2>Project permissions</h2>
+    <p>Ordinary reads and file discovery can run automatically. Edits, terminal commands, searches, external folders, network requests, and browser actions ask for approval; known credential files are denied by policy. <strong>Approved terminal commands run with your Windows account permissions.</strong> Relevant project text and tool results pass through your Cloudflare relay to your Google Colab notebook. OpenCode history stays on your PC.</p>
+  </section>
+</main>
+</body>
+</html>

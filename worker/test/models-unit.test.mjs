@@ -7,7 +7,7 @@ import { COLAB_MODELS, cloudModelsFor, publicCloudModels, resolveRuntimeTarget }
 import { parseChatMlPrompt, streamCloudChat, toOpenAiRequest } from "../src/cloud-stream.js";
 import { validGpuVramGib, validModelFamily, validModelSize, validProfileKey } from "../src/target.js";
 import { continuationPrompt, rawStopTokens, sampling, thinkSplitter } from "../src/prompt.js";
-import { brandFor } from "../public/js/brand.js";
+import { brandFor, logoFor } from "../public/js/brand.js";
 
 function sseResponse(events, status = 200) {
   const encoder = new TextEncoder();
@@ -209,5 +209,28 @@ describe("dynamic website branding (brandFor)", () => {
     assert.deepEqual(brandFor({ server: "ready", selected_model: "cloud:custom", active_backend: "cloud", model_name: "Llama-4 Scout" }), {
       shortName: "Llama-4", brandName: "Heretic Llama-4", monogram: "HL", modelSize: "35B", isCloud: true,
     });
+  });
+
+  test("maps model IDs, brand objects, and live statuses to the matching logo asset (logoFor)", () => {
+    const muse = { key: "muse", src: "/logos/muse.svg", label: "Muse" };
+    const qwen = { key: "qwen", src: "/logos/qwen.svg", label: "Qwen" };
+    const deepseek = { key: "deepseek", src: "/logos/deepseek.svg", label: "DeepSeek" };
+    const custom = { key: "custom", src: "/logos/custom.svg", label: "Custom" };
+
+    assert.deepEqual(logoFor({ server: "offline", selected_model: "auto" }), muse);
+    assert.deepEqual(logoFor("auto"), muse);
+    assert.deepEqual(logoFor("muse-q6"), muse);
+    assert.deepEqual(logoFor({ server: "ready", model_name: "Muse Glimmer 1.5 30B Uncensored", model_size: "30B" }), muse);
+
+    for (const id of ["hauhau-q5", "openuncensored-q5", "orcarouter-q6", "9b-q6", "27b-q5", "cloud:openuncensored-qwen4"]) {
+      assert.deepEqual(logoFor(id), qwen, id);
+    }
+    assert.deepEqual(logoFor({ server: "ready", model_name: "Qwen 9B Q6_K", model_size: "9B" }), qwen);
+
+    assert.deepEqual(logoFor("cloud:openuncensored-deepseek-v4.1-flash"), deepseek);
+    assert.deepEqual(logoFor(brandFor({ server: "ready", selected_model: "cloud:openuncensored-deepseek-v4.1-flash", active_backend: "cloud" })), deepseek);
+
+    assert.deepEqual(logoFor({ server: "ready", selected_model: "cloud:custom", active_backend: "cloud", model_name: "Llama-4 Scout" }), custom);
+    assert.deepEqual(logoFor(brandFor({ server: "ready", selected_model: "cloud:custom", active_backend: "cloud", model_name: "Llama-4 Scout" })), custom);
   });
 });

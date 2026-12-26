@@ -42,15 +42,21 @@ export class Thread {
     this.actions = actions;
     this.avatar = "HM";
     this.brandName = "Heretic Muse";
+    this.logoSrc = "/logos/muse.svg";
   }
 
-  setBrand(brandName, monogram) {
+  setBrand(brandName, monogram, logoSrc) {
     const name = brandName || "Heretic Muse";
     if (this.brandName !== name) {
       this.brandName = name;
       for (const node of this.el.querySelectorAll(".msg-assistant > .msg-main")) node.dataset.brand = name;
     }
     this.setAvatar(monogram);
+    if (logoSrc && this.logoSrc !== logoSrc) {
+      this.logoSrc = logoSrc;
+      const mark = this.el.querySelector(".empty-mark");
+      if (mark) mark.src = logoSrc;
+    }
   }
 
   setAvatar(text) {
@@ -60,41 +66,39 @@ export class Thread {
     for (const node of this.el.querySelectorAll(".msg-assistant > .msg-avatar")) node.textContent = value;
   }
 
-  /** Shows the empty state for a new chat: the name, unredacted once, and the server at a glance. */
-  showEmpty({ label, numCtx, active = false, modelSize = "30B", shortName = "Muse", isCloud = false }) {
-    const title = h("h2", { class: "empty-title" });
+  /** Shows the empty state for a new chat: the active model logo, title, and server summary. */
+  showEmpty({ label, numCtx, active = false, modelSize = "30B", shortName = "Muse", isCloud = false, logoSrc = null }) {
+    const src = logoSrc || this.logoSrc || "/logos/muse.svg";
+    if (logoSrc) this.logoSrc = logoSrc;
+    const title = h("h2", { class: "empty-title", text: label });
     title.dataset.brandLabel = label;
     const subtitle = h("p", { class: "empty-text" });
     const blurb = emptyBlurb(numCtx, active, modelSize, shortName, isCloud);
-    uncensorTitle(title, label).catch(() => {
-      title.classList.remove("is-censored");
-      title.textContent = label;
-    });
     subtitle.textContent = blurb;
     subtitle.dataset.contextText = blurb;
     this.el.replaceChildren(
       h(
         "div",
         { class: "empty" },
-        h("img", { class: "empty-mark", src: "/icon-mark.png", alt: "", width: "40", height: "40" }),
+        h("img", { class: "empty-mark", src, alt: "", width: "40", height: "40" }),
         title,
         subtitle,
       ),
     );
   }
 
-  /** Refresh capacity without replaying the welcome animation on every status poll. */
-  refreshEmpty({ label, numCtx, active = false, modelSize = "30B", shortName = "Muse", isCloud = false }) {
+  /** Refresh model logo, title, and capacity without remounting the empty state on status polls. */
+  refreshEmpty({ label, numCtx, active = false, modelSize = "30B", shortName = "Muse", isCloud = false, logoSrc = null }) {
+    if (logoSrc) {
+      this.logoSrc = logoSrc;
+      const mark = this.el.querySelector(".empty-mark");
+      if (mark && mark.getAttribute("src") !== logoSrc) mark.src = logoSrc;
+    }
     if (label) {
       const title = this.el.querySelector(".empty-title");
       if (title && title.dataset.brandLabel !== label) {
-        const nextTitle = h("h2", { class: "empty-title" });
-        nextTitle.dataset.brandLabel = label;
-        title.replaceWith(nextTitle);
-        uncensorTitle(nextTitle, label).catch(() => {
-          nextTitle.classList.remove("is-censored");
-          nextTitle.textContent = label;
-        });
+        title.dataset.brandLabel = label;
+        title.textContent = label;
       }
     }
     const subtitle = this.el.querySelector(".empty-text");

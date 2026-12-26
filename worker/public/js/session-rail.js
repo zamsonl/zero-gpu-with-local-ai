@@ -186,7 +186,18 @@ export class SessionRail {
         : lowName.includes("qwen")
           ? "Qwen"
           : fromLabel || "Qwen";
-    const fallbackSize = shortName === "Muse" ? "30B" : shortName === "DeepSeek" ? "763B" : "27B";
+    const selected = String(server?.selected_model || "");
+    const fallbackSize = shortName === "Muse"
+      ? "30B"
+      : shortName === "DeepSeek"
+        ? "763B"
+        : selected.startsWith("9b-")
+          ? "9B"
+          : selected.startsWith("27b-")
+            ? "27B"
+            : /^(hauhau|openuncensored|orcarouter|qwen4)-|^cloud:openuncensored-qwen4/.test(selected)
+              ? "35B"
+              : "27B";
     const sizeText = (active && server?.model_size) || (!fromLabel && server?.model_size) || fallbackSize;
     panels.model.replaceChildren(
       h("div", { class: "session-model" }, h("strong", { text: active && server?.model_name ? server.model_name : (snapshot.modelLabel || "Heretic Muse") }), h("small", { text: `${sizeText} ${shortName}${active && server.quant ? ` · ${server.quant}` : ""}` })),

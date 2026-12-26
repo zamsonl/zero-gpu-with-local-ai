@@ -11,7 +11,7 @@ const CHOICES = [
   { value: "light", label: "Light", icon: "sun" },
   { value: "dark", label: "Dark", icon: "moon" },
 ];
-const THEME_COLORS = { light: "#f8f8f8", dark: "#111111" };
+const THEME_COLORS = { light: "#f8f9fb", dark: "#0c0d10" };
 const DEFAULT = "light";
 const LIGHT_QUERY = "(prefers-color-scheme: light)";
 const DARK_QUERY = "(prefers-color-scheme: dark)";

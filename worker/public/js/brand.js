@@ -51,3 +51,25 @@ export function brandFor(status = null, config = null) {
 
   return { shortName, brandName, monogram, modelSize, isCloud };
 }
+
+const LOGOS = {
+  muse: { key: "muse", src: "/logos/muse.svg", label: "Muse" },
+  qwen: { key: "qwen", src: "/logos/qwen.svg", label: "Qwen" },
+  deepseek: { key: "deepseek", src: "/logos/deepseek.svg", label: "DeepSeek" },
+  custom: { key: "custom", src: "/logos/custom.svg", label: "Custom" },
+};
+
+export function logoFor(input = null, config = null) {
+  if (typeof input === "string") {
+    const s = input.trim().toLowerCase();
+    if (s === "auto" || s === "") return LOGOS.muse;
+    if (s.includes("deepseek")) return LOGOS.deepseek;
+    if (s.includes("muse") || s.includes("glimmer")) return LOGOS.muse;
+    if (s.includes("qwen") || /^(hauhau|openuncensored|orcarouter|27b|9b)-/.test(s)) return LOGOS.qwen;
+    return LOGOS.custom;
+  }
+  if (input && typeof input === "object" && typeof input.shortName === "string") {
+    return logoFor(input.shortName);
+  }
+  return logoFor(brandFor(input, config).shortName);
+}

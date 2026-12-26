@@ -2,6 +2,7 @@
 // and Colab GPU profiles (with live hot-switching on a running Colab GPU).
 
 import { api } from "./api.js";
+import { logoFor } from "./brand.js";
 import { h } from "./dom.js";
 import { closePopover, openPopover } from "./popover.js";
 import { toast } from "./toast.js";
@@ -26,7 +27,7 @@ function shortButtonLabel(status, catalog) {
       if (status.model_name.includes("27B")) return `Auto · 27B ${q}`;
       if (status.model_name.includes("9B")) return `Auto · 9B ${q}`;
     }
-    return "Auto";
+    return "Auto · Muse";
   }
   const colab = catalog?.colab_models?.find((m) => m.id === selected);
   if (colab) {
@@ -49,16 +50,32 @@ export class ModelPicker {
     this.labelEl = document.getElementById("model-picker-label");
     this.catalog = null;
     if (!this.button) return;
-    if (!this.button.querySelector(".model-dot")) this.button.prepend(h("span", { class: "model-dot", "aria-hidden": "true" }));
+    this.#ensureButtonIcons();
 
     this.button.addEventListener("click", () => this.#open());
     this.status?.addEventListener("change", () => this.render());
     this.render();
   }
 
+  #ensureButtonIcons() {
+    let dot = this.button.querySelector(".model-dot");
+    if (!dot) {
+      dot = h("span", { class: "model-dot", "aria-hidden": "true" });
+      this.button.prepend(dot);
+    }
+    let logoImg = this.button.querySelector(".model-btn-logo");
+    if (!logoImg) {
+      logoImg = h("img", { class: "model-btn-logo", src: "/logos/muse.svg", alt: "", width: "15", height: "15" });
+      dot.after(logoImg);
+    }
+    return logoImg;
+  }
+
   render() {
     if (!this.button) return;
-    if (!this.button.querySelector(".model-dot")) this.button.prepend(h("span", { class: "model-dot", "aria-hidden": "true" }));
+    const logoImg = this.#ensureButtonIcons();
+    const logo = logoFor(this.status?.status, { selected_model: this.catalog?.selected_model });
+    if (logoImg.getAttribute("src") !== logo.src) logoImg.src = logo.src;
     const text = shortButtonLabel(this.status?.status, this.catalog);
     if (this.labelEl) this.labelEl.textContent = text;
     else this.button.textContent = text;
@@ -75,7 +92,7 @@ export class ModelPicker {
 
   async #open() {
     if (!this.button) return;
-    if (!this.button.querySelector(".model-dot")) this.button.prepend(h("span", { class: "model-dot", "aria-hidden": "true" }));
+    this.#ensureButtonIcons();
     if (this.button.getAttribute("aria-expanded") === "true") {
       closePopover();
       return;
@@ -123,6 +140,7 @@ export class ModelPicker {
         h(
           "div",
           { class: "model-option-top" },
+          h("img", { class: "model-option-logo", src: logoFor(item.id === "cloud:custom" ? (data.model_name || item.id) : item.id).src, alt: "", width: "16", height: "16" }),
           h("span", { class: "model-option-title", text: item.label }),
           active ? h("span", { class: "model-option-check", "aria-hidden": "true", text: "✓" }) : null,
         ),
@@ -135,6 +153,7 @@ export class ModelPicker {
       const active = selected === item.id;
       const running = data.active_profile_key && data.active_profile_key === item.id;
       const tooSmall = data.colab_online && item.id !== "auto" && gpuFree != null && gpuFree < item.min_vram_gib;
+      const itemLogo = logoFor(item.id === "auto" ? (data.active_profile_key || "auto") : item.id);
       const badges = [
         h("span", { class: "model-option-badge", text: item.quant }),
         h("span", { class: "model-option-badge", text: item.author }),
@@ -156,6 +175,7 @@ export class ModelPicker {
         h(
           "div",
           { class: "model-option-top" },
+          h("img", { class: "model-option-logo", src: itemLogo.src, alt: "", width: "16", height: "16" }),
           h("span", { class: "model-option-title", text: item.label }),
           active ? h("span", { class: "model-option-check", "aria-hidden": "true", text: "✓" }) : null,
         ),
