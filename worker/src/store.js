@@ -73,6 +73,38 @@ export async function deleteChat(db, id, bucket = null) {
   return results.at(-1).meta.changes > 0;
 }
 
+/**
+ * Forks `sourceChatId` (all messages, or up through `throughMessageId`) into a new independent
+ * chat inside a single atomic D1 batch.
+ */
+export async function forkChat(db, { sourceChatId, throughMessageId = null, id, title, now }) {
+  if (throughMessageId !== null) {
+    const marker = await db
+      .prepare("SELECT id FROM messages WHERE chat_id = ?1 AND id = ?2")
+      .bind(sourceChatId, throughMessageId)
+      .first();
+    if (!marker) return { missingMessage: true, chat: null };
+  }
+  const results = await db.batch([
+    db
+      .prepare("INSERT INTO chats (id, title, created_at, updated_at, message_count) VALUES (?1, ?2, ?3, ?3, 0)")
+      .bind(id, title, now),
+    db
+      .prepare(
+        `INSERT INTO messages (chat_id, role, content, thinking, status, stats, attachments, created_at)
+         SELECT ?1, role, content, thinking, status, stats, attachments, created_at
+         FROM messages
+         WHERE chat_id = ?2 AND (?3 IS NULL OR id <= ?3)
+         ORDER BY id`,
+      )
+      .bind(id, sourceChatId, throughMessageId),
+    db
+      .prepare(`UPDATE chats SET message_count = ${COUNT_MESSAGES} WHERE id = ?1 RETURNING ${CHAT_COLUMNS}`)
+      .bind(id),
+  ]);
+  return { missingMessage: false, chat: results.at(-1).results[0] };
+}
+
 export async function listMessages(db, chatId) {
   const { results } = await db
     .prepare(`SELECT ${MESSAGE_COLUMNS} FROM messages WHERE chat_id = ?1 ORDER BY id`)

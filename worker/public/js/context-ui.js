@@ -9,15 +9,17 @@ import { NORMAL_PROMPT_CHARS, NORMAL_DOCUMENT_CHARS } from "./long-input-ui.js";
 export const contextReady = (status) => ["ready", "idle", "images", "reconnecting"].includes(status?.server) && Number.isInteger(status?.num_ctx);
 
 /** A request preview contains document text, never picture data. */
-export function previewBody({ draft = "", attachments = [], think, web = true }) {
+export function previewBody({ draft = "", attachments = [], think, web = true, style = "normal" }) {
   const files = attachments.filter((file) => !file.reading);
-  return {
+  const body = {
     content: draft,
     think,
     web,
     attachments: files.filter((file) => !isPictureAttachment(file)).map(({ name, type, text }) => ({ name, type, text })),
     pictures_count: files.filter(isPictureAttachment).length,
   };
+  if (style && style !== "normal") body.style = style;
+  return body;
 }
 
 export class ContextView {

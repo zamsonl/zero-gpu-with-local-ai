@@ -49,6 +49,31 @@ export async function deleteChat({ env, params }) {
   return json({ ok: true });
 }
 
+export async function forkChat({ env, request, params }) {
+  const source = await requireChat(env.DB, params.id);
+  const body = request.body ? await readJsonObject(request, 2048, { allowEmpty: true }) : {};
+  const throughMessageId = body.through_message_id ?? null;
+  if (throughMessageId !== null && !(Number.isSafeInteger(throughMessageId) && throughMessageId > 0)) {
+    throw badRequest('"through_message_id" must be a message id.');
+  }
+  const id = body.id == null ? randomId() : expectChatId(body.id);
+  const title = body.title == null
+    ? normalizeTitle(`${source.title || "New chat"} (branch)`)
+    : normalizeTitle(expectString(body.title, "title"));
+  if (!title) throw badRequest('"title" must not be empty.');
+  const result = await store.forkChat(env.DB, {
+    sourceChatId: source.id,
+    throughMessageId,
+    id,
+    title,
+    now: nowIso(),
+  });
+  if (result.missingMessage) {
+    throw badRequest('"through_message_id" must be a message in this chat.');
+  }
+  return json({ chat: result.chat }, 201);
+}
+
 export async function exportChat({ env, params }) {
   const chat = await requireChat(env.DB, params.id);
   // Markdown assembly is buffered. Refuse a large aggregate before loading R2 originals

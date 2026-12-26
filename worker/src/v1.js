@@ -73,6 +73,7 @@ const ROUTES = [
   ["PATCH", CHAT, chats.renameChat],
   ["DELETE", CHAT, chats.deleteChat],
   ["GET", `${CHAT}/export`, chats.exportChat],
+  ["POST", `${CHAT}/fork`, chats.forkChat],
   ["GET", `${CHAT}/live`, liveReply],
   ["POST", `${CHAT}/context`, previewContext],
   ["POST", `${CHAT}/compact`, compactSession],

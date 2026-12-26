@@ -123,10 +123,15 @@ export class Composer {
     });
     this.input.addEventListener("paste", (event) => {
       const files = [...(event.clipboardData?.files ?? [])];
-      if (files.length) {
-        event.preventDefault();
-        this.addFiles(files);
+      if (!files.length) return;
+      const plain = event.clipboardData?.getData?.("text/plain") ?? "";
+      const types = [...(event.clipboardData?.types ?? [])];
+      const onlyImages = files.every((f) => /^image\//i.test(f.type || ""));
+      if (plain.trim() && onlyImages && (types.includes("text/html") || !this.actions.canSeePictures?.())) {
+        return;
       }
+      event.preventDefault();
+      this.addFiles(files);
     });
     this.input.addEventListener("input", () => this.#onInput());
     this.input.addEventListener("keydown", (event) => {
@@ -419,6 +424,30 @@ export class Composer {
   /** What the API takes for the chosen effort: false, "low", "medium" or true. */
   get think() {
     return EFFORTS.find((e) => e.id === this.effort).think;
+  }
+
+  /** Programmatically selects a reasoning effort (used by slash commands). */
+  setEffort(id) {
+    if (this.#generating || this.#preparing || !this.#validEffort(id)) return false;
+    this.effort = id;
+    this.#efforts.set(this.#draftKey, id);
+    if (this.#draftKey === "new") {
+      this.#defaultEffort = id;
+      storage.set(THINK_KEY, id === DEFAULT_EFFORT ? null : id);
+    } else {
+      storage.set(CHAT_THINK_KEY + this.#draftKey.slice(5), id);
+    }
+    this.#syncThink();
+    return true;
+  }
+
+  /** Programmatically toggles or sets web search (used by slash commands). */
+  setWeb(on) {
+    if (this.#generating || this.#preparing) return false;
+    this.web = Boolean(on);
+    storage.set(WEB_KEY, this.web ? null : "off");
+    this.#syncWeb();
+    return true;
   }
 
   #validEffort(value) { return EFFORTS.some((effort) => effort.id === value) ? value : null; }

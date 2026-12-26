@@ -1,0 +1,116 @@
+// Integration tests for POST /v1/chats/:id/fork (conversation branching) and response styles
+// on /v1/chats/:id/turn and /v1/chats/:id/context.
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { after, before, describe, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { WORKER_DIR, startStack } from "./dev-stack.mjs";
+
+const STATE = ".test-state/fork-and-style";
+let stack;
+
+async function removeState(state) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      fs.rmSync(path.resolve(WORKER_DIR, state), { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (attempt >= 40 || !["EPERM", "EBUSY", "ENOTEMPTY"].includes(err.code)) throw err;
+      await delay(250);
+    }
+  }
+}
+
+async function call(method, pathname, { body } = {}) {
+  const init = { method, headers: {} };
+  if (body !== undefined) {
+    init.body = JSON.stringify(body);
+    init.headers["content-type"] = "application/json";
+  }
+  const res = await fetch(stack.url + pathname, init);
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch { /* ndjson or plain */ }
+  return { status: res.status, text, json };
+}
+
+before(async () => {
+  await removeState(STATE);
+  stack = await startStack({ port: 8814, mockPort: 11514, state: STATE });
+});
+
+after(async () => {
+  await stack?.stop();
+  await removeState(STATE);
+});
+
+describe("conversation branching & response styles", () => {
+  test("turn applies response style to system prompt and rejects invalid styles", async () => {
+    const chatRes = await call("POST", "/v1/chats", { body: {} });
+    assert.equal(chatRes.status, 201);
+    const chatId = chatRes.json.chat.id;
+
+    const badCtx = await call("POST", `/v1/chats/${chatId}/context`, { body: { content: "hi", style: "bogus" } });
+    assert.equal(badCtx.status, 400);
+
+    const goodCtx = await call("POST", `/v1/chats/${chatId}/context`, { body: { content: "hi", style: "concise" } });
+    assert.equal(goodCtx.status, 200);
+    assert.ok(goodCtx.json.context.system_tokens > 0);
+
+    const badTurn = await call("POST", `/v1/chats/${chatId}/turn`, { body: { content: "hi", style: "invalid" } });
+    assert.equal(badTurn.status, 400);
+
+    // Markdown heading prefix should be cleaned from auto-title.
+    const t1 = await call("POST", `/v1/chats/${chatId}/turn`, { body: { content: "# Explain branching", think: false, web: false, style: "concise" } });
+    assert.equal(t1.status, 200, t1.text);
+    const sent = stack.mock.lastChat();
+    assert.equal(sent.messages[0].role, "system");
+    assert.match(sent.messages[0].content, /Response style: Concise/);
+
+    const afterTurn = await call("GET", `/v1/chats/${chatId}`);
+    assert.equal(afterTurn.json.chat.title, "Explain branching");
+  });
+
+  test("fork copies full chat, supports partial through_message_id, preserves attachments, and stays independent on delete", async () => {
+    const created = await call("POST", "/v1/chats", { body: { title: "Original" } });
+    const srcId = created.json.chat.id;
+    const attachment = { name: "notes.txt", type: "text/plain", text: "alpha note" };
+    await call("POST", `/v1/chats/${srcId}/turn`, { body: { content: "First message", attachments: [attachment], think: false, web: false } });
+    await call("POST", `/v1/chats/${srcId}/turn`, { body: { content: "Second message", think: false, web: false } });
+
+    const srcData = (await call("GET", `/v1/chats/${srcId}`)).json;
+    assert.equal(srcData.messages.length, 4);
+
+    // Full fork
+    const fullFork = await call("POST", `/v1/chats/${srcId}/fork`, { body: {} });
+    assert.equal(fullFork.status, 201, fullFork.text);
+    assert.equal(fullFork.json.chat.title, "Original (branch)");
+    assert.equal(fullFork.json.chat.message_count, 4);
+    const fullData = (await call("GET", `/v1/chats/${fullFork.json.chat.id}`)).json;
+    assert.equal(fullData.messages.length, 4);
+    assert.deepEqual(fullData.messages[0].attachments, [{ ...attachment, size: attachment.text.length }]);
+
+    // Partial fork through second message (first user + first assistant)
+    const cutoffId = srcData.messages[1].id;
+    const partFork = await call("POST", `/v1/chats/${srcId}/fork`, { body: { through_message_id: cutoffId } });
+    assert.equal(partFork.status, 201, partFork.text);
+    assert.equal(partFork.json.chat.message_count, 2);
+    const partData = (await call("GET", `/v1/chats/${partFork.json.chat.id}`)).json;
+    assert.deepEqual(partData.messages.map((m) => m.role), ["user", "assistant"]);
+
+    // Invalid through_message_id rejected with 400
+    const missing = await call("POST", `/v1/chats/${srcId}/fork`, { body: { through_message_id: 999999 } });
+    assert.equal(missing.status, 400);
+
+    // Deleting fork does not affect original
+    const del = await call("DELETE", `/v1/chats/${fullFork.json.chat.id}`);
+    assert.equal(del.status, 200);
+    const stillThere = await call("GET", `/v1/chats/${srcId}`);
+    assert.equal(stillThere.status, 200);
+    assert.equal(stillThere.json.messages.length, 4);
+  });
+});

@@ -181,6 +181,11 @@ export const api = {
       .then(json)
       .then((body) => body.chat),
 
+  forkChat: (id, body = {}) =>
+    request(`/v1/chats/${encodeURIComponent(id)}/fork`, { method: "POST", body })
+      .then(json)
+      .then((res) => res.chat),
+
   deleteChat: (id) => request(`/v1/chats/${encodeURIComponent(id)}`, { method: "DELETE" }).then(json),
 
   /** Resolves to `{ blob, filename }` for the chat's Markdown export. */

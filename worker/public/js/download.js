@@ -10,6 +10,7 @@ const EXTENSIONS = {
   ruby: "rb", rb: "rb", php: "php", swift: "swift", lua: "lua", perl: "pl", r: "r",
   sql: "sql", yaml: "yml", yml: "yml", toml: "toml", ini: "ini", dockerfile: "Dockerfile",
   makefile: "mk", markdown: "md", md: "md", diff: "diff", patch: "diff", graphql: "graphql",
+  csv: "csv", tsv: "tsv", mermaid: "mmd", astro: "astro", vue: "vue", svelte: "svelte",
   vbnet: "vb", objectivec: "m", text: "txt", plaintext: "txt", txt: "txt",
 };
 

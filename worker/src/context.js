@@ -7,6 +7,7 @@ import { reasoningInstructions, sampling } from "./prompt.js";
 import { getChat, listTranscript } from "./store.js";
 import { readTarget, serverInfo } from "./target.js";
 import { readModelSelection, resolveRuntimeTarget } from "./models.js";
+import { validStyleId, withStylePreferences } from "./styles.js";
 import { MAX_CONTENT_CHARS } from "./validate.js";
 
 export const CONTEXT_OVERHEAD = 1024;
@@ -42,9 +43,9 @@ export function validCheckpoint(checkpoint, transcript) {
 }
 
 /** `transcript` already has attachment text/images mapped, and includes the draft when present. */
-export function planContext({ transcript, numCtx, think = true, preferences = {}, checkpoint = null, partial = null, lastMeasured = null, toolReserveChars = 0 }) {
+export function planContext({ transcript, numCtx, think = true, preferences = {}, checkpoint = null, partial = null, lastMeasured = null, toolReserveChars = 0, modelFamily = "qwen35" }) {
   checkpoint = validCheckpoint(checkpoint, transcript);
-  const options = sampling(think, numCtx, preferences);
+  const options = sampling(think, numCtx, preferences, 512, modelFamily);
   const system = [preferences.system_prompt?.trim(), reasoningInstructions(think)].filter(Boolean).join("\n\n");
   const systemTokens = estimatedTokens(system);
   const inputBudget = Math.max(0, numCtx - options.num_predict - CONTEXT_OVERHEAD);
@@ -137,11 +138,11 @@ export async function lastMeasured(db, chatId) {
 export async function contextForChat(env, chatId, { transcript = null, think = true, partial = null, checkpoint = undefined, last = undefined } = {}) {
   const [rawTarget, selection] = await Promise.all([readTarget(env.DB), readModelSelection(env.DB)]);
   const registered = resolveRuntimeTarget(env, rawTarget, selection).registered;
-  const { numCtx, vision } = serverInfo(env, registered);
+  const { numCtx, vision, modelFamily } = serverInfo(env, registered);
   const preferences = await readPreferences(env.DB, env);
   transcript ??= await listTranscript(env.DB, chatId);
   return planContext({
-    transcript: mappedTranscript(transcript, vision), numCtx, think, preferences, partial,
+    transcript: mappedTranscript(transcript, vision), numCtx, think, preferences, partial, modelFamily,
     checkpoint: checkpoint === undefined ? await readCheckpoint(env.DB, chatId) : checkpoint,
     lastMeasured: last === undefined ? await lastMeasured(env.DB, chatId) : last,
   });
@@ -153,6 +154,7 @@ export async function previewContext({ env, request, params }) {
   if (body.content != null && (typeof body.content !== "string" || body.content.length > MAX_CONTENT_CHARS)) throw badRequest(`"content" must contain at most ${MAX_CONTENT_CHARS.toLocaleString("en-US")} characters.`);
   if (body.think != null && ![true, false, "medium", "low"].includes(body.think)) throw badRequest('Invalid "think" value.');
   if (body.web != null && typeof body.web !== "boolean") throw badRequest('"web" must be true or false.');
+  if (body.style != null && !validStyleId(body.style)) throw badRequest('Invalid "style" value.');
   const attachments = parseAttachments(body.attachments);
   const pictures = body.pictures_count ?? 0;
   if (!Number.isInteger(pictures) || pictures < 0 || pictures > 4) throw badRequest('"pictures_count" must be from zero to four.');
@@ -167,9 +169,10 @@ export async function previewContext({ env, request, params }) {
     transcript = transcript.slice(0, index);
   }
   const [rawTarget, selection] = await Promise.all([readTarget(env.DB), readModelSelection(env.DB)]);
-  const { numCtx, vision } = serverInfo(env, resolveRuntimeTarget(env, rawTarget, selection).registered);
+  const { numCtx, vision, modelFamily } = serverInfo(env, resolveRuntimeTarget(env, rawTarget, selection).registered);
   const mapped = mappedTranscript(transcript, vision);
   if (body.content || attachments.length || pictures) mapped.push({ role: "user", content: modelContent(body.content ?? "", attachments), pictures_count: pictures + modelImages(attachments).length });
-  const plan = planContext({ transcript: mapped, numCtx, think: body.think ?? true, preferences: await readPreferences(env.DB, env), checkpoint: params.id ? await readCheckpoint(env.DB, params.id) : null, lastMeasured: params.id ? await lastMeasured(env.DB, params.id) : null, toolReserveChars: (body.web ?? true) ? WEB_RESERVE_CHARS : 0 });
+  const preferences = withStylePreferences(await readPreferences(env.DB, env), body.style);
+  const plan = planContext({ transcript: mapped, numCtx, think: body.think ?? true, preferences, checkpoint: params.id ? await readCheckpoint(env.DB, params.id) : null, lastMeasured: params.id ? await lastMeasured(env.DB, params.id) : null, toolReserveChars: (body.web ?? true) ? WEB_RESERVE_CHARS : 0, modelFamily });
   return json({ context: plan.context });
 }

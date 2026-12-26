@@ -50,11 +50,16 @@ export class Sidebar {
     this.backdrop.addEventListener("click", () => this.hide());
     this.search.addEventListener("input", () => this.#onSearchInput());
     this.search.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && this.search.value) {
+      if (event.key !== "Escape") return;
+      if (this.search.value) {
         event.preventDefault();
         event.stopPropagation();
         this.search.value = "";
         this.#onSearchInput();
+      } else {
+        event.preventDefault();
+        event.stopPropagation();
+        document.getElementById("prompt")?.focus({ preventScroll: true });
       }
     });
     DRAWER_QUERY.addEventListener("change", () => this.#syncLayout());
@@ -91,7 +96,16 @@ export class Sidebar {
   upsert(chat) {
     const others = this.#chats.filter((c) => c.id !== chat.id);
     this.#chats = [chat, ...others].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-    if (this.#search) this.#search.chats = this.#search.chats.map((c) => (c.id === chat.id ? chat : c));
+    if (this.#search) {
+      const has = this.#search.chats.some((c) => c.id === chat.id);
+      if (has) {
+        this.#search.chats = this.#search.chats
+          .map((c) => (c.id === chat.id ? chat : c))
+          .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      } else if ((chat.title || "").toLowerCase().includes(this.#search.query.toLowerCase())) {
+        this.#search.chats = [chat, ...this.#search.chats].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      }
+    }
     this.#render();
   }
 
@@ -262,6 +276,7 @@ export class Sidebar {
       anchor,
       [
         { label: "Rename", icon: "edit", onSelect: () => this.actions.onRename(chat) },
+        { label: "Branch chat", icon: "fork", onSelect: () => this.actions.onFork?.(chat) },
         { label: "Export as Markdown", icon: "download", onSelect: () => this.actions.onExport(chat) },
         { label: "Compact session", icon: "spark", disabled: !this.actions.canCompact?.(chat), onSelect: () => this.actions.onCompact?.(chat) },
         { label: "Delete", icon: "trash", danger: true, onSelect: () => this.actions.onDelete(chat) },

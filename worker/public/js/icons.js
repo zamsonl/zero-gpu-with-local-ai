@@ -53,4 +53,10 @@ export const ICONS = {
   code: '<path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2.5-13-3 16"/>',
   layers: '<path d="m12 3 9 4.5-9 4.5-9-4.5z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>',
   terminal: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="m8 10 3 2.5L8 15m5 0h3.5"/>',
+  fork: '<circle cx="6" cy="5.5" r="2"/><circle cx="18" cy="7.5" r="2"/><circle cx="6" cy="18.5" r="2"/><path d="M6 7.5v9M18 9.5c0 4-12 2.5-12 7"/>',
+  canvas: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M13.5 4.5v15M7 9h3.5M7 12.5h3.5"/>',
+  slash: '<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M14.2 7.5 9.8 16.5"/>',
+  style: '<path d="M4 17.5V20h2.5L17.8 8.7l-2.5-2.5z"/><path d="m13.8 7.7 2.5 2.5M14 4.5h6M17 4.5v3"/>',
+  quote: '<path d="M10 8H5.5a1.5 1.5 0 0 0-1.5 1.5v3A1.5 1.5 0 0 0 5.5 14H8l-1.5 3.5h2.2L10.5 14V9.5A1.5 1.5 0 0 0 10 8zm9 0h-4.5A1.5 1.5 0 0 0 13 9.5v3a1.5 1.5 0 0 0 1.5 1.5h2.5L15.5 17.5h2.2L19.5 14V9.5A1.5 1.5 0 0 0 19 8z"/>',
+  keyboard: '<rect x="3" y="6" width="18" height="12" rx="2.2"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M7 13h.01M17 13h.01M9.5 14.5h5"/>',
 };

@@ -182,7 +182,10 @@ export class Thread {
     copy.hidden = !message.content;
     const edit = iconButton("edit", "Edit and resend", { className: "icon-button msg-action" });
     edit.addEventListener("click", () => this.#startEdit(el, message));
-    const actions = h("div", { class: "msg-actions" }, copy, edit);
+    const fork = iconButton("fork", "Branch from here", { className: "icon-button msg-action msg-fork" });
+    fork.addEventListener("click", () => this.actions.onFork?.(message));
+    fork.hidden = Boolean(message.pending || !message.id);
+    const actions = h("div", { class: "msg-actions" }, copy, edit, fork);
     const el = h(
       "article",
       { class: "msg msg-user", "aria-label": "You", dataset: message.id ? { messageId: message.id } : {} },
@@ -195,7 +198,7 @@ export class Thread {
   }
 
   #startEdit(el, message) {
-    if (!message.id || this.el.querySelector(".msg-editor")) return;
+    if (!message.id || this.el.querySelector(".msg-editor") || (this.actions.canEdit && !this.actions.canEdit())) return;
     const area = h("textarea", { class: "edit-area", rows: "3", "aria-label": "Edit message" });
     area.value = message.content;
     const cancel = h("button", { class: "button", type: "button", text: "Cancel" });
@@ -232,7 +235,8 @@ export class Thread {
     editor.addEventListener("submit", (event) => {
       event.preventDefault();
       const text = area.value.trim();
-      if (!text) return;
+      if (!text && !(message.attachments?.length)) return;
+      if (this.actions.canEdit && !this.actions.canEdit()) return;
       restore();
       this.actions.onEdit(message, text);
     });
@@ -637,7 +641,11 @@ export class AssistantView {
     const regenerate = iconButton("regenerate", "Regenerate", { className: "icon-button msg-action msg-regenerate" });
     regenerate.addEventListener("click", () => this.#thread.actions.onRegenerate(this.#message ?? message));
     regenerate.hidden = !isLast;
-    const actions = h("div", { class: "msg-actions" }, this.#content ? copy : null, regenerate);
+    const fork = message.id
+      ? iconButton("fork", "Branch from here", { className: "icon-button msg-action msg-fork" })
+      : null;
+    fork?.addEventListener("click", () => this.#thread.actions.onFork?.(this.#message ?? message));
+    const actions = h("div", { class: "msg-actions" }, this.#content ? copy : null, regenerate, fork);
     // A last reply that stopped early can be picked up where it left off instead of started over.
     const continuable = isLast && message.id && CONTINUABLE.includes(message.status) && (this.#content || this.#thinking);
     const resume = continuable

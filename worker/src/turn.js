@@ -13,6 +13,7 @@ import { chatRequestBody } from "./prompt.js";
 import { listTranscript, saveUserMessage } from "./store.js";
 import { readTarget, serverInfo } from "./target.js";
 import { readModelSelection, resolveRuntimeTarget } from "./models.js";
+import { validStyleId, withStylePreferences } from "./styles.js";
 import { picturesHaveGpu, readMode } from "./images.js";
 import { nowIso } from "./util.js";
 import { AUTO_TITLE_CHARS, expectContent, normalizeTitle } from "./validate.js";
@@ -57,10 +58,10 @@ export async function turn({ env, ctx, request, params }) {
   let job;
   try {
     const kept = keepBefore(await listTranscript(db, chat.id), input.replaceFrom);
-    const preferences = await readPreferences(db, env);
+    const preferences = withStylePreferences(await readPreferences(db, env), input.style);
     const plan = planContext({
       transcript: mappedTranscript([...kept, { role: "user", content: input.content, attachments: input.attachments }], vision),
-      numCtx, think: input.think, preferences, checkpoint: await readCheckpoint(db, chat.id),
+      numCtx, think: input.think, preferences, checkpoint: await readCheckpoint(db, chat.id), modelFamily,
       // Web results need room in the context too; history leaves some free for them.
       toolReserveChars: input.web ? WEB_RESERVE_CHARS : 0,
     });
@@ -116,17 +117,26 @@ function parseTurn(body) {
   }
   // Web search and page reading: on unless the client turns it off.
   if (body.web != null && typeof body.web !== "boolean") throw badRequest('"web" must be true or false.');
+  if (body.style != null && !validStyleId(body.style)) throw badRequest('Invalid "style" value.');
   const replaceFrom = body.replace_from ?? null;
   if (replaceFrom !== null && !(Number.isSafeInteger(replaceFrom) && replaceFrom > 0)) {
     throw badRequest('"replace_from" must be a message id.');
   }
-  return { content, attachments, think: body.think ?? true, web: body.web ?? true, replaceFrom };
+  return { content, attachments, think: body.think ?? true, web: body.web ?? true, style: body.style ?? "normal", replaceFrom };
+}
+
+/** Strips leading Markdown headings/blockquotes/code fences so auto-titles stay readable. */
+export function cleanAutoTitleSource(raw) {
+  const text = String(raw ?? "").trim();
+  const cleaned = text.replace(/^```[a-z0-9_+.-]*\s*/i, "").replace(/^(?:#{1,6}|>)\s+/, "").trim();
+  return cleaned || text;
 }
 
 /** What an untitled chat is named after: its first message, or the first file's name. */
 function titleSource(kept, input) {
   const first = kept.find((m) => m.role === "user") ?? input;
-  return first.content.trim() || first.attachments?.[0]?.name || "Files";
+  const raw = first.content.trim() || first.attachments?.[0]?.name || "Files";
+  return cleanAutoTitleSource(raw);
 }
 
 /** The transcript with `replaceFrom` (a user message of this chat) and everything after it removed. */

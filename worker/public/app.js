@@ -26,6 +26,10 @@ import { ModelPicker } from "./js/model-picker.js";
 import { formatProgressStatus } from "./js/progress-status.js";
 import { brandFor, logoFor } from "./js/brand.js";
 import { colabServerState, liveComputeUnits, openComputeUnitsDialog } from "./js/compute-units-ui.js";
+import { StylesPicker } from "./js/styles-picker.js";
+import { ArtifactsWorkspace } from "./js/artifacts.js";
+import { SlashCommands } from "./js/slash-commands.js";
+import { SelectionQuoteBar, openShortcutsDialog, setupPowerShortcuts } from "./js/shortcuts.js";
 
 const NEAR_BOTTOM_PX = 120;
 const RESUME_FOLLOW_PX = 8;
@@ -106,6 +110,7 @@ const sidebar = new Sidebar({
   onOpen: (id) => go(chatPath(id)),
   onNewChat: () => newChat(),
   onRename: (chat) => renameChat(chat),
+  onFork: (chat) => forkChat(chat),
   onExport: (chat) => exportChat(chat),
   onDelete: (chat) => deleteChat(chat),
   onCompact: (chat) => compactSession(chat),
@@ -118,9 +123,17 @@ const thread = new Thread(els.thread, {
   onRegenerate: () => regenerate(),
   onContinue: (message, view, think) => continueReply(message, view, think),
   onEdit: (message, text) => editAndResend(message, text),
+  onFork: (message) => state.chat && forkChat(state.chat, message.id),
+  canEdit: () => {
+    if (state.generation || state.compaction || state.longInputPreparing || status.busyElsewhere) {
+      toast("Wait for the current reply to finish before editing.", { tone: "err" });
+      return false;
+    }
+    return true;
+  },
 });
 
-let contextView, longInputView, sessionRail;
+let contextView, longInputView, sessionRail, stylesPicker, artifactsWorkspace, slashCommands;
 const composer = new Composer({
   onSend: (text, files, draftSnapshot) => send(text, { attachments: files, draftSnapshot }),
   onStop: () => stop(),
@@ -130,10 +143,68 @@ const composer = new Composer({
   // Pictures need a Colab server whose model can see them.
   canSeePictures: () => Boolean(status.status?.vision ?? state.config.vision),
 });
+stylesPicker = new StylesPicker({
+  onChange: () => contextView?.refresh({ immediate: true, force: true }),
+});
+artifactsWorkspace = new ArtifactsWorkspace({
+  main: els.main,
+  thread: els.thread,
+  topbarStatus: els.topbarStatus,
+  onAskToUpdate: (draft) => {
+    composer.value = draft;
+    composer.focus();
+    const len = composer.value.length;
+    composer.input.setSelectionRange?.(len, len);
+  },
+});
+slashCommands = new SlashCommands({
+  onModel: () => document.getElementById("model-picker")?.click(),
+  onEffort: (effortId) => {
+    if (composer.setEffort(effortId)) toast(`Thinking: ${effortId === "off" ? "Off" : effortId === "low" ? "Quick" : effortId === "deep" ? "Deep" : "Balanced"}`, { tone: "ok" });
+  },
+  onToggleWeb: () => {
+    const next = !composer.web;
+    if (composer.setWeb(next)) toast(`Web search ${next ? "on" : "off"}`, { tone: "ok" });
+  },
+  onStyle: (styleId) => {
+    if (stylesPicker.setStyle(styleId)) {
+      const names = { normal: "Normal", concise: "Concise", code: "Code-First", explanatory: "Explanatory", formal: "Formal" };
+      toast(`Response style: ${names[styleId] || styleId}`, { tone: "ok" });
+    }
+  },
+  onCanvas: () => artifactsWorkspace.toggle(),
+  onCompact: () => {
+    if (state.chat) compactSession(state.chat);
+    else toast("Start a conversation before compacting.");
+  },
+  onCompute: () => openComputeUnitsDialog({ status }),
+  onImages: () => {
+    sidebar.closeDrawer();
+    if (!isImagesRoute()) go(IMAGES_PATH);
+  },
+  onAttach: () => document.getElementById("file-picker")?.click(),
+  onNewChat: () => newChat(),
+  onFork: () => {
+    if (state.chat) forkChat(state.chat);
+    else toast("Send a message before branching.");
+  },
+  onExport: () => {
+    if (state.chat) exportChat(state.chat);
+    else toast("Open a conversation to export.");
+  },
+  onClearDraft: () => {
+    composer.clearDraft();
+    toast("Draft cleared");
+  },
+  onSettings: () => showSettings(),
+  onShortcuts: () => openShortcutsDialog(),
+});
+new SelectionQuoteBar({ thread: els.thread, input: els.prompt });
+setupPowerShortcuts({ sidebar, composer, thread: els.thread, artifacts: artifactsWorkspace, slashMenu: slashCommands });
 contextView = new ContextView({
   status,
   snapshot: () => ({ chatId: state.chat?.id ?? null, draft: composer.value, attachments: composer.attachments,
-    think: composer.think, web: composer.web, messages: state.messages, busy: Boolean(state.generation || state.compaction), compacting: Boolean(state.compaction) }),
+    think: composer.think, web: composer.web, style: stylesPicker?.value ?? "normal", messages: state.messages, busy: Boolean(state.generation || state.compaction), compacting: Boolean(state.compaction) }),
   onCompact: () => compactSession(),
   onContext: (context) => { telemetry.setContext(context); composer.setContext(context); longInputView?.render(); sessionRail?.refresh(); },
 });
@@ -256,6 +327,7 @@ document.addEventListener("keydown", onKeydown);
 setUpFileDrop();
 onRouteChange((id) => {
   sessionRail.close({ restoreFocus: false });
+  artifactsWorkspace?.resetForRouteChange();
   if (isImagesRoute()) { openImages(); sessionRail.refresh(); }
   else openChat(id);
 });
@@ -716,6 +788,8 @@ async function send(text, { replaceFrom = null, attachments = [], draftSnapshot 
   announce("Sending");
 
   const body = { content: text, think, web: composer.web !== false };
+  const activeStyle = typeof stylesPicker !== "undefined" ? stylesPicker.value : "normal";
+  if (activeStyle && activeStyle !== "normal") body.style = activeStyle;
   if (attachments.length) body.attachments = attachments;
   if (replaceFrom) body.replace_from = replaceFrom.id;
 
@@ -1588,6 +1662,18 @@ async function renameChat(chat) {
   }
 }
 
+async function forkChat(chat, throughMessageId = null) {
+  if (!chat) return;
+  try {
+    const forked = await api.forkChat(chat.id, throughMessageId ? { through_message_id: throughMessageId } : {});
+    sidebar.upsert(forked);
+    toast(throughMessageId ? "Branched from message" : "Branched conversation", { tone: "ok" });
+    go(chatPath(forked.id));
+  } catch (err) {
+    showNotice(`Couldn't branch the chat: ${err.message}`);
+  }
+}
+
 async function exportChat(chat) {
   try {
     const { blob, filename } = await api.exportChat(chat.id);
@@ -1664,6 +1750,7 @@ function onKeydown(event) {
   if (document.documentElement.dataset.auth === "signed-out") return;
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
+  if (document.querySelector("dialog[open]")) return;
   if (mod && !event.shiftKey && key === "k") {
     event.preventDefault();
     sidebar.focusSearch();
@@ -1672,10 +1759,13 @@ function onKeydown(event) {
     newChat();
   } else if (mod && key === ",") {
     event.preventDefault();
-    if (!document.querySelector("dialog[open]")) showSettings();
+    showSettings();
   } else if (event.key === "Escape" && !event.defaultPrevented) {
-    if (document.querySelector("dialog[open]") || isPopoverOpen()) return;
-    if (state.generation || state.compaction) {
+    if (isPopoverOpen()) return;
+    if (artifactsWorkspace?.isOpen) {
+      event.preventDefault();
+      artifactsWorkspace.close();
+    } else if (state.generation || state.compaction) {
       event.preventDefault();
       stop();
     } else if (sidebar.isDrawerOpen) {
