@@ -25,6 +25,7 @@ import { SessionRail } from "./js/session-rail.js";
 import { ModelPicker } from "./js/model-picker.js";
 import { formatProgressStatus } from "./js/progress-status.js";
 import { brandFor, logoFor } from "./js/brand.js";
+import { liveComputeUnits, openComputeUnitsDialog } from "./js/compute-units-ui.js";
 
 const NEAR_BOTTOM_PX = 120;
 const RESUME_FOLLOW_PX = 8;
@@ -92,6 +93,8 @@ els.answerNow?.addEventListener('click', () => answerNow());
 const status = new ServerStatus();
 const statusView = new StatusView(status);
 const telemetry = new Telemetry(status);
+telemetry.onOpenComputeUnits = () => openComputeUnitsDialog({ status });
+telemetry.onTick = () => syncTopbarStatus();
 const modelPicker = new ModelPicker({
   status,
   isBusy: () => Boolean(state.generation || state.compaction || state.longInputPreparing || status.busyElsewhere),
@@ -562,6 +565,17 @@ function syncBrand() {
   return { ...brand, logoSrc: logo.src, logoKey: logo.key };
 }
 
+function shortGpuName(name) {
+  if (!name) return "";
+  if (/a100.*80/i.test(name)) return "A100 80GB";
+  if (/a100/i.test(name)) return "A100 40GB";
+  if (/rtx\s*pro\s*6000|g4\b/i.test(name)) return "G4 96GB";
+  if (/\bl4\b/i.test(name)) return "L4";
+  if (/\bt4\b/i.test(name)) return "T4";
+  if (/h100/i.test(name)) return "H100";
+  return name.replace(/^NVIDIA\s+/i, "").replace(/^Tesla\s+/i, "").split(" (")[0];
+}
+
 function syncTopbarStatus(brand = currentBrand()) {
   if (!els.topbarStatus || !els.topbarStatusText) return;
   const s = status.status;
@@ -578,7 +592,7 @@ function syncTopbarStatus(brand = currentBrand()) {
     tone = "ok";
     text = s.active_backend === "cloud"
       ? `${brand.shortName} · Cloud`
-      : [s.quant ? `${brand.shortName} ${s.quant}` : brand.shortName, s.gpu_name].filter(Boolean).join(" · ");
+      : [s.quant ? `${brand.shortName} ${s.quant}` : brand.shortName, shortGpuName(s.gpu_name)].filter(Boolean).join(" · ");
   } else if (s.server === "images") {
     tone = "info";
     text = "Images mode";
@@ -594,6 +608,10 @@ function syncTopbarStatus(brand = currentBrand()) {
   } else {
     tone = "neutral";
     text = "Server offline";
+  }
+  const cuLive = s?.compute_units ? liveComputeUnits(s.compute_units, s.server, telemetry.receivedAt) : null;
+  if (cuLive?.configured && cuLive.remainingCu != null && s) {
+    text = `${text} · ${cuLive.remainingCu.toFixed(1)} CU`;
   }
   els.topbarStatus.dataset.tone = tone;
   els.topbarStatusText.textContent = text;
@@ -1533,7 +1551,7 @@ function setUpFileDrop() {
 
 async function showSettings() {
   sidebar.closeDrawer();
-  await openSettings({ account: accountSettings() });
+  await openSettings({ account: accountSettings(), status });
   // The Colab notebook link may have changed; Open Colab follows it.
   await status.refresh();
   contextView.refresh({ immediate: true, force: true });

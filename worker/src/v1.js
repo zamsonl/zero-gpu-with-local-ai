@@ -20,6 +20,7 @@ import { getSessionMemory } from "./session-memory.js";
 import { createLongInput, listLongInputs, longInputSource, runLongInput } from "./long-input.js";
 import { createImage, deleteImage, getImage, imageFile, listImages, requestMode } from "./images.js";
 import { getModels, selectModel } from "./models.js";
+import { getComputeUnits, putComputeUnits } from "./compute-units.js";
 import { health, login, logout, logoutAll, requireOwner, sessionInfo } from "./owner-auth.js";
 
 const CHAT = "/v1/chats/(?<id>[A-Za-z0-9_-]{1,64})";
@@ -63,6 +64,8 @@ const ROUTES = [
   ["GET", `${IMAGE}/file`, imageFile],
   ["GET", "/v1/settings", getSettings],
   ["PUT", "/v1/settings", putSettings],
+  ["GET", "/v1/compute-units", getComputeUnits],
+  ["PUT", "/v1/compute-units", putComputeUnits],
   ["GET", "/v1/chats", chats.listChats],
   ["POST", "/v1/chats", chats.createChat],
   ["POST", "/v1/import", chats.importChatsHandler],

@@ -54,6 +54,7 @@ import { eligibleJobPayload, jobResponse } from "./jobs-transport.js";
 import { reportImageProgress, reportImageResult, reportMode, resetForNewServer } from "./images.js";
 import { reportNotebookLog } from "./notebook-log.js";
 import { reportModelSwitch } from "./models.js";
+import { recordCuBoot, recordCuCheckin, recordCuRegister, recordCuUnregister, validRunId, validUptimeSeconds } from "./compute-units.js";
 
 const QUANT = /^[A-Za-z0-9_.-]{1,40}$/;
 const MAX_DETAIL_CHARS = 200;
@@ -86,7 +87,16 @@ export async function handleRelay(request, env, url, ctx = null) {
       const target = url.searchParams.get("target");
       const idle = Number(url.searchParams.get("idle"));
       const tunnel = url.searchParams.get("tunnel") === "reconnecting" ? "reconnecting" : null;
+      const runIdRaw = url.searchParams.get("run_id");
+      const uptimeRaw = url.searchParams.has("uptime") ? Number(url.searchParams.get("uptime")) : null;
       if (target && url.searchParams.has("idle") && Number.isInteger(idle) && idle >= 0) await recordIdle(env.DB, target, idle, tunnel);
+      if (target) {
+        await recordCuCheckin(env.DB, {
+          target,
+          run_id: validRunId(runIdRaw) ? runIdRaw : null,
+          uptime_s: uptimeRaw != null && validUptimeSeconds(uptimeRaw) ? uptimeRaw : null,
+        }).catch((err) => console.error("cu checkin failed:", err));
+      }
       const activeGenerations = url.searchParams.getAll("active_generation").filter((id) => GEN_OWNER.test(id)).slice(0, 8);
       const profileId = url.searchParams.get("profile_id");
       const quant = url.searchParams.get("quant");
@@ -142,6 +152,8 @@ async function register(request, env, config) {
     model_author,
     model_family,
     web_key,
+    run_id,
+    uptime_s,
   } = fields;
   if (typeof target !== "string" || !config.targetPattern.test(target)) return text("bad target\n", 400);
   if (host != null && !HOSTS.includes(host)) return text("bad host\n", 400);
@@ -196,6 +208,13 @@ async function register(request, env, config) {
   }
   await Promise.all([clearShutdown(env.DB, target), endBoot(env.DB, "colab"), clearStop(env.DB), clearPresence(env.DB)]);
   if (profile_id) await rememberColabFit(env.DB, { profile_id, num_ctx, quant, vision, num_batch });
+  await recordCuRegister(env.DB, {
+    target,
+    gpu_name: validGpuName(gpu_name) ? gpu_name.trim() : null,
+    gpu_vram_gib: validGpuVramGib(gpu_vram_gib) ? gpu_vram_gib : null,
+    run_id: validRunId(run_id) ? run_id : null,
+    uptime_s: uptime_s != null && validUptimeSeconds(uptime_s) ? uptime_s : null,
+  }).catch((err) => console.error("cu register failed:", err));
   return Response.json({ ok: true, target });
 }
 
@@ -206,14 +225,22 @@ function cleanDetail(detail) {
 async function unregister(request, env) {
   const fields = await body(request);
   if (!fields || typeof fields.target !== "string") return text("bad target\n", 400);
-  const { reason, detail, uptime_s, idle_minutes } = fields;
+  const { reason, detail, uptime_s, idle_minutes, run_id } = fields;
   if (reason != null && !STOP_REASONS.includes(reason)) return text("bad reason\n", 400);
   if (detail != null && typeof detail !== "string") return text("bad detail\n", 400);
   if (uptime_s != null && !(Number.isFinite(uptime_s) && uptime_s >= 0 && uptime_s <= 7 * 24 * 3600)) return text("bad uptime_s\n", 400);
   if (idle_minutes != null && !(Number.isInteger(idle_minutes) && idle_minutes > 0 && idle_minutes <= 24 * 60)) return text("bad idle_minutes\n", 400);
   const current = await readTarget(env.DB);
   const removed = await clearTarget(env.DB, fields.target);
-  if (removed) await endBoot(env.DB, "colab", { keepFailed: true });
+  if (removed) {
+    await endBoot(env.DB, "colab", { keepFailed: true });
+    await recordCuUnregister(env.DB, {
+      target: fields.target,
+      run_id: validRunId(run_id) ? run_id : null,
+      uptime_s: uptime_s != null && validUptimeSeconds(uptime_s) ? uptime_s : null,
+      reason: reason || "stopped",
+    }).catch((err) => console.error("cu unregister failed:", err));
+  }
   if (reason && (removed || !current)) {
     await writeStop(env.DB, {
       reason,
@@ -236,6 +263,7 @@ async function progress(request, env) {
   if (percent != null && !(Number.isInteger(percent) && percent >= 0 && percent <= 100)) return text("bad percent\n", 400);
   const clean = detail?.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, MAX_DETAIL_CHARS) || null;
   await writeBoot(env.DB, { host: "colab", stage, detail: clean, percent: percent ?? null });
+  await recordCuBoot(env.DB, { stage }).catch((err) => console.error("cu boot failed:", err));
   if (stage === "failed") {
     const stop = await readState(env.DB, "server_stop");
     if (!(stop && stop.reason !== "start_failed" && Date.now() - Date.parse(stop.at) < 2 * 60_000)) {

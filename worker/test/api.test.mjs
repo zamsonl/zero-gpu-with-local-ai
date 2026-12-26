@@ -549,8 +549,11 @@ describe("open stack", () => {
     test("ready when /api/ps lists the model", async () => {
       const res = await call(open, "GET", "/v1/status");
       assert.equal(res.status, 200);
-      const { target_registered_at, ...rest } = res.json;
+      const { target_registered_at, compute_units, ...rest } = res.json;
       assert.ok(!Number.isNaN(Date.parse(target_registered_at)));
+      assert.equal(typeof compute_units, "object");
+      assert.equal(compute_units.configured, false);
+      assert.equal(typeof compute_units.rates.a100_40gb, "number");
       assert.deepEqual(rest, {
         server: "ready",
         model: "qwen3.8-hauhau",

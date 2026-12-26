@@ -70,6 +70,7 @@ CLOUDFLARED_BIN = "cloudflared"
 OPLOG = None
 
 STARTED = time.time()
+RUN_ID = os.urandom(12).hex()
 # Colab sessions typically end around 12 hours; sign off cleanly before that so the page knows.
 MAX_RUNTIME_S = 11 * 3600 + 45 * 60
 # Tried largest first: the first that stays 100% on GPU wins (a bigger one spills to CPU).
@@ -1119,7 +1120,8 @@ def sign_off(target, reason, detail="", idle_minutes=None):
         return
     SIGNED_OFF = True
     body = {"target": target, "reason": reason if reason in STOP_REASONS else "crashed",
-            "detail": public(detail) if detail else "", "uptime_s": int(max(0, time.time() - STARTED))}
+            "detail": public(detail) if detail else "", "uptime_s": int(max(0, time.time() - STARTED)),
+            "run_id": RUN_ID}
     if reason == "idle" and isinstance(idle_minutes, int) and idle_minutes > 0:
         body["idle_minutes"] = idle_minutes
     try:
@@ -1171,6 +1173,8 @@ def serve(context, vision, quant, url):
             "quant": quant,
             "control": True,
             "mode": mode,
+            "run_id": RUN_ID,
+            "uptime_s": int(max(0, time.time() - STARTED)),
             **({"web_key": WEB_KEY} if WEB_ROUTES else {}),
         })
         CURRENT_TARGET = target
@@ -1247,9 +1251,10 @@ def serve(context, vision, quant, url):
 
             try:
                 idle_s = int(time.time() - last_used)
+                uptime_s = int(max(0, time.time() - STARTED))
                 active = "".join("&active_generation=" + owner for owner in jobs.active_generations()) if jobs else ""
                 tunnel = "&tunnel=reconnecting" if trouble else ""
-                command = relay("GET", f"/_relay/command?target={urllib.parse.quote(url, safe='')}&idle={idle_s}{tunnel}{active}")
+                command = relay("GET", f"/_relay/command?target={urllib.parse.quote(url, safe='')}&idle={idle_s}&run_id={RUN_ID}&uptime={uptime_s}{tunnel}{active}")
                 refused = 0
                 if jobs and isinstance(command, dict):
                     jobs.cancel_generations(command.get("stop_generations", []))

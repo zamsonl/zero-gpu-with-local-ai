@@ -132,6 +132,12 @@ export const api = {
       .then(json)
       .then((body) => body.settings),
 
+  /** Precision Colab Compute Units ledger snapshot. */
+  computeUnits: () => request("/v1/compute-units").then(json),
+
+  /** Updates balance, plan cap, top-up, or per-GPU CU/hr rates. */
+  saveComputeUnits: (body) => request("/v1/compute-units", { method: "PUT", body }).then(json),
+
   listChats: (query = "", signal) =>
     request(query ? `/v1/chats?q=${encodeURIComponent(query)}` : "/v1/chats", { signal })
       .then(json)

@@ -16,6 +16,7 @@ import { currentBoot, freshCheckin, idleShutdownAt, readState, shutdownRequested
 import { readTarget, serverInfo, validBatch, validGpuVramGib, validProfileId, validProfileKey, validModelSize } from "./target.js";
 import { readMode } from "./images.js";
 import { readModelSelection, readModelSwitch, resolveRuntimeTarget } from "./models.js";
+import { readComputeUnitsStatus } from "./compute-units.js";
 
 const PROBE_TIMEOUT_MS = 6_000;
 
@@ -144,7 +145,7 @@ export async function getStatus({ env }) {
       return null;
     });
 
-  if (lookupFailed) return report("offline");
+  if (lookupFailed) return report("offline", { compute_units: null });
 
   let colabServer = "unregistered";
   let colabLoadedCtx = null;
@@ -163,19 +164,24 @@ export async function getStatus({ env }) {
       colabLoadedCtx = loaded?.context_length ?? null;
     }
   }
+  const compute_units = await readComputeUnitsStatus(env.DB, { colabServer, boot }).catch((err) => {
+    console.error("cu status lookup failed:", err);
+    return null;
+  });
 
   if (resolved.backend === "cloud") {
     return report(resolved.configured ? "ready" : "unregistered", {
       busy,
       colab_server: colabServer,
+      compute_units,
       target_registered_at: registered?.at ?? null,
       loaded_ctx: resolved.configured ? (resolved.registered?.num_ctx ?? null) : null,
       last_stop: colabServer === "unregistered" || colabServer === "offline" ? await stopped() : null,
     });
   }
 
-  if (!registered) return report("unregistered", { busy, colab_server: colabServer, last_stop: await stopped() });
-  const fields = { target_registered_at: registered.at, busy, colab_server: colabServer };
+  if (!registered) return report("unregistered", { busy, colab_server: colabServer, compute_units, last_stop: await stopped() });
+  const fields = { target_registered_at: registered.at, busy, colab_server: colabServer, compute_units };
   if (colabServer === "offline") return report("offline", { ...fields, last_stop: await stopped() });
   if (colabServer !== "ready") return report(colabServer, fields);
   return report("ready", { ...fields, loaded_ctx: colabLoadedCtx });

@@ -10,6 +10,7 @@ import { h } from "./dom.js";
 import { animateDialogDismissal, dismiss, dragToDismiss } from "./motion.js";
 import { TEXT_SIZES, WIDTHS, prefs } from "./prefs.js";
 import { toast } from "./toast.js";
+import { openComputeUnitsDialog } from "./compute-units-ui.js";
 
 const REPLY_LENGTHS = [
   { value: "", label: "Recommended (longer with Think on)" },
@@ -39,13 +40,13 @@ const IDLE = [
 let nextId = 0;
 const uid = (name) => `settings-${name}-${++nextId}`;
 
-export function openSettings({ account = null } = {}) {
+export function openSettings({ account = null, status = null } = {}) {
   return new Promise((resolve) => {
     const dialog = h("dialog", { class: "dialog settings-dialog", "aria-labelledby": "settings-title" });
     const form = h("form", { class: "settings-form", method: "dialog", novalidate: true });
     const error = h("p", { class: "settings-error", role: "alert", hidden: true });
     const model = modelSection();
-    const server = serverSection();
+    const server = serverSection({ status });
     const device = deviceSection();
     const accountPart = account ? accountSection(account) : null;
     const cancel = h("button", { class: "button", type: "button", text: "Cancel" });
@@ -201,7 +202,7 @@ function modelSection() {
   };
 }
 
-function serverSection() {
+function serverSection({ status = null } = {}) {
   const linkId = uid("colab");
   const link = h("input", {
     class: "settings-input",
@@ -216,6 +217,12 @@ function serverSection() {
   const idle = select(idleId, IDLE);
   const closeId = uid("close-disconnect");
   const closeToggle = h("input", { type: "checkbox", id: closeId });
+  const cuButton = h("button", {
+    class: "button",
+    type: "button",
+    text: "Colab compute units…",
+    onclick: () => openComputeUnitsDialog({ status }),
+  });
   const fields = h(
     "div",
     { class: "settings-fields" },
@@ -226,6 +233,13 @@ function serverSection() {
       { class: "settings-field" },
       h("label", { class: "settings-check", for: closeId }, closeToggle, "Disconnect Colab when browser closes"),
       h("p", { class: "settings-hint", text: "Automatically stops and releases the Colab GPU ~20 seconds after all open tabs of this site are closed (while no reply or OpenCode task is running)." }),
+    ),
+    h(
+      "div",
+      { class: "settings-field" },
+      h("span", { class: "settings-label", text: "Compute units estimator" }),
+      h("p", { class: "settings-hint", text: "Sync your balance from Colab and calibrate exact per-GPU burn rates." }),
+      h("div", { class: "settings-actions" }, cuButton),
     ),
   );
   fields.hidden = true;

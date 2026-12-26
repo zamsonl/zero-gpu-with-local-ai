@@ -355,6 +355,8 @@ describe("route gate", () => {
     ["GET", "/v1/images/no-such-picture/file"],
     ["GET", "/v1/settings"],
     ["PUT", "/v1/settings", {}],
+    ["GET", "/v1/compute-units"],
+    ["PUT", "/v1/compute-units", {}],
     ["GET", "/v1/chats"],
     ["GET", "/v1/chats?q=hello"],
     ["POST", "/v1/chats", {}],

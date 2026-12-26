@@ -1,8 +1,10 @@
 // The instrument readouts. The header shows the estimated next input and reply speeds
-// (a sparkline of the recent ones). In the sidebar: the model badge and when an idle Colab server
-// will shut itself down. Fed by the server status and the open chat's messages.
+// (a sparkline of the recent ones). In the sidebar: the model badge, live Colab Compute Units
+// estimator card, and when an idle Colab server will shut itself down. Fed by /v1/status and the
+// open chat's messages.
 
 import { h } from "./dom.js";
+import { formatCu, formatHoursLeft, liveComputeUnits } from "./compute-units-ui.js";
 
 const SPARK_POINTS = 16;
 const EFFORT_NAMES = { true: "Deep", medium: "Balanced", low: "Quick", false: "Off" };
@@ -22,16 +24,66 @@ export class Telemetry {
   #status;
   #messages = [];
   #context = null;
+  #receivedAt = Date.now();
+  #cuTimer = null;
+  #cuSessionRow = null;
 
   /** @param {import("./server-status.js").ServerStatus} status */
   constructor(status) {
     this.#status = status;
+    this.onOpenComputeUnits = null;
+    this.onTick = null;
     this.memory = document.getElementById("gauge-memory");
     this.speed = document.getElementById("gauge-speed");
     this.badge = document.getElementById("brand-badge");
     this.meters = document.getElementById("meters");
-    status.addEventListener("change", () => this.render());
+    this.#ensureSessionRow();
+    status.addEventListener("change", () => {
+      this.#receivedAt = Date.now();
+      this.render();
+      this.#syncTicker();
+    });
     setInterval(() => this.#renderMeters(), 15_000);
+  }
+
+  get receivedAt() {
+    return this.#receivedAt;
+  }
+
+  #ensureSessionRow() {
+    const serverBox = document.getElementById("server");
+    const colabLink = document.getElementById("colab-link");
+    if (!serverBox || this.#cuSessionRow) return;
+    const row = h(
+      "button",
+      {
+        class: "cu-session-row",
+        id: "cu-session-row",
+        type: "button",
+        hidden: true,
+        onclick: () => this.onOpenComputeUnits?.(),
+      },
+      h("span", { class: "cu-session-label", text: "Compute" }),
+      h("span", { class: "cu-session-value" }),
+      h("span", { class: "cu-session-action" }),
+    );
+    if (colabLink) colabLink.after(row);
+    else serverBox.append(row);
+    this.#cuSessionRow = row;
+  }
+
+  #syncTicker() {
+    const activeAlive = Boolean(this.#status.status?.compute_units?.active?.is_alive);
+    if (activeAlive && !this.#cuTimer) {
+      this.#cuTimer = setInterval(() => {
+        if (document.visibilityState !== "visible") return;
+        this.#renderMeters();
+        this.onTick?.();
+      }, 1000);
+    } else if (!activeAlive && this.#cuTimer) {
+      clearInterval(this.#cuTimer);
+      this.#cuTimer = null;
+    }
   }
 
   /** The open chat's messages; their stats hold the token counts and speeds. */
@@ -100,6 +152,14 @@ export class Telemetry {
   #renderMeters() {
     const status = this.#status.status;
     const rows = [];
+    const cu = status?.compute_units;
+    if (cu) {
+      const live = liveComputeUnits(cu, status?.server, this.#receivedAt);
+      rows.push(this.#buildCuCard(cu, live, status));
+      this.#renderCuSessionRow(cu, live);
+    } else if (this.#cuSessionRow) {
+      this.#cuSessionRow.hidden = true;
+    }
     if (status?.idle_shutdown_at && status.server === "ready") {
       const left = Math.max(0, Date.parse(status.idle_shutdown_at) - Date.now());
       const minutes = Math.ceil(left / 60_000);
@@ -108,6 +168,81 @@ export class Telemetry {
     }
     this.meters.replaceChildren(...rows);
     this.meters.hidden = rows.length === 0;
+  }
+
+  #buildCuCard(cu, live, status) {
+    if (!live?.configured) {
+      const subText = cu.active?.is_alive
+        ? `${cu.active.label} (~${cu.active.rate_cu_per_hr.toFixed(2)}/h) · sync now`
+        : "Track remaining Colab CU";
+      return h(
+        "button",
+        {
+          class: "cu-card is-unconfigured",
+          id: "cu-card",
+          type: "button",
+          title: "Set your Colab Compute Units balance and burn rates",
+          onclick: () => this.onOpenComputeUnits?.(),
+        },
+        h("div", { class: "cu-card-row" }, h("span", { class: "cu-card-title", text: "Colab compute" }), h("span", { class: "cu-card-cta", text: "Set balance" })),
+        h("span", { class: "cu-card-sub", text: subText }),
+      );
+    }
+
+    const fill = h("span", { class: "meter-fill cu-fill" });
+    fill.style.setProperty("--fill", `${Math.max(2, live.fraction * 100).toFixed(1)}%`);
+    const cloudWithColabLive = status?.active_backend === "cloud" && cu.active?.is_alive;
+    let subText;
+    let subTone = "";
+    if (cloudWithColabLive) {
+      subText = `Colab still running (-${cu.active.rate_cu_per_hr.toFixed(2)}/h) · ~${formatHoursLeft(live.hoursLeft)} left`;
+      subTone = "warn";
+    } else if (cu.active?.is_alive) {
+      subText = `${cu.active.label} · -${cu.active.rate_cu_per_hr.toFixed(2)}/h · ~${formatHoursLeft(live.hoursLeft)} left`;
+    } else if (cu.booting) {
+      subText = "Starting Colab VM · tracking startup";
+    } else {
+      subText = `0.00/h · ~${formatHoursLeft(live.estimates.a100_40gb)} A100 · ~${formatHoursLeft(live.estimates.t4)} T4`;
+    }
+
+    return h(
+      "button",
+      {
+        class: "cu-card",
+        id: "cu-card",
+        type: "button",
+        dataset: { tone: cloudWithColabLive ? "warn" : live.tone },
+        title: "Click to sync Colab Compute Units or calibrate GPU burn rates",
+        onclick: () => this.onOpenComputeUnits?.(),
+      },
+      h(
+        "div",
+        { class: "cu-card-row" },
+        h("span", { class: "cu-card-title", text: "Colab compute" }),
+        h("span", { class: "cu-card-value" }, h("b", { text: formatCu(live.remainingCu) }), ` / ${formatCu(live.planTotal, 0)} CU`),
+      ),
+      h("span", { class: "meter-track cu-track", "aria-hidden": "true" }, fill),
+      h("span", { class: `cu-card-sub${subTone ? ` is-${subTone}` : ""}`, text: subText }),
+    );
+  }
+
+  #renderCuSessionRow(cu, live) {
+    if (!this.#cuSessionRow) return;
+    const valueEl = this.#cuSessionRow.querySelector(".cu-session-value");
+    const actionEl = this.#cuSessionRow.querySelector(".cu-session-action");
+    if (!live?.configured) {
+      this.#cuSessionRow.dataset.tone = "neutral";
+      if (valueEl) valueEl.textContent = "Not set";
+      if (actionEl) actionEl.textContent = "Set balance";
+    } else {
+      this.#cuSessionRow.dataset.tone = live.tone;
+      if (valueEl) valueEl.textContent = `${formatCu(live.remainingCu)} CU`;
+      if (actionEl) actionEl.textContent = "Sync";
+    }
+    this.#cuSessionRow.title = cu.active?.is_alive
+      ? `${cu.active.label} · -${cu.active.rate_cu_per_hr.toFixed(2)} CU/h · ~${formatHoursLeft(live?.hoursLeft)} left`
+      : "Sync or calibrate Colab Compute Units";
+    this.#cuSessionRow.hidden = false;
   }
 
   /** The start screen's tiles, if shown. */
