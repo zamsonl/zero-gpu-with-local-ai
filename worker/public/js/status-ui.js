@@ -126,23 +126,37 @@ export class StatusView {
     this.showBanner();
   }
 
-  #bannerHeading(title) {
+  #dismissButton() {
     return h(
-      "div",
-      { class: "banner-heading" },
-      h("h2", { class: "banner-title", id: "banner-title", text: title }),
+      "button",
+      {
+        class: "banner-dismiss",
+        type: "button",
+        title: "Hide server status",
+        "aria-label": "Hide server status",
+        "aria-controls": "banner",
+        onclick: () => this.dismissBanner(),
+      },
+      icon("close"),
+    );
+  }
+
+  #renderBannerBar({ tone = "neutral", title, text = "", actions = [], details = [] }) {
+    this.banner.dataset.tone = tone;
+    this.banner.replaceChildren(
       h(
-        "button",
-        {
-          class: "banner-dismiss",
-          type: "button",
-          title: "Hide server status",
-          "aria-label": "Hide server status",
-          "aria-controls": "banner",
-          onclick: () => this.dismissBanner(),
-        },
-        icon("close"),
+        "div",
+        { class: "banner-row" },
+        h("span", { class: "banner-dot", dataset: { tone }, "aria-hidden": "true" }),
+        h(
+          "div",
+          { class: "banner-copy" },
+          h("h2", { class: "banner-title", id: "banner-title", text: title }),
+          text ? h("p", { class: "banner-text", text }) : null,
+        ),
+        h("div", { class: "banner-actions" }, ...actions.filter(Boolean), this.#dismissButton()),
       ),
+      ...details.filter(Boolean),
     );
   }
 
@@ -267,11 +281,11 @@ export class StatusView {
     return h("button", { class: "banner-alt", type: "button", text, onclick: () => openServerLog() });
   }
 
-  #liveLog(notBefore = null) {
-    const key = `colab:${notBefore || ""}`;
+  #liveLog(notBefore = null, { open = false } = {}) {
+    const key = `colab:${notBefore || ""}:${open ? "open" : "closed"}`;
     if (this.startupLogKey !== key) {
       this.#stopLog();
-      this.startupLog = createStartupLog("colab", { notBefore });
+      this.startupLog = createStartupLog("colab", { notBefore, open });
       this.startupLogKey = key;
     }
     return this.startupLog.element;
@@ -365,23 +379,6 @@ export class StatusView {
     const colabWaiting = this.colabOpenedAt && Date.now() - this.colabOpenedAt < 15 * 60_000;
     if (!colabWaiting) this.#stopLog();
     const stop = stage === "loading" || colabWaiting ? null : describeStop(this.status.status?.last_stop);
-    const title =
-      stage === "loading" ? "The server is up. Loading the model…" : colabWaiting ? "Waiting for the Colab notebook" : stop ? stop.title : "The model server isn't running";
-    const text =
-      stage === "loading"
-        ? "The Colab notebook is starting the model. This page switches to Ready by itself."
-        : colabWaiting
-          ? colabRunHint()
-          : stop
-            ? `Open your Google Colab notebook and run it again. This page connects when the model is ready.${this.status.status?.last_stop?.at ? ` It stopped ${timeAgo(this.status.status.last_stop.at)}.` : ""}`
-            : "Start your Google Colab notebook for chat, vision, web search, Images mode and OpenCode. Run the CPU cache builder once to save models in Google Drive so future starts skip redownloading.";
-    const open = h(
-      "div",
-      { class: "banner-actions" },
-      this.#startButton(colabWaiting ? "Notebooks & options" : "Start server", { className: "banner-action" }),
-      colabWaiting ? h("a", { class: "banner-alt", href: this.urls.colab, target: "_blank", rel: "noopener noreferrer", text: "Open Colab again" }) : null,
-      colabWaiting ? this.#logLink("Show the full log") : null,
-    );
     const steps = h(
       "ol",
       { class: "steps", "aria-label": "Progress" },
@@ -392,78 +389,106 @@ export class StatusView {
         return h("li", { class: "step", dataset: { state }, "aria-current": state === "current" ? "step" : null }, h("span", { class: "step-dot", "aria-hidden": "true" }), STAGE_LABELS[name]);
       }),
     );
-    this.banner.replaceChildren(
-      h("div", { class: "banner-icon", "aria-hidden": "true" }, icon(stage === "loading" ? "think" : "alert")),
-      h(
-        "div",
-        { class: "banner-body" },
-        this.#bannerHeading(title),
-        h("p", { class: "banner-text", text }),
-        h("div", { class: "banner-meta" }, steps, h("span", { class: "banner-timer", "aria-live": "off" })),
-        colabWaiting ? this.#liveLog(this.colabOpenedAt) : null,
-      ),
-      stage === "loading" ? null : open,
-    );
+    if (stage === "loading") {
+      this.#renderBannerBar({
+        tone: "info",
+        title: "The server is up. Loading the model…",
+        text: "Switches to Ready automatically.",
+        actions: [],
+        details: [h("div", { class: "banner-meta" }, steps, h("span", { class: "banner-timer", "aria-live": "off" }))],
+      });
+    } else if (colabWaiting) {
+      this.#renderBannerBar({
+        tone: "info",
+        title: "Waiting for the Colab notebook",
+        text: isTouch() ? "Press Runtime → Run all in Colab." : "Press Ctrl+F9 (Runtime → Run all) in Colab.",
+        actions: [
+          this.#logLink("Log"),
+          h("a", { class: "banner-alt", href: this.urls.colab, target: "_blank", rel: "noopener noreferrer", text: "Open Colab" }),
+          this.#startButton("Notebooks", { className: "banner-action" }),
+        ],
+        details: [
+          h("div", { class: "banner-meta" }, h("span", { class: "banner-timer", "aria-live": "off" })),
+          this.#liveLog(this.colabOpenedAt, { open: false }),
+        ],
+      });
+    } else {
+      const reason = this.status.status?.last_stop?.reason;
+      const tone = reason === "crashed" || reason === "start_failed" ? "err" : "neutral";
+      const title = stop ? stop.title : "The model server isn't running";
+      const ago = this.status.status?.last_stop?.at ? timeAgo(this.status.status.last_stop.at) : "";
+      const text = stop
+        ? (ago ? `Stopped ${ago}.` : "Run Colab again when ready.")
+        : "Start Colab to chat, search, or generate images.";
+      this.#renderBannerBar({
+        tone,
+        title,
+        text,
+        actions: [stop ? this.#logLink("Log") : null, this.#startButton("Start server", { className: "banner-action" })],
+        details: [],
+      });
+    }
     this.#tickBanner();
   }
 
   #renderReconnecting() {
     this.#stopLog();
-    this.banner.replaceChildren(
-      h("div", { class: "banner-icon", "aria-hidden": "true" }, icon("think")),
-      h(
-        "div",
-        { class: "banner-body" },
-        this.#bannerHeading("Reconnecting to the Colab notebook…"),
-        h("p", { class: "banner-text", text: "The Colab notebook is still running: it checked in moments ago, but its tunnel isn't answering. It reconnects by itself, usually within a few minutes." }),
-        h("div", { class: "banner-meta" }, h("span", { class: "banner-timer", "aria-live": "off" })),
-      ),
-      h("div", { class: "banner-actions" }, this.#logLink("Show the full log")),
-    );
+    this.#renderBannerBar({
+      tone: "warn",
+      title: "Reconnecting to the Colab notebook…",
+      text: "Tunnel dropped; it reconnects by itself within a minute or two.",
+      actions: [this.#logLink("Log")],
+      details: [h("div", { class: "banner-meta" }, h("span", { class: "banner-timer", "aria-live": "off" }))],
+    });
     this.#tickBanner();
   }
 
   #renderBoot(boot) {
     const failed = boot.stage === "failed";
+    if (failed) {
+      this.#stopLog();
+      const manualStop = /^stopped in the colab notebook\.?$/i.test((boot.detail || "").trim());
+      this.#renderBannerBar({
+        tone: manualStop ? "neutral" : "err",
+        title: "The Colab notebook stopped",
+        text: manualStop
+          ? "Open Colab to run it again."
+          : `${boot.detail || "It hit a problem while starting."} Open Colab to check its output.`,
+        actions: [this.#logLink("Log"), this.#launchButton({ className: "banner-action" })],
+        details: [],
+      });
+      return;
+    }
     const order = BOOT_ORDER;
     const current = order.indexOf(boot.stage);
     const steps = h(
       "ol",
       { class: "steps", "aria-label": "Progress" },
       order.map((name, index) => {
-        const state = failed ? "todo" : index < current ? "done" : index === current ? "current" : "todo";
+        const state = index < current ? "done" : index === current ? "current" : "todo";
         return h("li", { class: "step", dataset: { state }, "aria-current": state === "current" ? "step" : null }, h("span", { class: "step-dot", "aria-hidden": "true" }), BOOT_SHORT[name]);
       }),
     );
     let bar = null;
-    if (!failed && boot.percent != null) {
+    if (boot.percent != null) {
       const fill = h("span");
       fill.style.setProperty("--progress", `${boot.percent}%`);
       bar = h("div", { class: "boot-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(boot.percent), "aria-label": BOOT_STEPS[boot.stage] }, fill);
     }
-    const title = failed ? "The Colab notebook stopped" : "Starting on Colab…";
     const heading = boot.stage === "installing" && boot.detail ? boot.detail : BOOT_STEPS[boot.stage] || "Starting";
     const step = `${heading}${boot.percent != null ? `: ${boot.percent}%` : ""}.`;
-    const text = failed
-      ? `${boot.detail || "It hit a problem while starting."} Open the Colab notebook to see its output, then run it again.`
-      : [step, boot.detail && boot.detail !== heading ? boot.detail : null].filter(Boolean).join(" ");
-    const actions = failed
-      ? h("div", { class: "banner-actions" }, this.#launchButton({ className: "banner-action" }), this.#logLink("See the log"))
-      : h("div", { class: "banner-actions" }, this.#logLink("Show the full log"));
-    this.banner.replaceChildren(
-      h("div", { class: "banner-icon", "aria-hidden": "true" }, icon(failed ? "alert" : "think")),
-      h(
-        "div",
-        { class: "banner-body" },
-        this.#bannerHeading(title),
-        h("p", { class: "banner-text", text }),
-        !failed ? h("p", { class: "banner-text", text: "Saved Google Drive cache files are reused when available. GPU loading can still take a minute or two." }) : null,
+    const text = [step, boot.detail && boot.detail !== heading ? boot.detail : null].filter(Boolean).join(" ");
+    this.#renderBannerBar({
+      tone: "info",
+      title: "Starting on Colab…",
+      text,
+      actions: [this.#logLink("Log")],
+      details: [
         bar,
-        h("div", { class: "banner-meta" }, steps, !failed ? h("span", { class: "banner-timer", "aria-live": "off" }) : null),
-        this.#liveLog(this.colabOpenedAt || null),
-      ),
-      actions,
-    );
+        h("div", { class: "banner-meta" }, steps, h("span", { class: "banner-timer", "aria-live": "off" })),
+        this.#liveLog(this.colabOpenedAt || null, { open: false }),
+      ],
+    });
     this.#tickBanner();
   }
 

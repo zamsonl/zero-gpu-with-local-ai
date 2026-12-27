@@ -671,15 +671,15 @@ function syncTopbarStatus(brand = currentBrand()) {
   } else if (s.server === "reconnecting") {
     tone = "warn";
     text = "Reconnecting…";
-  } else if (s.boot?.stage === "failed") {
+  } else if (s.boot?.stage === "failed" && !(/^stopped in the colab notebook\.?$/i.test((s?.boot?.detail || "").trim()) || s?.last_stop?.reason === "terminated")) {
     tone = "err";
-    text = "Startup failed";
+    text = "Start error";
   } else if (s.boot && ["installing", "downloading", "loading", "connecting", "starting"].includes(s.boot.stage)) {
     tone = "info";
     text = "Starting…";
   } else {
     tone = "neutral";
-    text = "Server offline";
+    text = "Offline";
   }
   const cuLive = s?.compute_units ? liveComputeUnits(s.compute_units, colabServerState(s), telemetry.receivedAt) : null;
   if (cuLive?.configured && cuLive.remainingCu != null && s) {

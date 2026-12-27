@@ -128,3 +128,17 @@ test("a new Colab wait suppresses the previous session's saved log", async () =>
   reply = async () => response(result("new session started", { started_at: new Date(now).toISOString() }));
   await advance(5000); assert.equal(body.textContent, "new session started");
 });
+
+test("inline log filters memory heartbeat spam and respects open: false", async () => {
+  reply = async () => response(result([
+    "05:02:36 memory 0.9 GB",
+    "05:02:51 memory 0.9 GB",
+    "07:59:50 Starting Ollama server",
+    "07:59:51 memory 1.2 GB",
+    "07:59:52 Model loaded on GPU",
+  ].join("\n")));
+  const panel = createStartupLog("colab", { open: false }); feeds.push(panel); await flush();
+  assert.equal("open" in panel.element.attributes, false);
+  const body = panel.element.querySelector("pre");
+  assert.equal(body.textContent, "07:59:50 Starting Ollama server\n07:59:52 Model loaded on GPU");
+});

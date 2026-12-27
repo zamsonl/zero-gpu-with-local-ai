@@ -229,8 +229,9 @@ export function describe(status, busyElsewhere) {
     case "unregistered":
     case "offline": {
       const stop = describeStop(status.last_stop);
+      const isErrorStop = status.last_stop?.reason === "crashed" || status.last_stop?.reason === "start_failed";
       return {
-        tone: "err",
+        tone: isErrorStop ? "err" : "neutral",
         label: "Offline",
         detail: stop?.short ?? "",
         summary: stop

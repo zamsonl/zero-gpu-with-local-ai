@@ -80,11 +80,12 @@ test('hiding startup stops its inline log feed; showing it resumes the current r
   await f.restore().fire('click');assert.equal(f.logs,2);assert(f.nodes.get('banner').textContent.includes('Real notebook log fixture'));
 });
 
-test('a new startup failure remains visible but dismissing the same failure is respected',async()=>{
-  const f=fixture();await f.dismiss().fire('click');f.change(boot('failed'));assert.equal(f.nodes.get('banner').hidden,false);assert(f.nodes.get('banner').textContent.includes('The Colab notebook stopped'));
+test('a new startup failure remains visible without starting an inline log dump, and dismissing the same failure is respected',async()=>{
+  const f=fixture();await f.dismiss().fire('click');f.change(boot('failed'));assert.equal(f.nodes.get('banner').hidden,false);assert(f.nodes.get('banner').textContent.includes('The Colab notebook stopped'));assert.equal(f.logs,0,'failed boot should not auto-poll inline logs');
+  f.change({server:'offline',host:'colab',boot:{host:'colab',stage:'failed',at:'2026-11-08T02:10:00Z',detail:'Stopped in the Colab notebook.'}});assert(f.nodes.get('banner').textContent.includes('Open Colab to run it again.'));assert(!f.nodes.get('banner').textContent.includes('Stopped in the Colab notebook.'));assert.equal(f.logs,0);
   await f.dismiss().fire('click');f.view.render();assert(f.nodes.get('banner').hidden);
-  const refreshed=fixture({storage:f.storage,initial:boot('failed')});assert(refreshed.nodes.get('banner').hidden);
-  refreshed.change(boot('failed','2026-11-08T03:00:00Z'));assert.equal(refreshed.nodes.get('banner').hidden,false);
+  const refreshed=fixture({storage:f.storage,initial:{server:'offline',host:'colab',boot:{host:'colab',stage:'failed',at:'2026-11-08T02:10:00Z',detail:'Stopped in the Colab notebook.'}}});assert(refreshed.nodes.get('banner').hidden);
+  refreshed.change(boot('failed','2026-11-08T03:00:00Z'));assert.equal(refreshed.nodes.get('banner').hidden,false);assert.equal(refreshed.logs,0);
 });
 
 test('blocked tab storage does not prevent hiding/restoring or change server controls',async()=>{

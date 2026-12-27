@@ -13,6 +13,7 @@ export const BOOT_STAGES = ["installing", "downloading", "loading", "connecting"
 // A notebook reports at least every 30 s while it starts; older news means it stopped reporting.
 // A failed start-up is the exception: it stays on the page until the next start.
 const BOOT_FRESH_MS = 10 * 60_000;
+const FAILED_BOOT_FRESH_MS = 12 * 3600_000;
 // A running notebook polls /_relay/command every ~10 s. A check-in this recent means it is alive even
 // when its tunnel doesn't answer; one replacing its tunnel counts for longer.
 export const CHECKIN_FRESH_MS = 90_000;
@@ -58,6 +59,9 @@ export async function currentBoot(db, registered) {
     if (!(Date.now() - at < BOOT_FRESH_MS)) return null;
     const log = await readState(db, `server_log:${boot.host || "colab"}`);
     if (log && log.status && log.status !== "RUNNING" && Date.parse(log.updated_at) >= at) return null;
+  } else {
+    if (!(Date.now() - at < FAILED_BOOT_FRESH_MS)) return null;
+    if (/^stopped in the colab notebook\.?$/i.test((boot.detail || "").trim())) return null;
   }
   if (registered && Date.parse(registered.at) >= at) return null;
   return {

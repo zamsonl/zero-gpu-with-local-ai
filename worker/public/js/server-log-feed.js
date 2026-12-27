@@ -61,10 +61,10 @@ export class ServerLogFeed {
 }
 
 /** The most recent operational messages, expanded by default during startup. */
-export function createStartupLog(host, { notBefore = null } = {}) {
+export function createStartupLog(host, { notBefore = null, open = true } = {}) {
   const meta = h("span", { class: "startup-log-meta", text: "Connecting…", "aria-live": "polite" });
   const body = h("pre", { class: "startup-log-body", tabindex: "0", "aria-live": "off", text: "Waiting for the notebook's first log update…" });
-  const element = h("details", { class: "startup-log", open: true }, h("summary", {}, "Live startup log", meta), body);
+  const element = h("details", { class: "startup-log", open: open ? true : null }, h("summary", {}, "Live startup log", meta), body);
   const feed = new ServerLogFeed(host, ({ result, error }) => {
     if (error) { meta.textContent = "Reconnecting…"; return; }
     if (notBefore && result.started_at && Date.parse(result.started_at) < notBefore - 5000) {
@@ -74,7 +74,10 @@ export function createStartupLog(host, { notBefore = null } = {}) {
     }
     const follow = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
     const text = result.log?.trim();
-    const next = text ? text.split("\n").slice(-8).join("\n") : result.message || "Waiting for the notebook's first log update…";
+    const rawLines = text ? text.split("\n") : [];
+    const meaningful = rawLines.filter((line) => !/^\d{2}:\d{2}:\d{2}\s+memory\s+\d+(?:\.\d+)?\s+GB$/i.test(line.trim()));
+    const chosen = meaningful.length ? meaningful : rawLines;
+    const next = chosen.length ? chosen.slice(-8).join("\n") : result.message || "Waiting for the notebook's first log update…";
     if (body.textContent !== next) body.textContent = next;
     meta.textContent = result.updated_at
       ? `Updated ${timeAgo(result.updated_at)}`
