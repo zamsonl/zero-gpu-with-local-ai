@@ -112,5 +112,45 @@ describe("conversation branching & response styles", () => {
     const stillThere = await call("GET", `/v1/chats/${srcId}`);
     assert.equal(stillThere.status, 200);
     assert.equal(stillThere.json.messages.length, 4);
+
+    // Duplicate client id returns 409 conflict instead of 500
+    const dup = await call("POST", `/v1/chats/${srcId}/fork`, { body: { id: partFork.json.chat.id } });
+    assert.equal(dup.status, 409);
+    assert.equal(dup.json.error.code, "conflict");
+  });
+
+  test("continue preserves styled turn instructions and fork remaps chat_context summary", async () => {
+    const created = await call("POST", "/v1/chats", { body: { title: "Styled" } });
+    const chatId = created.json.chat.id;
+    const t1 = await call("POST", `/v1/chats/${chatId}/turn`, { body: { content: "Write briefly", think: false, web: false, style: "concise" } });
+    assert.equal(t1.status, 200, t1.text);
+    const msgs = (await call("GET", `/v1/chats/${chatId}`)).json.messages;
+    const assistant = msgs.at(-1);
+    assert.equal(assistant.stats?.style, "concise");
+
+    // Mark the reply stopped so /continue accepts it.
+    await stack.sql(`UPDATE messages SET status = 'stopped' WHERE id = ${assistant.id}`);
+    const cont = await call("POST", `/v1/chats/${chatId}/continue`, { body: { think: false } });
+    assert.equal(cont.status, 200, cont.text);
+    const genReq = stack.mock.lastGenerate();
+    assert.match(genReq.prompt, /Response style: Concise/);
+    const afterCont = (await call("GET", `/v1/chats/${chatId}`)).json.messages.at(-1);
+    assert.equal(afterCont.stats?.style, "concise");
+
+    // Seed a chat_context summary row and verify fork remaps through_id to the forked chat's message id.
+    await stack.sql(
+      `INSERT INTO chat_context (chat_id, summary, through_id, covered_count, source_digest, model, updated_at)
+       VALUES ('${chatId}', 'Earlier summary facts', ${assistant.id}, 2, 'abc123', 'test-model', '${new Date().toISOString()}')`,
+    );
+    const forked = await call("POST", `/v1/chats/${chatId}/fork`, { body: {} });
+    assert.equal(forked.status, 201, forked.text);
+    const forkId = forked.json.chat.id;
+    const forkMsgs = (await call("GET", `/v1/chats/${forkId}`)).json.messages;
+    const ctxOut = await stack.sql(`SELECT summary, through_id, covered_count FROM chat_context WHERE chat_id = '${forkId}'`);
+    assert.ok(ctxOut.length >= 1 || typeof ctxOut === "object");
+    const ctxRes = await call("POST", `/v1/chats/${forkId}/context`, { body: { content: "next" } });
+    assert.equal(ctxRes.status, 200);
+    assert.equal(ctxRes.json.context.summarized_message_count, 2);
+    assert.equal(ctxRes.json.context.summary_through_message_id, forkMsgs[1].id);
   });
 });

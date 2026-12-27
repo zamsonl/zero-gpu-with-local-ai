@@ -85,7 +85,19 @@ export async function forkChat(db, { sourceChatId, throughMessageId = null, id, 
       .first();
     if (!marker) return { missingMessage: true, chat: null };
   }
-  const results = await db.batch([
+  const ctxRow = await db
+    .prepare("SELECT through_id FROM chat_context WHERE chat_id = ?1")
+    .bind(sourceChatId)
+    .first();
+  let ctxOffset = null;
+  if (ctxRow && (throughMessageId === null || ctxRow.through_id <= throughMessageId)) {
+    const prefix = await db
+      .prepare("SELECT COUNT(*) AS n FROM messages WHERE chat_id = ?1 AND id <= ?2")
+      .bind(sourceChatId, ctxRow.through_id)
+      .first();
+    if (prefix?.n > 0) ctxOffset = prefix.n - 1;
+  }
+  const statements = [
     db
       .prepare("INSERT INTO chats (id, title, created_at, updated_at, message_count) VALUES (?1, ?2, ?3, ?3, 0)")
       .bind(id, title, now),
@@ -98,10 +110,27 @@ export async function forkChat(db, { sourceChatId, throughMessageId = null, id, 
          ORDER BY id`,
       )
       .bind(id, sourceChatId, throughMessageId),
+  ];
+  if (ctxOffset !== null) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO chat_context (chat_id, summary, through_id, covered_count, source_digest, model, updated_at)
+           SELECT ?1, summary,
+                  (SELECT id FROM messages WHERE chat_id = ?1 ORDER BY id LIMIT 1 OFFSET ?3),
+                  covered_count, source_digest, model, ?4
+           FROM chat_context
+           WHERE chat_id = ?2`,
+        )
+        .bind(id, sourceChatId, ctxOffset, now),
+    );
+  }
+  statements.push(
     db
       .prepare(`UPDATE chats SET message_count = ${COUNT_MESSAGES} WHERE id = ?1 RETURNING ${CHAT_COLUMNS}`)
       .bind(id),
-  ]);
+  );
+  const results = await db.batch(statements);
   return { missingMessage: false, chat: results.at(-1).results[0] };
 }
 

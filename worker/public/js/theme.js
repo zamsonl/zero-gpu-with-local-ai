@@ -61,10 +61,6 @@ export function initTheme(container) {
 
 function apply(choice) {
   const root = document.documentElement;
-  // Ease the brightness change instead of flashing between themes.
-  root.classList.add("is-theme-changing");
-  clearTimeout(apply.timer);
-  apply.timer = setTimeout(() => root.classList.remove("is-theme-changing"), 320);
   if (choice === "system") delete root.dataset.theme;
   else root.dataset.theme = choice;
 

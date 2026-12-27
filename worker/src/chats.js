@@ -57,6 +57,9 @@ export async function forkChat({ env, request, params }) {
     throw badRequest('"through_message_id" must be a message id.');
   }
   const id = body.id == null ? randomId() : expectChatId(body.id);
+  if (body.id != null && await store.getChat(env.DB, id)) {
+    throw new HttpError(409, "conflict", "A chat with this id already exists.");
+  }
   const title = body.title == null
     ? normalizeTitle(`${source.title || "New chat"} (branch)`)
     : normalizeTitle(expectString(body.title, "title"));

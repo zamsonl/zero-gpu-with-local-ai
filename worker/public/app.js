@@ -199,7 +199,7 @@ slashCommands = new SlashCommands({
   onSettings: () => showSettings(),
   onShortcuts: () => openShortcutsDialog(),
 });
-new SelectionQuoteBar({ thread: els.thread, input: els.prompt });
+const quoteBar = new SelectionQuoteBar({ thread: els.thread, input: els.prompt });
 setupPowerShortcuts({ sidebar, composer, thread: els.thread, artifacts: artifactsWorkspace, slashMenu: slashCommands });
 contextView = new ContextView({
   status,
@@ -327,6 +327,8 @@ document.addEventListener("keydown", onKeydown);
 setUpFileDrop();
 onRouteChange((id) => {
   sessionRail.close({ restoreFocus: false });
+  slashCommands?.close();
+  quoteBar?.hide();
   artifactsWorkspace?.resetForRouteChange();
   if (isImagesRoute()) { openImages(); sessionRail.refresh(); }
   else openChat(id);
@@ -426,6 +428,8 @@ function newChat() {
 function openImages() {
   if (state.generation) state.generation.autoContinuationCancelled = true;
   if (els.answerNow) els.answerNow.hidden = true;
+  slashCommands?.close();
+  quoteBar?.hide();
   stopFollow();
   closePopover({ restoreFocus: false });
   sidebar.closeDrawer();
@@ -730,6 +734,8 @@ async function send(text, { replaceFrom = null, attachments = [], draftSnapshot 
   const originalRoute = currentChatId();
   const sameLocation = () => composer.draftKey === snapshot.key && currentChatId() === originalRoute && !isImagesRoute();
   stopFollow();
+  if (typeof slashCommands !== "undefined") slashCommands?.close();
+  if (typeof quoteBar !== "undefined") quoteBar?.hide();
   hideNotice();
 
   let chat = state.chat;

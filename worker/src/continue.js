@@ -13,6 +13,7 @@ import { continuationPrompt, rawStopTokens, sampling, thinkSplitter } from "./pr
 import { lastMessage, listTranscript } from "./store.js";
 import { readTarget, serverInfo } from "./target.js";
 import { readModelSelection, resolveRuntimeTarget } from "./models.js";
+import { validStyleId, withStylePreferences } from "./styles.js";
 import { picturesHaveGpu, readMode } from "./images.js";
 import {NDJSON_HEADERS} from './event-stream.js';
 import { webNotes } from "./web-tools.js";
@@ -52,6 +53,8 @@ export async function continueReply({ env, ctx, params, request }) {
   let job;
   try {
     let preferences = await readPreferences(db, env);
+    const style = validStyleId(last.stats?.style) ? last.stats.style : "normal";
+    preferences = withStylePreferences(preferences, style);
     const { numCtx, numBatch, modelFamily, inferenceTransport, cloudProvider } = serverInfo(env, registered);
     // Each continued part without thinking: as long as a fresh reply without thinking may be.
     const plain = numCtx >= 49_152 ? 16_384 : 4096;
@@ -81,6 +84,7 @@ export async function continueReply({ env, ctx, params, request }) {
       env,
       registered,
       preferences,
+      style,
       plannedThink: think,
       forceRecovery,
       recoveryAnswerOnly: effort===false,

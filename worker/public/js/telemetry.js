@@ -200,9 +200,6 @@ export class Telemetry {
 
   #buildCuCard(cu, live, status) {
     if (!live?.configured) {
-      const subText = cu.active?.is_alive
-        ? `${cu.active.label} (~${cu.active.rate_cu_per_hr.toFixed(2)}/h) · sync now`
-        : "Track remaining Colab CU";
       return h(
         "button",
         {
@@ -213,7 +210,7 @@ export class Telemetry {
           onclick: () => this.onOpenComputeUnits?.(),
         },
         h("div", { class: "cu-card-row" }, h("span", { class: "cu-card-title", text: "Colab compute" }), h("span", { class: "cu-card-cta", text: "Set balance" })),
-        h("span", { class: "cu-card-sub", text: subText }),
+        cu.active?.is_alive ? h("span", { class: "cu-card-sub", text: `${cu.active.label} (~${cu.active.rate_cu_per_hr.toFixed(2)}/h) · sync now` }) : null,
       );
     }
 

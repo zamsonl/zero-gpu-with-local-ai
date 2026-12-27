@@ -30,7 +30,7 @@ const HLJS_ALIASES = {
   md: "markdown",
   yml: "yaml",
 };
-const PREVIEWABLE_LANGS = new Set(["svg", "markdown", "md", "html", "htm", "csv", "tsv"]);
+const PREVIEWABLE_LANGS = new Set(["svg", "markdown", "md", "html", "htm", "csv", "tsv", "json"]);
 
 function parseFenceInfo(info) {
   const raw = (info || "").trim();
@@ -65,7 +65,7 @@ export class CodeBlock {
     this.filename = explicitFilename || snippetFilename(this.language);
     const previewable = PREVIEWABLE_LANGS.has(this.language);
     const openCanvas = codeAction(
-      previewable ? "canvas" : "canvas",
+      "canvas",
       previewable ? "Preview" : "Canvas",
       previewable ? "Preview in Canvas workspace" : "Open in Canvas workspace",
       () => this.el.dispatchEvent(new CustomEvent("open-artifact", { bubbles: true, detail: { block: this } })),

@@ -151,9 +151,15 @@ export class SelectionQuoteBar {
     document.body.append(this.#bar);
     document.addEventListener("selectionchange", () => this.#update());
     document.addEventListener("scroll", () => this.#hide(), { passive: true, capture: true });
+    window.addEventListener("resize", () => this.#hide(), { passive: true });
+    window.addEventListener("popstate", () => this.#hide());
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") this.#hide();
     });
+  }
+
+  hide() {
+    this.#hide();
   }
 
   #hide() {
@@ -162,6 +168,7 @@ export class SelectionQuoteBar {
   }
 
   #update() {
+    if (this.#input.disabled || this.#input.closest("[hidden]")) return this.#hide();
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return this.#hide();
     const text = sel.toString().trim();
@@ -177,7 +184,8 @@ export class SelectionQuoteBar {
     this.#bar.hidden = false;
     const width = this.#bar.offsetWidth || 136;
     const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.left + rect.width / 2 - width / 2));
-    const top = Math.max(8, rect.top - 42);
+    const above = rect.top - 42;
+    const top = above < 58 ? Math.min(window.innerHeight - 44, rect.bottom + 8) : above;
     this.#bar.style.left = `${Math.round(left)}px`;
     this.#bar.style.top = `${Math.round(top)}px`;
   }
@@ -208,7 +216,7 @@ export function setupPowerShortcuts({ sidebar, composer, thread, artifacts, slas
   const input = document.getElementById("prompt");
   input?.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowUp" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (slashMenu?.isOpen || input.value !== "") return;
+    if (slashMenu?.isOpen || input.value !== "" || input.disabled || composer?.attachments?.length) return;
     const buttons = [...(thread?.querySelectorAll('.msg-user .msg-action[aria-label="Edit and resend"]') ?? [])]
       .filter((b) => !b.hidden);
     const lastEdit = buttons.at(-1);

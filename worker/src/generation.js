@@ -40,11 +40,12 @@ export function startGeneration(ctx, job) {
   return readable;
 }
 
-async function generate(writable, { db, lock, chat, userMessage, target, body, timingScale, signal = null, continued = null, path, transform, requestContext = null, inferenceTransport = null, env = null, registered = null, cloudProvider = registered?.cloudProvider ?? null, preferences = {}, plannedThink = body.think, autoCompact = false, forceRecovery = false, recoveryAnswerOnly = false, web = false, selfOrigin = null, continuationNotes = "" }) {
+async function generate(writable, { db, lock, chat, userMessage, target, body, timingScale, signal = null, continued = null, path, transform, requestContext = null, inferenceTransport = null, env = null, registered = null, cloudProvider = registered?.cloudProvider ?? null, preferences = {}, style = continued?.stats?.style ?? "normal", plannedThink = body.think, autoCompact = false, forceRecovery = false, recoveryAnswerOnly = false, web = false, selfOrigin = null, continuationNotes = "" }) {
   // Web tools (search, page reading) are offered on fresh chat turns only. A continued reply keeps
   // what it gathered (`continuationNotes` carries it into the raw prompt).
   const webOn = Boolean(web && env && path !== "/api/generate");
   const webRecord = continued?.stats?.web ?? (webOn ? emptyWebRecord() : null);
+  const styleField = style && style !== "normal" ? { style } : {};
   const abort = new AbortController();
   const events = new EventWriter(writable, () => abort.abort(new ClientGone()));
   if (signal?.aborted) events.markGone();
@@ -99,7 +100,7 @@ async function generate(writable, { db, lock, chat, userMessage, target, body, t
         if(!archived)throw new Error('This chat was deleted while saving the unfinished reply.');
         live.update({assistantMessageId:archived.message.id});
       }
-      const recovered=await recoverReasoning({env,chatId:chat.id,registered,reply,previousRecovery:recovery,continuedId:storedMessageId,answerOnly:recoveryAnswerOnly,think:plannedThink,selectedThink:recoveryAnswerOnly?(continued?.stats?.recovery?.selected_think??continued?.stats?.think??plannedThink):plannedThink,initialPasses:forceRecovery?0:1,interruptions:interruptedWorkCode(initialError)?1:0,pauseForBudget:isWorkBudgetError(initialError),signal:abort.signal,requestBudget,
+      const recovered=await recoverReasoning({env,chatId:chat.id,registered,reply,previousRecovery:recovery,continuedId:storedMessageId,answerOnly:recoveryAnswerOnly,think:plannedThink,selectedThink:recoveryAnswerOnly?(continued?.stats?.recovery?.selected_think??continued?.stats?.think??plannedThink):plannedThink,initialPasses:forceRecovery?0:1,interruptions:interruptedWorkCode(initialError)?1:0,pauseForBudget:isWorkBudgetError(initialError),preferences,signal:abort.signal,requestBudget,
         // Recovery is a raw continuation without tools; what the reply gathered goes in as notes.
         webNotes:continuationNotes||(webRecord?webNotes(webRecord):''),
         onStatus:status=>{live.update(status);return events.send(status);},
@@ -114,7 +115,7 @@ async function generate(writable, { db, lock, chat, userMessage, target, body, t
 
     const saved = await store(reply, {
       status: final.done_reason === "length" ? "length" : "complete",
-      stats: { ...replyStats(final), ...clock.stats(), think: plannedThink, work_window_tokens:plannedThink?body.options?.num_predict:undefined, num_ctx: body.options?.num_ctx, num_batch: body.options?.num_batch ?? 512, context: requestContext, ...(recovery?{recovery}:{}), ...webStats() },
+      stats: { ...replyStats(final), ...clock.stats(), think: plannedThink, work_window_tokens:plannedThink?body.options?.num_predict:undefined, num_ctx: body.options?.num_ctx, num_batch: body.options?.num_batch ?? 512, context: requestContext, ...styleField, ...(recovery?{recovery}:{}), ...webStats() },
     });
     if (saved) {
       await live.finish();
@@ -149,7 +150,7 @@ async function generate(writable, { db, lock, chat, userMessage, target, body, t
     }
   }
 
-  function checkpointStats(){return {...(continued?.stats??{}),...clock.stats(),think:plannedThink,work_window_tokens:plannedThink?body.options?.num_predict:undefined,num_ctx:body.options?.num_ctx,num_batch:body.options?.num_batch??512,context:requestContext,...(recovery?{recovery}:{}),...webStats()};}
+  function checkpointStats(){return {...(continued?.stats??{}),...clock.stats(),think:plannedThink,work_window_tokens:plannedThink?body.options?.num_predict:undefined,num_ctx:body.options?.num_ctx,num_batch:body.options?.num_batch??512,context:requestContext,...styleField,...(recovery?{recovery}:{}),...webStats()};}
 
   /** `{web}` when the reply searched or read anything (Sources under the answer), else nothing. */
   function webStats() {

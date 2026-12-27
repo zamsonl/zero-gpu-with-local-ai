@@ -127,9 +127,8 @@ export class ImagesView {
     this.empty = h(
       "div",
       { class: "gallery-empty" },
-      h("p", { class: "empty-kicker" }, h("span", { class: "empty-kicker-dot", "aria-hidden": "true" }), "Qwen-Image 2.1 · on your GPU"),
       h("h2", { class: "gallery-empty-title", text: "Images" }),
-      h("p", { class: "gallery-empty-text", text: "Describe a picture below. Full sentences work best: what's in it, where, the light, the kind of shot. Pictures are kept here and on every device you use." }),
+      h("p", { class: "gallery-empty-text", text: "Generate pictures on your Colab GPU with Qwen-Image 2.1." }),
     );
     this.more = h("button", { class: "button gallery-more", type: "button", text: "Show older pictures", hidden: true, onclick: () => this.#loadOlder() });
     this.scroller = h("div", { class: "gallery-scroll" }, h("div", { class: "gallery-inner" }, this.empty, this.gallery, this.more));

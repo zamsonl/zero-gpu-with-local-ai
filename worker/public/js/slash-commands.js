@@ -154,6 +154,10 @@ export class SlashCommands {
   }
 
   #triggerFromButton() {
+    if (this.#input.disabled || this.#input.readOnly) {
+      this.close();
+      return;
+    }
     if (this.isOpen) {
       this.close();
       this.#input.focus();
@@ -224,6 +228,10 @@ export class SlashCommands {
   }
 
   #update(force = false) {
+    if (this.#input.disabled || this.#input.readOnly) {
+      this.close();
+      return;
+    }
     const match = detectSlashQuery(this.#input.value, this.#input.selectionStart);
     if (!match) {
       this.#dismissedKey = null;

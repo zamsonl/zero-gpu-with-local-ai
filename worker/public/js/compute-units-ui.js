@@ -214,7 +214,7 @@ export async function openComputeUnitsDialog({ status } = {}) {
 
   const tiers = cu.tiers || [];
   const primaryTierId = cu.active?.tier || "a100_40gb";
-  const primaryTier = tiers.find((t) => t.id === primaryTierId) || tiers[0];
+  const primaryTier = tiers.find((t) => t.id === primaryTierId) || tiers[0] || null;
 
   const remainingVal = h("strong", { class: "cu-summary-value" });
   const remainingSub = h("span", { class: "cu-summary-sub" });
@@ -468,7 +468,7 @@ export async function openComputeUnitsDialog({ status } = {}) {
     }
   };
 
-  const otherTiers = tiers.filter((t) => t.id !== primaryTier.id);
+  const otherTiers = primaryTier ? tiers.filter((t) => t.id !== primaryTier.id) : [];
   body.replaceChildren(
     h(
       "div",
@@ -496,7 +496,7 @@ export async function openComputeUnitsDialog({ status } = {}) {
       { class: "settings-section cu-section" },
       h("h3", { class: "settings-section-title", text: "GPU burn rates (CU / hour)" }),
       h("p", { class: "settings-hint", text: "Or enter Colab's exact \"Currently using X.XX compute units per hour\" rate directly." }),
-      makeRateRow(primaryTier, { primary: true }),
+      primaryTier ? makeRateRow(primaryTier, { primary: true }) : null,
       h(
         "details",
         { class: "cu-rates-details" },

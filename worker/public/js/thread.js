@@ -247,10 +247,9 @@ export class Thread {
 }
 
 function emptyBlurb(numCtx, active, modelSize = "30B", shortName = "Muse", isCloud = false) {
-  const host = isCloud ? "via Cloud API" : "on your cloud GPU";
   return active && numCtx
-    ? `A ${modelSize} ${shortName} model ${host}, with ${numCtx.toLocaleString()} tokens of total context shared by messages and replies.`
-    : `A ${modelSize} ${shortName} model ${host}. The active context capacity appears when the server connects.`;
+    ? `${shortName} ${modelSize} · ${numCtx.toLocaleString()} tokens · ${isCloud ? "Cloud API" : "Colab GPU"}`
+    : "";
 }
 
 /** One assistant reply, either saved (`message`) or being streamed (startLive → … → finish). */

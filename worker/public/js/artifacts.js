@@ -6,6 +6,7 @@
 import { copyFromButton } from "./clipboard.js";
 import { h, icon } from "./dom.js";
 import { downloadText, snippetFilename } from "./download.js";
+import { toast } from "./toast.js";
 
 /** RFC-4180 compliant CSV / TSV parser supporting quoted fields, escaped quotes, and CRLF. */
 export function parseDelimitedTable(text, delimiter = ",") {
@@ -124,6 +125,9 @@ export class ArtifactsWorkspace {
   #observer = null;
   #refreshTimer = null;
   #onAskToUpdate = null;
+  #renderedKey = null;
+  #renderedMode = null;
+  #renderedCode = null;
 
   constructor({ main, thread, topbarStatus, onAskToUpdate = null } = {}) {
     this.#main = main;
@@ -321,11 +325,12 @@ export class ArtifactsWorkspace {
     else if (this.#activeIndex < 0) this.#activeIndex = this.#items.length - 1;
 
     this.#syncSelector();
-    if (this.#open) this.#renderStage();
+    if (this.#open) this.#renderStage({ fromRefresh: true });
   }
 
   resetForRouteChange() {
     this.#edits.clear();
+    this.#renderedKey = this.#renderedMode = this.#renderedCode = null;
     this.close();
     this.refresh();
   }
@@ -355,6 +360,7 @@ export class ArtifactsWorkspace {
   close() {
     if (!this.#open) return;
     this.#open = false;
+    this.#renderedKey = this.#renderedMode = this.#renderedCode = null;
     this.#pane.hidden = true;
     this.#main.classList.remove("has-artifact");
     this.#toggleBtn?.setAttribute("aria-expanded", "false");
@@ -408,10 +414,11 @@ export class ArtifactsWorkspace {
     try {
       const formatted = JSON.stringify(JSON.parse(this.#currentCode()), null, 2);
       this.#edits.set(item.key, formatted);
+      this.#renderedKey = null;
       this.#syncSelector();
-      this.#renderStage();
-    } catch {
-      this.#renderStage();
+      this.#renderStage({ fromRefresh: false });
+    } catch (err) {
+      toast(`Invalid JSON: ${err.message}`, { tone: "err" });
     }
   }
 
@@ -421,10 +428,11 @@ export class ArtifactsWorkspace {
     const code = this.#currentCode();
     const fence = "`".repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)));
     const draft = `Update \`${item.filename}\`:\n${fence}${item.lang || ""}\n${code}\n${fence}\n\nChanges: `;
+    if (window.matchMedia?.("(max-width: 1119px)")?.matches) this.close();
     this.#onAskToUpdate?.(draft);
   }
 
-  async #renderStage() {
+  async #renderStage({ fromRefresh = false } = {}) {
     const item = this.#activeItem();
     if (!item) return;
     const code = this.#currentCode();
@@ -438,6 +446,16 @@ export class ArtifactsWorkspace {
       tab.classList.toggle("is-active", active);
       tab.setAttribute("aria-selected", String(active));
     }
+
+    if (fromRefresh && this.#mode === "edit" && this.#renderedMode === "edit" && this.#renderedKey === item.key && this.#stage.querySelector(".artifact-editor")) {
+      return;
+    }
+    if (fromRefresh && this.#mode !== "edit" && this.#renderedMode === this.#mode && this.#renderedKey === item.key && this.#renderedCode === code) {
+      return;
+    }
+    this.#renderedKey = item.key;
+    this.#renderedMode = this.#mode;
+    this.#renderedCode = code;
 
     if (this.#mode === "edit") {
       const area = h("textarea", {
@@ -476,7 +494,7 @@ export class ArtifactsWorkspace {
     if (kind === "svg") {
       const svg = sanitizeSvgSource(code);
       if (!svg) {
-        this.#stage.replaceChildren(h("p", { class: "artifact-banner is-error", text: "Invalid SVG markup — switch to Code or Edit to inspect it." }));
+        this.#stage.replaceChildren(h("p", { class: "artifact-banner is-error", text: "Invalid SVG markup. Switch to Code or Edit to inspect it." }));
         return;
       }
       const surfaceToggle = h("button", {

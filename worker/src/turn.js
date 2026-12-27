@@ -83,6 +83,7 @@ export async function turn({ env, ctx, request, params }) {
       env,
       registered,
       preferences,
+      style: input.style,
       plannedThink: input.think,
       autoCompact: plan.context.would_omit_history||plan.context.estimated_input_tokens>=plan.context.input_budget_tokens*0.9,
       lock,
