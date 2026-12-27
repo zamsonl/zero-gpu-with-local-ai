@@ -418,7 +418,7 @@ export class StatusView {
       const title = stop ? stop.title : "The model server isn't running";
       const ago = this.status.status?.last_stop?.at ? timeAgo(this.status.status.last_stop.at) : "";
       const text = stop
-        ? (ago ? `Stopped ${ago}.` : "Run Colab again when ready.")
+        ? (ago || "Run Colab again when ready.")
         : "Start Colab to chat, search, or generate images.";
       this.#renderBannerBar({
         tone,

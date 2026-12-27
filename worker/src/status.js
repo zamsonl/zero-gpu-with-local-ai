@@ -65,9 +65,12 @@ export async function getConfig({ env }) {
   });
 }
 
+const STOP_FRESH_MS = 24 * 3600_000;
+
 async function lastStop(env, registered) {
   const stop = await readState(env.DB, "server_stop");
-  if (stop && !(registered && Date.parse(registered.at) > Date.parse(stop.at))) {
+  if (!stop || !(Date.now() - Date.parse(stop.at) < STOP_FRESH_MS)) return null;
+  if (!(registered && Date.parse(registered.at) > Date.parse(stop.at))) {
     return {
       reason: stop.reason,
       detail: stop.detail ?? null,
