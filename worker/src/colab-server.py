@@ -1038,6 +1038,10 @@ def main():
         runtime["main"]()
     except KeyboardInterrupt:
         interrupted = True
+        for rt in (runtime, probe_runtime):
+            c = rt.get("CANCEL")
+            if c is not None:
+                c.set()
         runtime["log"]("Colab was stopped from the notebook")
     except Exception as error:
         final_status = "ERROR"
@@ -1049,6 +1053,10 @@ def main():
         runtime["report"]("failed", runtime["public"](message))
         runtime["log"](message)
     finally:
+        for rt in (runtime, probe_runtime):
+            c = rt.get("CANCEL")
+            if c is not None:
+                c.set()
         if registered_target and not runtime.get("SIGNED_OFF"):
             try:
                 runtime["sign_off"](registered_target, "terminated", "It was stopped in the Colab notebook")

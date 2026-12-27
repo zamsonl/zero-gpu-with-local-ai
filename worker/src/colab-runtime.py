@@ -68,6 +68,7 @@ OLLAMA_LOG = "/tmp/ollama.log"
 OLLAMA_BIN = "ollama"
 CLOUDFLARED_BIN = "cloudflared"
 OPLOG = None
+CANCEL = threading.Event()
 
 STARTED = time.time()
 RUN_ID = os.urandom(12).hex()
@@ -117,12 +118,12 @@ CURRENT_TARGET = None  # the tunnel address the relay has on file for this run
 SIGNED_OFF = False
 MODELS_DIR = None  # Ollama's model store, kept for a restart
 
-IMAGE_REPO = "Comfy-Org/Qwen-Image-2.1"
+IMAGE_REPO = "abenzerps/Qwen-Image-2.1-Uncensored-Quantized"
 IMAGE_FILES = [
-    ("diffusion_models", "diffusion_models/qwen_image_2.1_int8_convrot.safetensors"),
+    ("diffusion_models", "qwen-image-2.1-UC-int8_convrot.safetensors"),
     ("text_encoders", "text_encoders/qwen3vl_8b_int8_convrot.safetensors"),
     ("vae", "vae/qwen_image_2.1_vae_bf16.safetensors"),
-    ("loras", "loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors"),
+    ("loras", "qwen-image-2.1-uncensored-lora.safetensors"),
 ]
 COMFY_PORT = 8188
 COMFY_LOG = "/tmp/comfyui.log"
@@ -311,11 +312,14 @@ def watch_memory(seconds=25 * 60, every=15):
     def run():
         end = time.time() + seconds
         while time.time() < end:
+            if CANCEL.is_set():
+                return
             used, limit = memory_used_bytes(), memory_limit_bytes()
             if used is None:
                 return
             log(f"memory {used / 1e9:.1f}" + (f" of {limit / 1e9:.1f} GB" if limit else " GB"))
-            time.sleep(every)
+            if CANCEL.wait(every):
+                return
     threading.Thread(target=run, daemon=True).start()
 
 
@@ -410,6 +414,8 @@ def signed_url(name, repo=REPO):
 
 
 def boot_progress(finished, total):
+    if CANCEL.is_set():
+        return
     report("downloading", f"{finished / 1e9:.1f} of {total / 1e9:.1f} GB", int(finished * 100 / total))
 
 
@@ -418,16 +424,22 @@ def download(files, dest_for, repo=REPO, on_progress=boot_progress, workers=DOWN
     Downloads each file to dest_for(name, sha) in parallel byte ranges (far faster than one
     stream), calling on_progress(finished, total) every 10 seconds.
     """
+    cancel = globals().get("CANCEL")
+    cancelled = lambda: cancel is not None and cancel.is_set()
     total = sum(size for _, _, size in files)
     finished = 0
     lock = threading.Lock()
     done = threading.Event()
 
     def reporter():
-        while not done.wait(10):
+        while not done.is_set():
+            for _ in range(10):
+                if done.wait(1) or cancelled():
+                    return
             with lock:
                 now = finished
-            on_progress(now, total)
+            if not cancelled():
+                on_progress(now, total)
 
     threading.Thread(target=reporter, daemon=True).start()
     try:
@@ -448,7 +460,7 @@ def download(files, dest_for, repo=REPO, on_progress=boot_progress, workers=DOWN
                 nonlocal finished
                 while True:
                     with lock:
-                        if not ranges or errors:
+                        if not ranges or errors or cancelled():
                             return
                         start, end = ranges.pop()
                     for attempt in range(6):
@@ -458,6 +470,8 @@ def download(files, dest_for, repo=REPO, on_progress=boot_progress, workers=DOWN
                                 f.seek(start)
                                 written = released = 0
                                 while chunk := response.read(1 << 20):
+                                    if cancelled():
+                                        return
                                     f.write(chunk)
                                     written += len(chunk)
                                     if written - released >= RELEASE_BYTES:
@@ -470,10 +484,16 @@ def download(files, dest_for, repo=REPO, on_progress=boot_progress, workers=DOWN
                                 finished += written
                             break
                         except Exception as err:
+                            if cancelled():
+                                return
                             log(f"range {start}-{end} attempt {attempt + 1} failed: {err}")
                             if isinstance(err, urllib.error.HTTPError) and err.code in (401, 403):
                                 url[0] = signed_url(name, repo)  # the signed link expired
-                            time.sleep(2 * (attempt + 1))
+                            if cancel is not None:
+                                if cancel.wait(2 * (attempt + 1)):
+                                    return
+                            else:
+                                time.sleep(2 * (attempt + 1))
                     else:
                         with lock:
                             errors.append(f"part of the model wouldn't download ({start}-{end})")
@@ -484,6 +504,12 @@ def download(files, dest_for, repo=REPO, on_progress=boot_progress, workers=DOWN
                 t.start()
             for t in threads:
                 t.join()
+            if cancelled():
+                try:
+                    os.unlink(partial)
+                except OSError:
+                    pass
+                raise InterruptedError("Download cancelled")
             if errors:
                 raise RuntimeError(errors[0])
             os.replace(partial, dest)

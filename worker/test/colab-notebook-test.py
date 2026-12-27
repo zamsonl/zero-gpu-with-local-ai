@@ -537,6 +537,29 @@ class ColabNotebookTests(unittest.TestCase):
         )
         self.assertNotIn("vision", text_only["capabilities"])
 
+    def test_cancel_event_stops_boot_progress_and_download_cleanup(self):
+        runtime = self.runtime
+        runtime["report"] = Mock()
+        runtime["log"] = Mock()
+        runtime["signed_url"] = Mock(return_value="https://example.invalid/model.gguf")
+        runtime["CANCEL"].set()
+        runtime["boot_progress"](10, 100)
+        runtime["report"].assert_not_called()
+
+        with tempfile.TemporaryDirectory(prefix="qwen-cancel-dl-") as tmp:
+            dest = Path(tmp) / "model.gguf"
+            partial = Path(str(dest) + "-partial")
+            with self.assertRaises(InterruptedError):
+                runtime["download"](
+                    [("model.gguf", "abc", 1024)],
+                    lambda _name, _sha: str(dest),
+                    on_progress=runtime["boot_progress"],
+                    workers=2,
+                )
+            self.assertFalse(partial.exists())
+            self.assertFalse(dest.exists())
+            runtime["report"].assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
