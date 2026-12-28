@@ -711,6 +711,11 @@ export async function reportModelSwitch(request, env) {
   if (percent != null && !(Number.isInteger(percent) && percent >= 0 && percent <= 100)) return new Response("bad percent\n", { status: 400 });
   const current = await readTarget(env.DB);
   if (current && current.target !== target) return Response.json({ ok: true, ignored: true });
+  let revertSelection = null;
+  if (state === "failed" && current?.target === target && isValidColabProfile(current.profile_key)) {
+    const sel = await readModelSelection(env.DB);
+    if (sel.selected_model === profile) revertSelection = current.profile_key;
+  }
   await Promise.all([
     writeModelSwitch(env.DB, {
       target,
@@ -719,6 +724,7 @@ export async function reportModelSwitch(request, env) {
       detail: cleanDetail(detail),
       percent: percent ?? null,
     }),
+    revertSelection ? writeModelSelection(env.DB, { selected_model: revertSelection, colab_profile: revertSelection }) : null,
     current?.target === target ? recordIdle(env.DB, target, 0).catch(() => {}) : null,
     current?.target === target ? recordCuCheckin(env.DB, { target }).catch(() => {}) : null,
   ]);

@@ -778,8 +778,12 @@ class Pictures:
         self.prep = None
 
     def prepare(self):
-        """Starts the background preparation once; safe to call again."""
-        if not self.prep:
+        """Starts the background preparation once; retries if a previous attempt failed."""
+        if self.prep is None or (self.ready.is_set() and self.error is not None):
+            self.error = None
+            self.status = "waiting"
+            self.percent = 0
+            self.ready.clear()
             self.prep = Background(self._prepare)
 
     def _prepare(self):

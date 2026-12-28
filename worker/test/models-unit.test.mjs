@@ -6,7 +6,7 @@ import { describe, test } from "node:test";
 import { COLAB_MODELS, cloudModelsFor, getModels, publicCloudModels, resolveRuntimeTarget, selectModel } from "../src/models.js";
 import { parseChatMlPrompt, streamCloudChat, toOpenAiRequest } from "../src/cloud-stream.js";
 import { validGpuVramGib, validModelFamily, validModelSize, validProfileKey } from "../src/target.js";
-import { continuationPrompt, rawStopTokens, sampling, thinkSplitter } from "../src/prompt.js";
+import { chatRequestBody, continuationPrompt, rawStopTokens, sampling, thinkSplitter } from "../src/prompt.js";
 import { brandFor, logoFor } from "../public/js/brand.js";
 import { shortButtonLabel } from "../public/js/model-picker.js";
 
@@ -327,6 +327,14 @@ describe("dynamic website branding (brandFor)", () => {
     assert.equal(shortButtonLabel({ selected_model: "9b-q6" }, null), "9B Q6_K");
     assert.equal(shortButtonLabel({ selected_model: "cloud:openuncensored-deepseek-v4.1-flash" }, null), "DeepSeek-V4.1");
     assert.equal(shortButtonLabel({ selected_model: "hauhau-q5", model_switch: { state: "switching", percent: 45 } }, null), "Switching 45%");
+  });
+
+  test("chatRequestBody normalizes think:false to low only for muse-glimmer", () => {
+    const glimmer = chatRequestBody({ model: "m", numCtx: 65536, messages: [{ role: "user", content: "hi" }], think: false, modelFamily: "muse-glimmer" });
+    assert.equal(glimmer.think, "low");
+    assert.equal(glimmer.options.num_predict, 16384);
+    const qwen = chatRequestBody({ model: "m", numCtx: 65536, messages: [{ role: "user", content: "hi" }], think: false, modelFamily: "qwen35" });
+    assert.equal(qwen.think, false);
   });
 
   test("glimmerThinkSplitter handles <|message|> split across chunks and <|eot|> inside header", () => {

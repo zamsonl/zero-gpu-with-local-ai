@@ -580,6 +580,41 @@ class ColabNotebookTests(unittest.TestCase):
             self.assertFalse(dest.exists())
             runtime["report"].assert_not_called()
 
+    def test_pictures_prepare_retries_after_failure_and_clear_blobs_keeps_shared_shas(self):
+        runtime = self.runtime
+        with tempfile.TemporaryDirectory(prefix="qwen-pic-retry-") as tmp:
+            pics = runtime["Pictures"](tmp)
+            calls = [0]
+
+            def flaky():
+                calls[0] += 1
+                if calls[0] == 1:
+                    pics.error = "temporary network glitch"
+                pics.ready.set()
+
+            pics._prepare = flaky
+            pics.prepare()
+            pics.ready.wait(timeout=2)
+            self.assertEqual(calls[0], 1)
+            self.assertEqual(pics.error, "temporary network glitch")
+            pics.prepare()
+            pics.ready.wait(timeout=2)
+            self.assertEqual(calls[0], 2)
+            self.assertIsNone(pics.error)
+            pics.prepare()
+            pics.ready.wait(timeout=2)
+            self.assertEqual(calls[0], 2)
+
+            blobs = Path(tmp) / "blobs"
+            blobs.mkdir()
+            kept = blobs / "sha256-keep123"
+            stale = blobs / "sha256-stale456"
+            kept.write_bytes(b"proj")
+            stale.write_bytes(b"old")
+            self.adapter["_clear_local_model_blobs"](tmp, keep_shas=("keep123",))
+            self.assertTrue(kept.exists())
+            self.assertFalse(stale.exists())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -238,7 +238,7 @@ async function scanSection({ env, source, text, profile, registered, abort, send
 async function answerSource({ env, source, text, chat, profile, registered, abort, send }) {
   const preferences = { ...await readPreferences(env.DB, env), max_reply_tokens: 4096 };
   const think = JSON.parse(source.think);
-  const plan = planContext({ transcript: mappedTranscript(await listTranscript(env.DB, chat.id), profile.vision), numCtx: profile.numCtx, think, preferences, checkpoint: await readCheckpoint(env.DB, chat.id) });
+  const plan = planContext({ transcript: mappedTranscript(await listTranscript(env.DB, chat.id), profile.vision), numCtx: profile.numCtx, think, preferences, checkpoint: await readCheckpoint(env.DB, chat.id), modelFamily: profile.modelFamily });
   // A normal-sized task prompt stays literal in the final call. Very long instruction prompts
   // are represented by the sourced requirements extracted from every section, not a cut-off prefix.
   if (source.prompt_chars > 0 && source.prompt_chars <= 12000) plan.messages.push({ role: "user", content: `Original task prompt (verbatim):\n${text.slice(0, source.prompt_chars)}` });
@@ -251,7 +251,7 @@ async function answerSource({ env, source, text, chat, profile, registered, abor
   let answer = "", thinking = "", final = null;
   const isGlimmer = profile.modelFamily === "muse-glimmer";
   const answerBody = isGlimmer
-    ? { model: settings(env).model, messages: [{ role: "system", content: instructions }, ...plan.messages], think, stream: true, truncate: false, shift: false, keep_alive: -1, options: { ...plan.options, top_k: 64, num_predict: 4096, num_batch: profile.numBatch } }
+    ? { model: settings(env).model, messages: [{ role: "system", content: instructions }, ...plan.messages], think: think === false ? "low" : think, stream: true, truncate: false, shift: false, keep_alive: -1, options: { ...plan.options, top_k: 64, num_predict: 4096, num_batch: profile.numBatch } }
     : { model: settings(env).model, prompt: continuationPrompt({ system: instructions, messages: plan.messages, partial: {}, think }), raw: true, think, stream: true, truncate: false, shift: false, keep_alive: -1, options: { ...plan.options, num_predict: 4096, num_batch: profile.numBatch } };
   for await (const part of modelParts({ env, profile, registered, abort, budget: budgetFor(env), send, progress, path: isGlimmer ? "/api/chat" : "/api/generate", thinking: think !== false, body: answerBody })) {
     const text = part.message?.content ?? "";

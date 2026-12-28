@@ -66,12 +66,12 @@ export async function prepareChatPlan({env,chatId,registered,think,preferences,p
   let transcript=await listTranscript(env.DB,chatId);
   if(partial?.id)transcript=transcript.filter(m=>m.id!==partial.id);
   let checkpoint=validCheckpoint(await readCheckpoint(env.DB,chatId),transcript);
-  const {numCtx,vision}=serverInfo(env,registered);
+  const {numCtx,vision,modelFamily}=serverInfo(env,registered);
   // Reserve the appended working notes while selecting canonical history. They
   // must not consume the logical reply reservation or displace the latest task.
   const reservedPartial=supplementalMessages.length?{...partial,thinking:(partial?.thinking??'')+' '.repeat(supplementalMessages.reduce((total,message)=>total+contextMessageCost(message),0))}:partial;
   const makePlan=()=>{
-    const result=planContext({transcript:mappedTranscript(transcript,vision),numCtx,think,preferences,partial:reservedPartial,checkpoint,toolReserveChars});
+    const result=planContext({transcript:mappedTranscript(transcript,vision),numCtx,think,preferences,partial:reservedPartial,checkpoint,toolReserveChars,modelFamily});
     if(supplementalMessages.length)result.messages.push(...supplementalMessages);
     return result;
   };
@@ -223,7 +223,7 @@ export async function recoverReasoning({env,chatId,registered,reply,previousReco
     const workOptions={...sampling(effort,numCtx,logicalPreferences,numBatch,modelFamily),...(isGlimmer?{stop:['<|eot|>','<|end_of_text|>']}:{})};
     try{
     for await(const part of streamChat({target:registered.target,cloudProvider:registered?.cloudProvider??null,inferenceTransport,requestBudget,reloadTarget:async()=>registered?.cloudProvider?registered.target:((await readTarget(env.DB))?.target??null),path:'/api/generate',transform,
-      body:thinkingWorkBody({model:settings(env).model,prompt:continuationPrompt({system:logicalPreferences.system_prompt,messages,partial,think:effort,modelFamily}),raw:true,think:effort,stream:true,truncate:false,shift:false,keep_alive:-1,options:workOptions},effort),signal,timing:streamTiming(settings(env).timingScale),onStatus:status=>onStatus(withTransportProgress(workProgress,status))})){
+      body:thinkingWorkBody({model:settings(env).model,prompt:continuationPrompt({system:logicalPreferences.system_prompt,messages,partial,think:effort,modelFamily}),raw:true,think:isGlimmer&&effort===false?'low':effort,stream:true,truncate:false,shift:false,keep_alive:-1,options:workOptions},effort),signal,timing:streamTiming(settings(env).timingScale),onStatus:status=>onStatus(withTransportProgress(workProgress,status))})){
       if(!receivedWorkOutput&&(part.message?.thinking||part.message?.content)){receivedWorkOutput=true;await onStatus(workProgress);}
       if(part.message?.thinking)await onThinking(part.message.thinking);
       if(part.message?.content)await onContent(part.message.content);

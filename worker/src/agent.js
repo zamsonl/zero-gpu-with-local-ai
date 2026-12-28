@@ -32,7 +32,7 @@ export async function agentStep({env,request,ctx}) {
   const registered = await readTarget(env.DB);
   if (!registered) throw new HttpError(503,'offline','Start the Colab notebook first.');
   if (picturesHaveGpu(await readMode(env.DB,registered))) throw new HttpError(409,'image_mode','Switch the server to chat before using the local agent.');
-  const {numCtx,numBatch,inferenceTransport} = serverInfo(env,registered);
+  const {numCtx,numBatch,modelFamily,inferenceTransport} = serverInfo(env,registered);
   const messages = parseAgentMessages(await readJsonObject(request,2*1024*1024), Math.min(220000,Math.max(4000,(numCtx-10000)*2)));
   const acquired = await GenerationLock.acquire(env.DB,'local-agent',{operation:'local_agent'});
   if (acquired.busy) throw new HttpError(409,'busy','Qwen is already working. Wait for the current operation.');
@@ -53,7 +53,7 @@ export async function agentStep({env,request,ctx}) {
         reloadTarget:async()=>(await readTarget(env.DB))?.target,
         signal:abort.signal,timing:streamTiming(config.timingScale),
         onStatus:status=>send({event:'status',...status}),
-        body:{model:config.model,messages,think:false,stream:true,format:ACTION_SCHEMA,truncate:false,shift:false,keep_alive:-1,
+        body:{model:config.model,messages,...(registered.thinking===false?{}:{think:modelFamily==='muse-glimmer'?'low':false}),stream:true,format:ACTION_SCHEMA,truncate:false,shift:false,keep_alive:-1,
           options:{num_ctx:numCtx,num_batch:numBatch,num_predict:8192,temperature:0.1}},
       })) {
         if(chunk.message?.content) {result+=chunk.message.content;await send({event:'content',text:chunk.message.content});}

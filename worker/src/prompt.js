@@ -306,13 +306,14 @@ function glimmerThinkSplitter({ thinking }) {
 /** `preferences` (see preferences.js) adds custom instructions as a system message and overrides. */
 export function chatRequestBody({ model, numCtx, messages, think, preferences = {}, numBatch = 512, modelFamily = "qwen35" }) {
   const system = preferences.system_prompt?.trim();
+  const wireThink = modelFamily === "muse-glimmer" && think === false ? "low" : think;
   return {
     model,
     messages: system ? [{ role: "system", content: system }, ...messages] : messages,
     stream: true,
     truncate: false,
     shift: false,
-    think,
+    think: wireThink,
     keep_alive: -1,
     options: sampling(think, numCtx, preferences, numBatch, modelFamily),
   };

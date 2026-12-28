@@ -75,7 +75,7 @@ export async function continueReply({ env, ctx, params, request }) {
     // The unfinished reply always goes in whole (with those notes); the earlier conversation gets
     // what room is left.
     const plannedPartial = notes ? { ...partial, thinking: (partial.thinking ?? "") + " ".repeat(notes.length + 24) } : partial;
-    const plan = planContext({ transcript: earlier, numCtx, think, preferences, partial: plannedPartial, checkpoint: await readCheckpoint(db, chat.id) });
+    const plan = planContext({ transcript: earlier, numCtx, think, preferences, partial: plannedPartial, checkpoint: await readCheckpoint(db, chat.id), modelFamily });
     const forceRecovery=!!last.thinking&&(effort===false||plan.context.over_budget||!!last.stats?.recovery);
     if(!forceRecovery)requireContextSpace(plan);
     const messages = notes ? [...plan.messages, { role: "user", content: notes }] : plan.messages;
@@ -102,7 +102,7 @@ export async function continueReply({ env, ctx, params, request }) {
         model: config.model,
         prompt: continuationPrompt({ system: preferences.system_prompt, messages, partial, think, modelFamily }),
         raw: true,
-        think,
+        think: modelFamily === "muse-glimmer" && think === false ? "low" : think,
         stream: true,
         truncate: false,
         shift: false,

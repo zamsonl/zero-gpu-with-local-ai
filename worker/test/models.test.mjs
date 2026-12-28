@@ -163,6 +163,15 @@ describe("models API & hot-switch flow", () => {
     const st = await call("GET", "/v1/status");
     assert.equal(st.json.model_switch.state, "switching");
     assert.equal(st.json.model_switch.percent, 55);
+
+    const failed = await call("POST", "/_relay/model-status", {
+      headers: { "x-relay-key": RELAY_KEY },
+      body: { target: targetUrl, profile: "orcarouter-31g", state: "failed", detail: "Simulated rollback" },
+    });
+    assert.equal(failed.status, 200, failed.text);
+    const afterFail = await call("GET", "/v1/models");
+    assert.equal(afterFail.json.selected_model, "hauhau-q5");
+    assert.equal(afterFail.json.colab_profile, "hauhau-q5");
   });
 
   test("stale unreachable Colab target does not block pre-selecting a larger GPU model while offline", async () => {

@@ -3,7 +3,7 @@
 // why the last server stopped (k='server_stop'), and remembered GPU fit per profile (k='colab_fit').
 
 import { HttpError, badRequest, json, readJsonObject } from "./http.js";
-import { imageCommand } from "./images.js";
+import { imageCommand, readMode } from "./images.js";
 import { readPreferences, DEFAULT_IDLE_MINUTES } from "./preferences.js";
 import { readModelSelection, readModelSwitch } from "./models.js";
 import { readTarget } from "./target.js";
@@ -212,12 +212,16 @@ export async function commandFor(db, env, target, { profileId = null, quant = nu
   let autoClose = false;
   const switching = modelSwitch?.state === "requested" || modelSwitch?.state === "switching";
   if (!requested && !switching && preferences.disconnect_on_close === true && target && current.target === target && !activeGenerations.length) {
-    const [presence, holder] = await Promise.all([readState(db, "browser_presence"), lockHolder ? Promise.resolve(lockHolder) : readState(db, "gen_lock")]);
+    const [presence, holder, mode, activeImage] = await Promise.all([
+      readState(db, "browser_presence"),
+      lockHolder ? Promise.resolve(lockHolder) : readState(db, "gen_lock"),
+      readMode(db, current),
+      db.prepare("SELECT 1 FROM images WHERE status IN ('queued', 'running') LIMIT 1").first().catch(() => null),
+    ]);
     const lockActive = Boolean(holder && holder.heartbeat && Date.now() - Date.parse(holder.heartbeat) < 2 * 60_000);
-    if (!lockActive && browserClosedShutdown(presence, target)) autoClose = true;
+    if (!lockActive && !activeImage && mode.current !== "images" && mode.requested !== "images" && browserClosedShutdown(presence, target)) autoClose = true;
   }
   const images = requested || autoClose ? {} : await imageCommand(db, current, target);
-  if (autoClose && images.job) autoClose = false;
   const shutdown = requested || autoClose;
   const reason = requested ? "requested" : autoClose ? "browser_closed" : null;
   const switch_profile = !shutdown && !activeGenerations.length && !images.job && modelSwitch?.state === "requested" && modelSwitch.profile

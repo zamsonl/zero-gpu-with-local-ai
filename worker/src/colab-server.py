@@ -770,14 +770,25 @@ def _unload_ollama_model(runtime):
     try:
         runtime["http"]("POST", runtime["OLLAMA"] + "/api/generate", {"model": runtime["MODEL"], "prompt": "", "keep_alive": 0, "stream": False}, timeout=60)
     except Exception:
-        pass
+        return
+    for _ in range(30):
+        try:
+            ps = runtime["http"]("GET", runtime["OLLAMA"] + "/api/ps", timeout=10)
+            if not isinstance(ps, dict) or not ps.get("models"):
+                return
+        except Exception:
+            return
+        time.sleep(1)
 
 
-def _clear_local_model_blobs(models):
+def _clear_local_model_blobs(models, keep_shas=()):
     """Remove local SSD blobs/symlinks (never touches Google Drive cache) to free room for a hot-switch."""
+    keep_names = {f"sha256-{sha}" for sha in keep_shas if sha}
     blobs = os.path.join(models, "blobs")
     if os.path.isdir(blobs):
         for name in os.listdir(blobs):
+            if name in keep_names:
+                continue
             path = os.path.join(blobs, name)
             try:
                 if os.path.islink(path) or os.path.isfile(path):
@@ -799,11 +810,22 @@ def _load_profile_into_ollama(runtime, target, models, post_status):
     model_cache = runtime["discover_cache"](cache_dir, repo=target["repo"], quant=target["quant"], model_name=runtime["MODEL"]) if cache_dir else None
     cached_ok = False
     if model_cache:
-        free_bytes = shutil.disk_usage(models).free
+        keep_shas = {f["sha256"] for f in model_cache["manifest"]["model"]["files"] if f.get("sha256")}
         cache_bytes = sum(f["size"] for f in model_cache["manifest"]["model"]["files"] if f.get("role") in ("model", "projector"))
+        free_bytes = shutil.disk_usage(models).free
+        if free_bytes < cache_bytes + (6 << 30):
+            _clear_local_model_blobs(models, keep_shas=keep_shas)
+            free_bytes = shutil.disk_usage(models).free
         copy_blobs = runtime["use_cache_copy"](model_cache["root"], cache_bytes, free_bytes)
-        if copy_blobs and free_bytes < cache_bytes + (2 << 30):
-            _clear_local_model_blobs(models)
+        if not copy_blobs:
+            blobs_dir = os.path.join(models, "blobs")
+            for sha in keep_shas:
+                path = os.path.join(blobs_dir, f"sha256-{sha}")
+                if os.path.isfile(path) and not os.path.islink(path):
+                    try:
+                        os.unlink(path)
+                    except OSError:
+                        pass
         last_report = [0.0]
 
         def on_copy(copied, total):

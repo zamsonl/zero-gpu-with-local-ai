@@ -485,8 +485,13 @@ export class ImagesView {
     document.body.append(dialog);
 
     const show = (i) => {
-      index = (i + done().length) % done().length;
-      const image = done()[index];
+      const list = done();
+      if (!list.length) {
+        leave({ restoreFocus: false });
+        return;
+      }
+      index = ((i % list.length) + list.length) % list.length;
+      const image = list[index];
       // The preview first (it's cached), then the full picture over it.
       img.src = api.imageUrl(image.id, "thumb");
       const full = new Image();
@@ -498,30 +503,32 @@ export class ImagesView {
       meta.textContent = [`${image.width} × ${image.height}`, SPEEDS[image.speed]?.label, `seed ${image.seed}`, took && `made in ${took}`].filter(Boolean).join(" · ");
       download.href = api.imageUrl(image.id);
       download.download = `qwen-image-${image.id}.png`;
-      prev.hidden = next.hidden = done().length < 2;
+      prev.hidden = next.hidden = list.length < 2;
     };
     const current = () => done()[index];
     const tileRect = () => this.tiles.get(current()?.id)?.getBoundingClientRect();
 
-    const finish = () => {
+    const finish = (restoreFocus = true, afterClose = null) => {
       dialog.close();
       dialog.remove();
       if (this.closeViewer === leave) this.closeViewer = null;
-      this.tiles.get(current()?.id)?.querySelector(".pic-open")?.focus({ preventScroll: true });
+      if (afterClose) afterClose();
+      else if (restoreFocus) this.tiles.get(current()?.id)?.querySelector(".pic-open")?.focus({ preventScroll: true });
     };
-    const leave = () => {
+    const leave = ({ restoreFocus = true, afterClose = null } = {}) => {
       if (dialog.classList.contains("is-closing")) return;
       dialog.classList.add("is-closing");
+      const doneClose = () => finish(restoreFocus, afterClose);
       const from = img.getBoundingClientRect();
       const to = tileRect();
       if (reducedMotion() || !to || !from.width) {
-        dialog.animate({ opacity: [1, 0] }, { duration: 140, easing: "ease-out" }).finished.then(finish, finish);
+        dialog.animate({ opacity: [1, 0] }, { duration: 140, easing: "ease-out" }).finished.then(doneClose, doneClose);
         return;
       }
       // Back into the tile it came from: the same path in reverse.
       dialog.animate({ backgroundColor: ["var(--viewer-scrim)", "transparent"] }, { duration: 260, easing: "ease-out", fill: "forwards" });
       info.animate({ opacity: [1, 0] }, { duration: 120, fill: "forwards" });
-      img.animate({ transform: ["none", flip(from, to)] }, { duration: 300, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "forwards" }).finished.then(finish, finish);
+      img.animate({ transform: ["none", flip(from, to)] }, { duration: 300, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "forwards" }).finished.then(doneClose, doneClose);
     };
 
     copy.onclick = async () => {
@@ -530,17 +537,17 @@ export class ImagesView {
     };
     again.onclick = () => {
       this.#again(current());
-      leave();
+      leave({ restoreFocus: false, afterClose: () => this.prompt.focus() });
     };
     remove.onclick = async () => {
       const image = current();
       if (!(await this.#remove(image))) return;
-      if (!done().length) leave();
+      if (!done().length) leave({ restoreFocus: false });
       else show(index);
     };
     prev.onclick = () => show(index - 1);
     next.onclick = () => show(index + 1);
-    close.onclick = leave;
+    close.onclick = () => leave();
     dialog.addEventListener("cancel", (event) => {
       event.preventDefault();
       leave();
@@ -552,7 +559,7 @@ export class ImagesView {
       if (event.key === "ArrowLeft") show(index - 1);
       if (event.key === "ArrowRight") show(index + 1);
     });
-    dragToDismiss(stage, { axis: "y", direction: 1, threshold: 0.25, onDismiss: leave, enabled: () => isTouch() });
+    dragToDismiss(stage, { axis: "y", direction: 1, threshold: 0.25, onDismiss: () => leave(), enabled: () => isTouch() });
     this.closeViewer = leave;
 
     show(index);
