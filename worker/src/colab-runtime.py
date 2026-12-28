@@ -118,13 +118,28 @@ CURRENT_TARGET = None  # the tunnel address the relay has on file for this run
 SIGNED_OFF = False
 MODELS_DIR = None  # Ollama's model store, kept for a restart
 
-IMAGE_REPO = "abenzerps/Qwen-Image-2.1-Uncensored-Quantized"
+IMAGE_REPO = "Comfy-Org/Qwen-Image-2.1"
+IMAGE_REVISION = "0217efd1d9c9452e84f6448903d6e21bfa171ffd"
 IMAGE_FILES = [
-    ("diffusion_models", "qwen-image-2.1-UC-int8_convrot.safetensors"),
+    ("diffusion_models", "diffusion_models/qwen_image_2.1_int8_convrot.safetensors"),
     ("text_encoders", "text_encoders/qwen3vl_8b_int8_convrot.safetensors"),
     ("vae", "vae/qwen_image_2.1_vae_bf16.safetensors"),
-    ("loras", "qwen-image-2.1-uncensored-lora.safetensors"),
+    ("loras", "loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors"),
 ]
+IMAGE_FILE_HASHES = {
+    "diffusion_models/qwen_image_2.1_int8_convrot.safetensors": (
+        7256783064, "cb74113cb03faecd79611b01fd7fd642f0aa60d6f0b95086abee214d75eaa57d",
+    ),
+    "text_encoders/qwen3vl_8b_int8_convrot.safetensors": (
+        9350798360, "8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f",
+    ),
+    "vae/qwen_image_2.1_vae_bf16.safetensors": (
+        675509688, "bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9",
+    ),
+    "loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors": (
+        913314512, "208dd43250e1e01467ba190572ae2e7107a7870ec1ff026bc65f791fa1e80e95",
+    ),
+}
 COMFY_PORT = 8188
 COMFY_LOG = "/tmp/comfyui.log"
 IMAGE_JOB_TIMEOUT_S = 30 * 60
@@ -403,11 +418,12 @@ def model_files(quant):
 
 def signed_url(name, repo=REPO):
     """Where the file actually downloads from (the CDN URL behind Hugging Face's redirect)."""
+    rev = IMAGE_REVISION if repo == IMAGE_REPO else "main"
     request = urllib.request.Request(
-        f"https://huggingface.co/{repo}/resolve/main/{name}",
+        f"https://huggingface.co/{repo}/resolve/{rev}/{name}",
         headers={"range": "bytes=0-0", "user-agent": USER_AGENT},
     )
-    if HF_TOKEN:
+    if HF_TOKEN and repo == REPO:
         request.add_unredirected_header("Authorization", f"Bearer {HF_TOKEN}")
     with urllib.request.urlopen(request, timeout=60) as response:
         return response.geturl()
@@ -772,7 +788,7 @@ class Pictures:
             cached_images = None
             if self.cache:
                 try:
-                    cached_images = validate_image_cache(self.cache, repo=IMAGE_REPO)
+                    cached_images = validate_image_cache(self.cache, repo=IMAGE_REPO, revision=IMAGE_REVISION)
                     if {(f["folder"], f["source_path"]) for f in cached_images["files"]} != set(IMAGE_FILES):
                         raise CacheError("cached picture files do not match this server")
                     cache_bytes = sum(f["size"] for f in cached_images["files"])
@@ -782,7 +798,7 @@ class Pictures:
                         self.status = f"Loading cached picture model: {finished / 1e9:.1f} of {total / 1e9:.1f} GB"
                         self.percent = int(finished * 100 / total)
 
-                    stage_cached_images(self.cache, os.path.join(self.dir, "models"), repo=IMAGE_REPO, copy_files=copy_images, on_progress=copy_progress if copy_images else None)
+                    stage_cached_images(self.cache, os.path.join(self.dir, "models"), repo=IMAGE_REPO, revision=IMAGE_REVISION, copy_files=copy_images, on_progress=copy_progress if copy_images else None)
                     log("Picture model cache hit: all four files; no image-model downloads")
                 except Exception as err:
                     cached_images = None
@@ -794,7 +810,7 @@ class Pictures:
             self.status = "Installing the picture tools"
             if not os.path.isdir(os.path.join(self.dir, "comfy")):
                 source = self.dir + "-source"
-                sh(f"git clone -q --depth 1 https://github.com/comfyanonymous/ComfyUI {source} >/tmp/comfy-install.log 2>&1")
+                sh(f"git clone -q --depth 1 https://github.com/Comfy-Org/ComfyUI {source} >/tmp/comfy-install.log 2>&1")
                 shutil.copytree(source, self.dir, dirs_exist_ok=True)
                 shutil.rmtree(source)
             # Keep Colab's preinstalled torch: ComfyUI's pins would download gigabytes for nothing.
@@ -813,6 +829,19 @@ class Pictures:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
             if files:
                 download([(name, sha, size) for _, name, size, sha in files], lambda name, sha: dest[name], IMAGE_REPO, progress, workers=8)
+                self.status = "Verifying the picture model files"
+                for _, name, _, expected_sha in files:
+                    path = dest[name]
+                    digest = hashlib.sha256()
+                    with open(path, "rb") as fh:
+                        for block in iter(lambda: fh.read(4 << 20), b""):
+                            digest.update(block)
+                    if digest.hexdigest() != expected_sha:
+                        try:
+                            os.unlink(path)
+                        except OSError:
+                            pass
+                        raise RuntimeError(f"SHA-256 verification failed for {os.path.basename(name)}")
             self.status = "Ready"
             self.percent = 100
         except Exception as err:
@@ -907,10 +936,8 @@ class Pictures:
 
 
 def image_files():
-    """(folder, name, size, sha256) for each picture file, from the repo listing."""
-    tree = http("GET", f"https://huggingface.co/api/models/{IMAGE_REPO}/tree/main?recursive=1")
-    by_path = {f["path"]: f for f in tree if f.get("type") == "file" and f.get("lfs")}
-    return [(folder, name, by_path[name]["lfs"]["size"], by_path[name]["lfs"]["oid"]) for folder, name in IMAGE_FILES]
+    """Pinned (folder, name, size, sha256) for official Comfy-Org Qwen-Image 2.1 files."""
+    return [(folder, name, *IMAGE_FILE_HASHES[name]) for folder, name in IMAGE_FILES]
 
 
 def workflow(job):
@@ -1431,7 +1458,7 @@ def main():
     if model_cache and isinstance(model_cache["manifest"].get("images"), dict):
         image_cache = model_cache
     elif cache_root and "discover_image_cache" in globals():
-        image_cache = discover_image_cache(cache_root, repo=IMAGE_REPO)
+        image_cache = discover_image_cache(cache_root, repo=IMAGE_REPO, revision=IMAGE_REVISION)
 
     cached_model = False
     stage_task = None

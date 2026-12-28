@@ -452,8 +452,28 @@ class ColabNotebookTests(unittest.TestCase):
     def test_shared_image_repository_and_workflow_match_runtime(self):
         runtime = self.runtime
         source = (ROOT / "src/colab-runtime.py").read_text(encoding="utf-8")
+        cache_builder = {}
+        exec(compile((ROOT / "src/colab-cache-builder.py").read_text(encoding="utf-8"), "<cache-builder>", "exec"), cache_builder)
+        self.assertEqual(runtime["IMAGE_REPO"], "Comfy-Org/Qwen-Image-2.1")
         self.assertIn(runtime["IMAGE_REPO"], source)
+        self.assertEqual(runtime["IMAGE_REPO"], cache_builder["IMAGE_REPO"])
+        self.assertEqual(runtime["IMAGE_REVISION"], cache_builder["IMAGE_REVISION"])
         self.assertEqual(len(runtime["IMAGE_FILES"]), 4)
+        self.assertEqual(runtime["image_files"](), cache_builder["IMAGE_FILES"])
+        for _folder, name in runtime["IMAGE_FILES"]:
+            self.assertTrue(name.endswith(".safetensors"), name)
+        runtime_hf = self.adapter["configured_runtime"](KEY, token="hf_fixture_secret_token")
+        redirect_resp = Mock()
+        redirect_resp.__enter__ = Mock(return_value=redirect_resp)
+        redirect_resp.__exit__ = Mock(return_value=False)
+        redirect_resp.geturl.return_value = "https://cdn-lfs.hf.co/signed/image.safetensors"
+        with patch.object(self.adapter["urllib"].request, "urlopen", return_value=redirect_resp) as open_url:
+            cdn = runtime_hf["signed_url"](runtime_hf["IMAGE_FILES"][0][1], runtime_hf["IMAGE_REPO"])
+        self.assertEqual(cdn, "https://cdn-lfs.hf.co/signed/image.safetensors")
+        req = open_url.call_args.args[0]
+        self.assertIn(f"/{runtime_hf['IMAGE_REVISION']}/", req.full_url)
+        self.assertNotIn("Authorization", req.headers)
+        self.assertNotIn("Authorization", req.unredirected_hdrs)
         self.assertIn("switch_to_pictures", runtime)
         self.assertIn("run_job", runtime)
         self.assertIn("sees_pictures", runtime)
