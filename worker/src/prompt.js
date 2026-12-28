@@ -249,15 +249,23 @@ function glimmerThinkSplitter({ thinking }) {
 
     while (text && !ended) {
       if (mode === "header") {
-        const idx = text.indexOf(MSG);
-        if (idx < 0) {
-          headerBuf += text;
+        const combined = headerBuf + text;
+        const idx = combined.indexOf(MSG);
+        const endHit = firstTag(combined, [EOT, END]);
+        if (endHit && (idx < 0 || endHit.idx < idx)) {
+          headerBuf = "";
+          ended = true;
           text = "";
           break;
         }
-        const header = headerBuf + text.slice(0, idx);
+        if (idx < 0) {
+          headerBuf = combined;
+          text = "";
+          break;
+        }
+        const header = combined.slice(0, idx);
         headerBuf = "";
-        text = text.slice(idx + MSG.length);
+        text = combined.slice(idx + MSG.length);
         mode = header.includes("to=self") ? "thinking" : "content";
         continue;
       }

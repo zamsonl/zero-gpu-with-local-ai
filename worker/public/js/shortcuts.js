@@ -212,7 +212,7 @@ export class SelectionQuoteBar {
  * Ctrl+Shift+;, Ctrl+Shift+., and ArrowUp in empty composer) without running background shortcuts
  * while modal dialogs are open.
  */
-export function setupPowerShortcuts({ sidebar, composer, thread, artifacts, slashMenu } = {}) {
+export function setupPowerShortcuts({ sidebar, composer, thread, artifacts, slashMenu, getLastReply } = {}) {
   const input = document.getElementById("prompt");
   input?.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowUp" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -268,11 +268,16 @@ export function setupPowerShortcuts({ sidebar, composer, thread, artifacts, slas
     }
 
     if (mod && event.shiftKey && key === "c" && !window.getSelection()?.toString()) {
-      const replies = [...(thread?.querySelectorAll(".msg-assistant .md") ?? [])];
-      const last = replies.at(-1);
-      if (!last) return;
+      const raw = typeof getLastReply === "function" ? getLastReply() : "";
+      const fallback = raw ? "" : (() => {
+        const replies = [...(thread?.querySelectorAll(".msg-assistant .md") ?? [])];
+        const last = replies.at(-1);
+        return last ? (last.innerText || last.textContent || "") : "";
+      })();
+      const text = raw || fallback;
+      if (!text) return;
       event.preventDefault();
-      await copyText(last.innerText || last.textContent || "");
+      await copyText(text);
       toast("Copied last reply", { tone: "ok" });
       return;
     }

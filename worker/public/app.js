@@ -200,7 +200,17 @@ slashCommands = new SlashCommands({
   onShortcuts: () => openShortcutsDialog(),
 });
 const quoteBar = new SelectionQuoteBar({ thread: els.thread, input: els.prompt });
-setupPowerShortcuts({ sidebar, composer, thread: els.thread, artifacts: artifactsWorkspace, slashMenu: slashCommands });
+setupPowerShortcuts({
+  sidebar,
+  composer,
+  thread: els.thread,
+  artifacts: artifactsWorkspace,
+  slashMenu: slashCommands,
+  getLastReply: () => {
+    if (state.generation && !state.generation.finished) return "";
+    return [...state.messages].reverse().find((m) => m.role === "assistant" && m.content)?.content || "";
+  },
+});
 contextView = new ContextView({
   status,
   snapshot: () => ({ chatId: state.chat?.id ?? null, draft: composer.value, attachments: composer.attachments,
@@ -865,6 +875,8 @@ async function processLongInput(resumeSource = null) {
     if (!approved || !sameLocation()) return;
     if (state.generation || state.compaction || status.busyElsewhere || isImagesRoute()) return;
     stopFollow();
+    if (typeof slashCommands !== "undefined") slashCommands?.close();
+    if (typeof quoteBar !== "undefined") quoteBar?.hide();
     hideNotice();
     let chat = state.chat;
     if (!chat) {
@@ -991,6 +1003,7 @@ function handleEvent(generation, event) {
       const el = generation.pendingUser.el;
       el.dataset.messageId = saved.id;
       el.querySelector(".msg-action[aria-label='Edit and resend']")?.removeAttribute("hidden");
+      el.querySelector(".msg-fork")?.removeAttribute("hidden");
       if (state.chat?.id === generation.chatId) state.messages.push(generation.pendingUser);
       updateChat(event.chat);
       contextView.refresh({ immediate: true, force: true });

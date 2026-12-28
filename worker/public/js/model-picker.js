@@ -14,11 +14,15 @@ const KNOWN_COLAB_LABELS = Object.freeze({
   "muse-iq4": "Muse IQ4_XS",
   "muse-rco": "Muse RCO",
   "hauhau-q8": "Qwen4 Q8_K_P",
-  "hauhau-q6": "Qwen4 Q6_K",
+  "hauhau-q6": "Qwen4 Q6_K_P",
   "hauhau-q5": "Qwen4 Q5_K_P",
-  "hauhau-q4": "Qwen4 Q4_K_M",
+  "hauhau-q4": "Qwen4 Q4_K_P",
+  "openuncensored-q8": "OU Qwen4 Q8_0",
+  "openuncensored-q6": "OU Qwen4 Q6_K",
   "orcarouter-31g": "Orca Mix-31G",
-  "27b-q4": "27B Q4_K_M",
+  "orcarouter-33g": "Orca Mix-33G",
+  "27b-q5": "27B Q5_K_P",
+  "27b-q4": "27B Q4_K_P",
   "9b-q6": "9B Q6_K",
 });
 
@@ -57,7 +61,8 @@ export function shortButtonLabel(status, catalog) {
   if (typeof selected === "string") {
     if (selected.startsWith("muse-")) return `Muse ${selected.slice(5).toUpperCase()}`;
     if (selected.startsWith("hauhau-")) return `Qwen4 ${selected.slice(7).toUpperCase()}`;
-    if (selected.startsWith("orcarouter-")) return `Orca ${selected.slice(11).toUpperCase()}`;
+    if (selected.startsWith("openuncensored-")) return `OU Qwen4 ${selected.slice(15).toUpperCase()}`;
+    if (selected.startsWith("orcarouter-")) return `Orca Mix-${selected.slice(11).toUpperCase()}`;
   }
   return selected;
 }
@@ -161,7 +166,7 @@ export class ModelPicker {
         h(
           "div",
           { class: "model-option-top" },
-          h("img", { class: "model-option-logo", src: logoFor(item.id === "cloud:custom" ? (data.model_name || item.id) : item.id).src, alt: "", width: "16", height: "16" }),
+          h("img", { class: "model-option-logo", src: logoFor(item.id === "cloud:custom" ? (item.label || item.display_name || item.id) : item.id).src, alt: "", width: "16", height: "16" }),
           h("span", { class: "model-option-title", text: item.label }),
           active ? h("span", { class: "model-option-check", "aria-hidden": "true", text: "✓" }) : null,
         ),

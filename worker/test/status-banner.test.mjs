@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import fs from 'node:fs/promises';
-import {BOOT_STEPS,STAGES,activeBoot,describe,describeStop} from '../public/js/server-status.js';
+import {BOOT_STEPS,STAGES,activeBoot,describe,describeStop,isErrorStop} from '../public/js/server-status.js';
 
 // Exercise the real status view and its controls without creating a server or
 // performing inference. The existing conversation/composer are separate DOM nodes.
@@ -32,7 +32,7 @@ function fixture({storage=new Map(),storageBlocked=false,initial={server:'offlin
   const status=new EventTarget();Object.assign(status,{status:initial,wait,busyElsewhere:null,restartWait(){this.dispatchEvent(new Event('change'));},async refresh(){}});
   let popover=null,opened=[],logs=0,stoppedLogs=0,shown=0;
   const store={getItem:key=>{if(storageBlocked)throw Error('blocked');return storage.get(key)??null;},setItem:(key,value)=>{if(storageBlocked)throw Error('blocked');storage.set(key,value);},removeItem:key=>{if(storageBlocked)throw Error('blocked');storage.delete(key);}};
-  const env={h,icon:()=>h('svg'),isTouch:()=>false,closePopover(){popover=null;},openPopover(_anchor,panel){popover=panel;return panel;},BOOT_STEPS,STAGES,activeBoot,describe,describeStop,openServerLog(){},createStartupLog(){logs++;return {element:h('pre',{text:'Real notebook log fixture'}),stop(){stoppedLogs++;}};},clock:()=>'',timeAgo:()=>'',document:doc,localStorage:{getItem:()=>null,setItem(){}},sessionStorage:store,window:{open:url=>opened.push(url)},setInterval(){},requestAnimationFrame:callback=>callback()};
+  const env={h,icon:()=>h('svg'),isTouch:()=>false,closePopover(){popover=null;},openPopover(_anchor,panel){popover=panel;return panel;},BOOT_STEPS,STAGES,activeBoot,describe,describeStop,isErrorStop,openServerLog(){},createStartupLog(){logs++;return {element:h('pre',{text:'Real notebook log fixture'}),stop(){stoppedLogs++;}};},clock:()=>'',timeAgo:()=>'',document:doc,localStorage:{getItem:()=>null,setItem(){}},sessionStorage:store,window:{open:url=>opened.push(url)},setInterval(){},requestAnimationFrame:callback=>callback()};
   const StatusView=new Function('env','with(env){'+source+';return StatusView;}')(env);
   const view=new StatusView(status);view.onShowBanner=()=>{shown++;};view.setLaunchUrls({colab:'https://colab.research.google.com/example'});view.render();
   return {view,status,nodes,storage,doc,get popover(){return popover;},get opened(){return opened;},get logs(){return logs;},get stoppedLogs(){return stoppedLogs;},get shown(){return shown;},change(value){status.status=value;status.dispatchEvent(new Event('change'));},dismiss:()=>nodes.get('banner').querySelector('.banner-dismiss'),restore:()=>nodes.get('server').querySelector('.server-status-restore')};
@@ -147,4 +147,20 @@ test('Ready status shows connected GPU, model name, author and quantization in p
   for(const expected of ['GPU','G4 (RTX PRO 6000 96GB)','Model','Qwen4 35B-A3B Uncensored','Author','OpenUncensored','Quant','Q8_0']){
     assert(panelText.includes(expected),`Missing ${expected} in ${panelText}`);
   }
+});
+
+test('manual stop recorded as start_failed stays neutral while real start failures stay err',()=>{
+  const manual={reason:'start_failed',detail:'Stopped in the Colab notebook.',at:new Date().toISOString()};
+  assert.equal(describeStop(manual).title,'The Colab notebook was stopped.');
+  assert.equal(describeStop(manual).short,'stopped');
+  const manualInfo=describe({server:'offline',last_stop:manual},null);
+  assert.equal(manualInfo.tone,'neutral');
+  assert.equal(manualInfo.detail,'stopped');
+  const manualView=fixture({initial:{server:'offline',host:'colab',last_stop:manual}});
+  assert.equal(manualView.nodes.get('banner').dataset.tone,'neutral');
+
+  const realFail={reason:'start_failed',detail:'Missing GPU',at:new Date().toISOString()};
+  assert.equal(describe({server:'offline',last_stop:realFail},null).tone,'err');
+  const failView=fixture({initial:{server:'offline',host:'colab',last_stop:realFail}});
+  assert.equal(failView.nodes.get('banner').dataset.tone,'err');
 });

@@ -4,7 +4,7 @@
 
 import { h, icon, isTouch } from "./dom.js";
 import { closePopover, openPopover } from "./popover.js";
-import { BOOT_STEPS, STAGES, activeBoot, describe, describeStop } from "./server-status.js";
+import { BOOT_STEPS, STAGES, activeBoot, describe, describeStop, isErrorStop } from "./server-status.js";
 import { openServerLog } from "./server-log.js";
 import { createStartupLog } from "./server-log-feed.js";
 import { clock, timeAgo } from "./time.js";
@@ -413,8 +413,7 @@ export class StatusView {
         ],
       });
     } else {
-      const reason = this.status.status?.last_stop?.reason;
-      const tone = reason === "crashed" || reason === "start_failed" ? "err" : "neutral";
+      const tone = isErrorStop(this.status.status?.last_stop) ? "err" : "neutral";
       const title = stop ? stop.title : "The model server isn't running";
       const ago = this.status.status?.last_stop?.at ? timeAgo(this.status.status.last_stop.at) : "";
       const text = stop

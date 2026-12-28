@@ -568,10 +568,25 @@ export class ArtifactsWorkspace {
       if (this.#activeItem() !== item || this.#mode !== "preview") return;
       const frag = purifier.sanitize(code, {
         USE_PROFILES: { html: true },
-        FORBID_TAGS: ["script", "style", "iframe", "frame", "object", "embed", "form", "input", "button", "link", "meta"],
-        FORBID_ATTR: ["style", "onload", "onclick", "onerror"],
+        FORBID_TAGS: [
+          "script", "img", "picture", "source", "video", "audio", "track", "iframe", "frame", "object", "embed",
+          "form", "input", "button", "select", "option", "textarea", "style", "link", "meta", "base",
+          "dialog", "template", "slot",
+        ],
+        FORBID_ATTR: [
+          "style", "class", "id", "name", "srcset", "background", "poster",
+          "tabindex", "accesskey", "autofocus", "contenteditable",
+          "onload", "onclick", "onerror",
+        ],
+        ALLOW_DATA_ATTR: false,
+        ALLOW_ARIA_ATTR: false,
+        SANITIZE_NAMED_PROPS: true,
         RETURN_DOM_FRAGMENT: true,
       });
+      for (const link of frag.querySelectorAll("a[href]")) {
+        link.setAttribute("target", "_blank");
+        link.setAttribute("rel", "noopener noreferrer");
+      }
       const body = h("div", { class: "md artifact-html-preview" });
       body.append(frag);
       this.#stage.replaceChildren(

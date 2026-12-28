@@ -9,7 +9,7 @@
 
 import { badRequest, json, readJsonObject } from "./http.js";
 import { getJson } from "./ollama.js";
-import { freshCheckin } from "./server-control.js";
+import { currentBoot, freshCheckin } from "./server-control.js";
 import { readTarget } from "./target.js";
 import { nowIso } from "./util.js";
 
@@ -477,6 +477,7 @@ function buildSnapshot(ledger, { isAlive = false, boot = null, nowMs = Date.now(
     booting: Boolean(!active && boot && boot.stage !== "failed"),
     remaining_hours_current: remainingHoursCurrent,
     estimates_hours: {
+      a100_80gb: hoursFor("a100_80gb"),
       a100_40gb: hoursFor("a100_40gb"),
       l4: hoursFor("l4"),
       t4: hoursFor("t4"),
@@ -518,8 +519,11 @@ export async function getComputeUnits({ env }) {
     readTarget(env.DB).catch(() => null),
     readLedger(env.DB),
   ]);
-  const isAlive = await isActiveSessionAlive(env.DB, registered, ledger.active, nowMs);
-  const cu = await readComputeUnitsStatus(env.DB, { colabServer: isAlive ? "ready" : "offline" }, nowMs);
+  const [isAlive, boot] = await Promise.all([
+    isActiveSessionAlive(env.DB, registered, ledger.active, nowMs),
+    currentBoot(env.DB, registered).catch(() => null),
+  ]);
+  const cu = await readComputeUnitsStatus(env.DB, { colabServer: isAlive ? "ready" : "offline", boot }, nowMs);
   return json(cu);
 }
 

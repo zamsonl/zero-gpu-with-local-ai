@@ -158,6 +158,15 @@ function duration(minutes) {
   return rest ? `${hours} h ${rest} min` : `${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
+const MANUAL_STOP_RE = /^stopped in the colab notebook\.?$/i;
+
+export function isErrorStop(stop) {
+  if (!stop?.reason) return false;
+  if (stop.reason === "crashed") return true;
+  if (stop.reason === "start_failed") return !MANUAL_STOP_RE.test((stop.detail || "").trim());
+  return false;
+}
+
 /**
  * Why the last server stopped (status.last_stop), in plain words: `{ title, short }` — a sentence
  * for the banner and the status panel, and a few words for the status pill — or null when unknown.
@@ -186,6 +195,7 @@ export function describeStop(stop) {
     case "terminated":
       return { title: `${detail || "The Colab notebook was stopped"}.`, short: "stopped" };
     case "start_failed":
+      if (MANUAL_STOP_RE.test(detail)) return { title: "The Colab notebook was stopped.", short: "stopped" };
       return { title: `It stopped while starting${detail ? `: ${detail}` : ""}.`, short: "failed to start" };
   }
   return null;
@@ -229,9 +239,9 @@ export function describe(status, busyElsewhere) {
     case "unregistered":
     case "offline": {
       const stop = describeStop(status.last_stop);
-      const isErrorStop = status.last_stop?.reason === "crashed" || status.last_stop?.reason === "start_failed";
+      const errStop = isErrorStop(status.last_stop);
       return {
-        tone: isErrorStop ? "err" : "neutral",
+        tone: errStop ? "err" : "neutral",
         label: "Offline",
         detail: stop?.short ?? "",
         summary: stop

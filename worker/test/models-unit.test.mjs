@@ -316,10 +316,30 @@ describe("dynamic website branding (brandFor)", () => {
   test("shortButtonLabel renders human labels before catalog loads and during hot-switch", () => {
     assert.equal(shortButtonLabel({ selected_model: "muse-q6" }, null), "Muse Q6_K");
     assert.equal(shortButtonLabel({ selected_model: "muse-rco" }, null), "Muse RCO");
+    assert.equal(shortButtonLabel({ selected_model: "hauhau-q6" }, null), "Qwen4 Q6_K_P");
     assert.equal(shortButtonLabel({ selected_model: "hauhau-q5" }, null), "Qwen4 Q5_K_P");
+    assert.equal(shortButtonLabel({ selected_model: "hauhau-q4" }, null), "Qwen4 Q4_K_P");
+    assert.equal(shortButtonLabel({ selected_model: "openuncensored-q8" }, null), "OU Qwen4 Q8_0");
     assert.equal(shortButtonLabel({ selected_model: "orcarouter-31g" }, null), "Orca Mix-31G");
+    assert.equal(shortButtonLabel({ selected_model: "orcarouter-33g" }, null), "Orca Mix-33G");
+    assert.equal(shortButtonLabel({ selected_model: "27b-q5" }, null), "27B Q5_K_P");
+    assert.equal(shortButtonLabel({ selected_model: "27b-q4" }, null), "27B Q4_K_P");
     assert.equal(shortButtonLabel({ selected_model: "9b-q6" }, null), "9B Q6_K");
     assert.equal(shortButtonLabel({ selected_model: "cloud:openuncensored-deepseek-v4.1-flash" }, null), "DeepSeek-V4.1");
     assert.equal(shortButtonLabel({ selected_model: "hauhau-q5", model_switch: { state: "switching", percent: 45 } }, null), "Switching 45%");
+  });
+
+  test("glimmerThinkSplitter handles <|message|> split across chunks and <|eot|> inside header", () => {
+    const split = thinkSplitter({ modelFamily: "muse-glimmer", thinking: true });
+    const a = split({ response: "<|eom|><|start|>assistant<|mes", done: false });
+    const b = split({ response: "sage|>Final answer", done: false });
+    const c = split({ response: "<|eot|>", done: true });
+    assert.equal(a.message.content + b.message.content + c.message.content, "Final answer");
+
+    const splitEnd = thinkSplitter({ modelFamily: "muse-glimmer", thinking: true });
+    const e1 = splitEnd({ response: "Plan<|eom|><|start|>assistant<|eot|>", done: false });
+    const e2 = splitEnd({ response: "ignored trailing text", done: true });
+    assert.equal(e1.message.thinking, "Plan");
+    assert.equal(e1.message.content + e2.message.content, "");
   });
 });

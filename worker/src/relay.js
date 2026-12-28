@@ -267,7 +267,8 @@ async function progress(request, env) {
   if (stage === "failed") {
     const stop = await readState(env.DB, "server_stop");
     if (!(stop && stop.reason !== "start_failed" && Date.now() - Date.parse(stop.at) < 2 * 60_000)) {
-      await writeStop(env.DB, { reason: "start_failed", detail: clean, uptime_s: null, idle_minutes: null, host: "colab" });
+      const manualStop = /^stopped in the colab notebook\.?$/i.test(clean || "");
+      await writeStop(env.DB, { reason: manualStop ? "terminated" : "start_failed", detail: clean, uptime_s: null, idle_minutes: null, host: "colab" });
     }
   }
   return Response.json({ ok: true });

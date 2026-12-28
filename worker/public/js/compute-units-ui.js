@@ -81,6 +81,7 @@ export function liveComputeUnits(cu, serverState, receivedAtMs = Date.now(), now
     sessionElapsedS,
     hoursLeft,
     estimates: {
+      a100_80gb: hoursFor("a100_80gb"),
       a100_40gb: hoursFor("a100_40gb"),
       l4: hoursFor("l4"),
       t4: hoursFor("t4"),
@@ -458,6 +459,7 @@ export async function openComputeUnitsDialog({ status } = {}) {
     }
     if (live?.configured && live.remainingCu != null) {
       etaRow.replaceChildren(
+        h("span", { class: "cu-eta-chip", text: `A100 80GB ~${formatHoursLeft(live.estimates.a100_80gb)}` }),
         h("span", { class: "cu-eta-chip", text: `A100 40GB ~${formatHoursLeft(live.estimates.a100_40gb)}` }),
         h("span", { class: "cu-eta-chip", text: `L4 ~${formatHoursLeft(live.estimates.l4)}` }),
         h("span", { class: "cu-eta-chip", text: `T4 ~${formatHoursLeft(live.estimates.t4)}` }),

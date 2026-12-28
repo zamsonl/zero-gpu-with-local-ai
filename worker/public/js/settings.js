@@ -93,10 +93,7 @@ export function openSettings({ account = null, status = null } = {}) {
       resolve();
     });
     reset.addEventListener("click", () => {
-      if (defaults) {
-        model.fill(defaults);
-        server.fill(defaults);
-      }
+      if (defaults) model.fill(defaults);
     });
 
     form.addEventListener("submit", async (event) => {

@@ -404,6 +404,7 @@ export async function openCodeChat({request,env,ctx,ensureActive=async()=>{}}){
     parsed.body.options.num_batch=numBatch;
     parsed.body.options.num_predict=Math.min(parsed.body.options.num_predict,maxOutput);
     if(registered.thinking===false)delete parsed.body.think;
+    else if(registered.model_family==='muse-glimmer'&&parsed.body.think===false)parsed.body.think='low';
   };
   let registered=await readTarget(env.DB),target=requireProfile(registered);
   if(await shutdownRequested(env.DB,registered.target))throw new HttpError(409,'shutting_down','The Colab server is shutting down.');
@@ -478,10 +479,12 @@ export async function openCodeChat({request,env,ctx,ensureActive=async()=>{}}){
           const available=parsed.body.options.num_ctx-result.usage.prompt_tokens-result.usage.completion_tokens-2048;
           if(available<1024)throw new HttpError(413,'context_length_exceeded','The saved reasoning and the next reply cannot fit. Compact the OpenCode session.');
           completedOutput+=result.usage.completion_tokens;completedReasoning+=result.usage.completion_tokens;
-          payload={...parsed.body,think:false,options:{...parsed.body.options,num_predict:Math.min(4096,available)},messages:[...parsed.body.messages,
+          const finishThink=registered.model_family==='muse-glimmer'?'low':false;
+          payload={...parsed.body,think:finishThink,options:{...parsed.body.options,num_predict:Math.min(4096,available)},messages:[...parsed.body.messages,
             workingCheckpoint(result),
             {role:'user',content:'Continue the unfinished response using the saved reasoning above. Do not reason further. Give the final answer now, or request the next necessary tool using the available native tools.'},
           ]};
+          if(registered.thinking===false)delete payload.think;
           const prior=result;result=new Completion(parsed.tools,parsed.parallel);result.reasoning=prior.reasoning;result.addSize(prior.reasoning);
           finished=true;
           continue;
@@ -510,7 +513,7 @@ export async function openCodeChat({request,env,ctx,ensureActive=async()=>{}}){
           const instruction=toolFailure
             ?'The preceding tool call was cut off or its arguments were not valid JSON, so nothing ran. The usual cause is one call carrying too much text. Continue from the notes above. Do not reason further. Make one valid native tool call now. If you were writing or replacing a long text, send only the first part in this call, at most about '+lines+' lines, and add the rest with further calls afterwards. Never assume a planned tool action has run; only preceding real tool results prove execution.'
             :'The preceding model generation failed before any tool calls were released. Continue from the unfinished notes and answer text above without repeating text already written. Do not reason further. Produce the next answer or one valid native tool call. Never assume a planned tool action has run; only preceding real tool results prove execution.';
-          payload={...parsed.body,think:false,options:{...parsed.body.options,temperature:0,num_predict:toolFailure?parsed.body.options.num_predict:Math.min(4096,parsed.body.options.num_predict)},messages:[...parsed.body.messages,workingCheckpoint(result),
+          payload={...parsed.body,think:registered.model_family==='muse-glimmer'?'low':false,options:{...parsed.body.options,temperature:0,num_predict:toolFailure?parsed.body.options.num_predict:Math.min(4096,parsed.body.options.num_predict)},messages:[...parsed.body.messages,workingCheckpoint(result),
             {role:'user',content:instruction}]};
           if(registered.thinking===false)delete payload.think;
           const prior=result;result=new Completion(parsed.tools,parsed.parallel);result.reasoning=prior.reasoning;result.content=prior.content;result.addSize(prior.reasoning+prior.content);
@@ -521,6 +524,7 @@ export async function openCodeChat({request,env,ctx,ensureActive=async()=>{}}){
           registered=await readTarget(env.DB);target=requireProfile(registered);configurePayload(registered);controlKey=registered.control_key;
           payload.options={...payload.options,num_ctx:parsed.body.options.num_ctx,num_batch:parsed.body.options.num_batch,num_predict:Math.min(payload.options.num_predict,parsed.body.options.num_predict)};
           if(registered.thinking===false)delete payload.think;
+          else if(registered.model_family==='muse-glimmer'&&payload.think===false)payload.think='low';
         }
       }
       if(main)await clearOverflow(env.DB);

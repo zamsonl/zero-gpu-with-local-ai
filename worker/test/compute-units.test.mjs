@@ -322,4 +322,14 @@ describe("client-side liveComputeUnits interpolation", () => {
     assert.equal(colabServerState({ server: "unregistered", colab_server: "ready" }), "ready");
     assert.equal(colabServerState({ server: "ready" }), "ready");
   });
+
+  test("getComputeUnits reports booting state and a100_80gb estimate accurately", async () => {
+    const db = memoryDb();
+    const env = { DB: db };
+    await putComputeUnits({ env, request: jsonReq("PUT", { balance_cu: 90 }) });
+    db.rows.set("boot", JSON.stringify({ host: "colab", stage: "loading", detail: "Loading model", at: new Date().toISOString() }));
+    const res = await (await getComputeUnits({ env })).json();
+    assert.equal(res.booting, true);
+    assert.equal(res.estimates_hours.a100_80gb, 6);
+  });
 });
