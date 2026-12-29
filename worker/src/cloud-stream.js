@@ -277,7 +277,7 @@ function finalizeToolCalls(byIndex) {
 }
 
 function mapFinishReason(reason) {
-  if (reason === "length") return "length";
+  if (reason === "length" || reason === "max_tokens") return "length";
   return "stop";
 }
 
@@ -304,6 +304,7 @@ export async function* streamCloudChat({
   let firstTokenAt = null;
   let usage = null;
   let finishReason = null;
+  let sawDone = false;
   let emittedFirst = false;
   const toolCalls = new Map();
   const splitter = createInlineThinkSplitter();
@@ -361,7 +362,7 @@ export async function* streamCloudChat({
 
   try {
     for await (const data of readSse(response.body, { signal, idleMs: timing?.idleMs ?? 120_000 })) {
-      if (data === "[DONE]") break;
+      if (data === "[DONE]") { sawDone = true; break; }
       let event;
       try {
         event = JSON.parse(data);
@@ -433,6 +434,11 @@ export async function* streamCloudChat({
       done: false,
       message: { role: "assistant", thinking: tail.thinking, content: tail.content },
     };
+  }
+
+  if (!sawDone && !finishReason) {
+    status?.stop();
+    throw new UpstreamError("The connection to the Cloud API dropped mid-reply.", { code: "upstream_connection" });
   }
 
   status?.stop();

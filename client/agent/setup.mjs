@@ -8,7 +8,7 @@ import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {launchOpenCode,openProjectFolder,openColabNotebookPage,chooseBrowserChannel} from './opencode.mjs';
 import {cleanChildEnvironment} from './opencode-config.mjs';
 import {DEFAULT_CREDENTIAL_PATH,secureKeyStorageAvailable,forgetRelayKey,loadSavedRelayKey} from './credential-store.mjs';
-import {requestColabShutdown,validColabUrl,validateRelayKey} from './colab-session.mjs';
+import {colabFamilyLabel,requestColabShutdown,validColabUrl,validateRelayKey} from './colab-session.mjs';
 import {chooseModernFolder} from './folder-picker.mjs';
 
 const HERE=path.dirname(fileURLToPath(import.meta.url));
@@ -192,9 +192,10 @@ export async function createSetupController(deps={}){
           }
           if(abort.signal.aborted)await launch.close();
           if(launch.session){
+            const family=colabFamilyLabel(launch.session.model_name);
             set({
               notebookUrl:launch.session.colab_url||state.notebookUrl,
-              modelInfo:{size:launch.session.model_size||'Qwen',quant:launch.session.quant||'',num_ctx:launch.session.num_ctx},
+              modelInfo:{size:launch.session.model_size||family,family,quant:launch.session.quant||'',num_ctx:launch.session.num_ctx},
             });
           }
           if(!state.running&&!abort.signal.aborted)set({phase:'ready',title:TITLES.ready,detail:'Starting the reviewed OpenCode terminal connected to your Colab Qwen server.'});

@@ -15,6 +15,28 @@ export function validColabUrl(value){
   }catch{return null;}
 }
 
+export function colabFamilyLabel(modelName){
+  return typeof modelName==='string'&&/\b(?:muse|glimmer)\b/i.test(modelName)?'Muse':'Qwen';
+}
+
+export function colabStatusView(body){
+  if(!body||typeof body!=='object')return {server:'offline'};
+  const server=typeof body.colab_server==='string'&&body.colab_server?body.colab_server:body.server;
+  const target=body.active_backend==='cloud'?body.colab_target:body;
+  const info=target&&typeof target==='object'?target:{};
+  return {
+    server,
+    num_ctx:info.num_ctx,
+    num_batch:info.num_batch,
+    model_size:info.model_size,
+    model_name:info.model_name,
+    quant:info.quant,
+    colab_url:body.colab_url,
+    boot:body.boot,
+    shutting_down:body.shutting_down,
+  };
+}
+
 export function validateColabSession(session){
   const service=requireRelayOrigin();
   if(!session||typeof session!=='object')throw new Error('Invalid Colab relay session.');
@@ -22,10 +44,11 @@ export function validateColabSession(session){
   validateRelayKey(session.key);
   const num_ctx=Number.isInteger(session.num_ctx)&&session.num_ctx>=2048&&session.num_ctx<=262144?session.num_ctx:32768;
   const num_batch=Number.isInteger(session.num_batch)&&session.num_batch>=32&&session.num_batch<=2048?session.num_batch:128;
-  const model_size=typeof session.model_size==='string'&&/^[1-9][0-9]?B$/.test(session.model_size)?session.model_size:'';
+  const model_size=typeof session.model_size==='string'&&/^[1-9][0-9]{0,3}B$/.test(session.model_size)?session.model_size:'';
+  const model_name=typeof session.model_name==='string'&&/^[A-Za-z0-9 ._()+/-]{1,80}$/.test(session.model_name.trim())?session.model_name.trim():'';
   const quant=typeof session.quant==='string'&&/^[A-Za-z0-9_.-]{1,40}$/.test(session.quant)?session.quant:'';
   const colab_url=validColabUrl(session.colab_url)||'https://colab.research.google.com/';
-  return {relay:service,host:'colab',key:session.key.trim(),num_ctx,num_batch,model_size,quant,colab_url};
+  return {relay:service,host:'colab',key:session.key.trim(),num_ctx,num_batch,model_size,quant,colab_url,...(model_name?{model_name}:{})};
 }
 
 /** Verify the relay key against /v1/status and read the live Colab server metadata. */
@@ -52,15 +75,17 @@ export async function connectColabSession({key,fetcher=fetch,signal}={}){
   if(!response.ok||!body||typeof body!=='object'){
     throw Object.assign(new Error(body?.error?.message||'The Qwen relay returned HTTP '+response.status+'.'),{status:response.status});
   }
+  const view=colabStatusView(body);
   const session=validateColabSession({
     relay:service,
     host:'colab',
     key:cleanKey,
-    num_ctx:body.num_ctx,
-    num_batch:body.num_batch,
-    model_size:body.model_size,
-    quant:body.quant,
-    colab_url:body.colab_url,
+    num_ctx:view.num_ctx,
+    num_batch:view.num_batch,
+    model_size:view.model_size,
+    model_name:view.model_name,
+    quant:view.quant,
+    colab_url:view.colab_url,
   });
   return {session,status:body};
 }

@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { COLAB_MODELS, cloudModelsFor, getModels, publicCloudModels, resolveRuntimeTarget, selectModel } from "../src/models.js";
 import { parseChatMlPrompt, streamCloudChat, toOpenAiRequest } from "../src/cloud-stream.js";
+import { rawBatchDefault } from "../src/raw-options.js";
+import { UpstreamError } from "../src/ollama.js";
 import { validGpuVramGib, validModelFamily, validModelSize, validProfileKey } from "../src/target.js";
 import { chatRequestBody, continuationPrompt, rawStopTokens, sampling, thinkSplitter } from "../src/prompt.js";
 import { brandFor, logoFor } from "../public/js/brand.js";
@@ -188,6 +190,68 @@ describe("OpenAI translation & SSE streaming", () => {
     assert.equal(final.prompt_eval_count, 100);
     assert.equal(final.eval_count, 25);
     assert.deepEqual(final.message.tool_calls, [{ id: "tc_1", function: { name: "web_search", arguments: { q: "hi" } } }]);
+  });
+
+  test("streamCloudChat rejects premature EOF without [DONE] or finish_reason and maps max_tokens", async () => {
+    const provider = { baseUrl: "https://api.example.com/v1", apiKey: "sk-test", apiModel: "demo", author: "Demo" };
+    const truncated = async () => {
+      const encoder = new TextEncoder();
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: "Half" } }] })}\n\n`));
+          controller.close();
+        },
+      });
+      return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+    };
+    const seen = [];
+    await assert.rejects(
+      async () => {
+        for await (const chunk of streamCloudChat({ cloudProvider: provider, body: { messages: [{ role: "user", content: "hi" }] }, signal: new AbortController().signal, fetchImpl: truncated })) {
+          seen.push(chunk);
+        }
+      },
+      (err) => err instanceof UpstreamError && err.code === "upstream_connection",
+    );
+    assert.equal(seen.map((c) => c.message?.content || "").join(""), "Half");
+
+    const maxTokChunks = [];
+    const maxTokFetch = async () => sseResponse([
+      { choices: [{ delta: { content: "Cut" }, finish_reason: "max_tokens" }] },
+    ]);
+    for await (const chunk of streamCloudChat({ cloudProvider: provider, body: { messages: [{ role: "user", content: "hi" }] }, signal: new AbortController().signal, fetchImpl: maxTokFetch })) {
+      maxTokChunks.push(chunk);
+    }
+    assert.equal(maxTokChunks.at(-1).done_reason, "length");
+  });
+});
+
+describe("rawBatchDefault Muse Glimmer think normalization", () => {
+  const postChat = (raw) => new Request("https://relay.example/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: raw,
+  });
+
+  test("rewrites think:false to low for muse-glimmer while preserving int64 seed and num_batch rules", async () => {
+    const raw1 = '{"model":"m","think":false,"options":{"seed":9007199254740993},"messages":[{"role":"user","content":"hi"}]}';
+    const out1 = await rawBatchDefault(postChat(raw1), 256, undefined, { modelFamily: "muse-glimmer" });
+    assert.equal(out1.changed, true);
+    assert.equal(out1.body, '{"model":"m","think":"low","options":{"seed":9007199254740993,"num_batch":256},"messages":[{"role":"user","content":"hi"}]}');
+
+    const raw2 = '{"model":"m","think":false,"options":{"num_batch":128}}';
+    const out2 = await rawBatchDefault(postChat(raw2), 256, undefined, { modelFamily: "muse-glimmer" });
+    assert.equal(out2.changed, true);
+    assert.equal(out2.body, '{"model":"m","think":"low","options":{"num_batch":128}}');
+
+    const raw3 = '{"model":"m","think":false}';
+    const out3 = await rawBatchDefault(postChat(raw3), null, undefined, { modelFamily: "muse-glimmer" });
+    assert.equal(out3.changed, true);
+    assert.equal(out3.body, '{"model":"m","think":"low"}');
+
+    const raw4 = '{"model":"m","think":false,"options":{"num_batch":128}}';
+    const out4 = await rawBatchDefault(postChat(raw4), 256, undefined, { modelFamily: "qwen35" });
+    assert.equal(out4.changed, false);
   });
 });
 

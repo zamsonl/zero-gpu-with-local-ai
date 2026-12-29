@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 import readline from 'node:readline';
 import {DEFAULT_CREDENTIAL_PATH,loadSavedRelayKey,saveRelayKey,forgetRelayKey,secureKeyStorageAvailable} from './credential-store.mjs';
 import {chooseFolder} from './start.mjs';
-import {connectColabSession,requestColabShutdown,promptHiddenRelayKey,validateColabSession,validateRelayKey,validColabUrl} from './colab-session.mjs';
+import {colabFamilyLabel,colabStatusView,connectColabSession,requestColabShutdown,promptHiddenRelayKey,validateColabSession,validateRelayKey,validColabUrl} from './colab-session.mjs';
 import {requireRelayOrigin} from './deployment.mjs';
 import {colabCloudRequest} from './cloud.mjs';
 import {OPENCODE_VERSION,PLAYWRIGHT_MCP_VERSION,BROWSER_CHANNELS,MODEL,OPEN_CODE_REQUEST_TIMEOUT_MS,cleanChildEnvironment,assertNoManagedOpenCode,createOpenCodeRuntime} from './opencode-config.mjs';
@@ -296,34 +296,37 @@ export async function waitForColabReady(session,{signal,log=console.log,onProgre
       if([401,403].includes(error?.status))failure('The relay rejected your key. Check QWEN_RELAY_KEY and try again.');
       connection='retrying';
     }
-    if(status?.boot?.stage==='failed')failure('Colab startup failed. '+safeSetupError({message:status.boot.detail},secrets,'Open Colab to see its output.'));
-    if(status?.server==='ready'){
+    const view=status?colabStatusView(status):null;
+    if(view?.boot?.stage==='failed')failure('Colab startup failed. '+safeSetupError({message:view.boot.detail},secrets,'Open Colab to see its output.'));
+    if(view?.server==='ready'){
       const updated=validateColabSession({
         ...session,
-        num_ctx:status.num_ctx,
-        num_batch:status.num_batch,
-        model_size:status.model_size,
-        quant:status.quant,
-        colab_url:status.colab_url||session.colab_url,
+        num_ctx:view.num_ctx,
+        num_batch:view.num_batch,
+        model_size:view.model_size,
+        model_name:view.model_name,
+        quant:view.quant,
+        colab_url:view.colab_url||session.colab_url,
       });
       onReady?.(updated,status);
-      const label=[updated.model_size?'Qwen '+updated.model_size:'Qwen',updated.quant,`${updated.num_ctx.toLocaleString()} ctx`].filter(Boolean).join(' · ');
-      publish({stage:'ready',state:'complete',detail:'Google Colab is ready ('+label+').',notebookUrl:updated.colab_url,modelInfo:{size:updated.model_size||'Qwen',quant:updated.quant||'',num_ctx:updated.num_ctx},connection:'connected'});
+      const family=colabFamilyLabel(updated.model_name);
+      const label=[updated.model_size?family+' '+updated.model_size:family,updated.quant,`${updated.num_ctx.toLocaleString()} ctx`].filter(Boolean).join(' · ');
+      publish({stage:'ready',state:'complete',detail:'Google Colab is ready ('+label+').',notebookUrl:updated.colab_url,modelInfo:{size:updated.model_size||family,family,quant:updated.quant||'',num_ctx:updated.num_ctx},connection:'connected'});
       log('Google Colab is ready ('+label+').');
       return updated;
     }
-    if(status){
-      const boot=status.boot;
+    if(view){
+      const boot=view.boot;
       if(boot&&BOOT_STAGES.has(boot.stage)){
-        current={stage:boot.stage,detail:sanitizeSetupText(boot.detail,secrets)||STAGE_LABELS[boot.stage],...(Number.isFinite(boot.percent)&&boot.percent>=0&&boot.percent<=100?{percent:boot.percent}:{}),...(status.colab_url?{notebookUrl:status.colab_url}:{})};
-      }else if(status.server==='images'){
-        current={stage:'connecting',detail:'Colab is currently in Images mode. Switch back to Chat on the website to use OpenCode.',...(status.colab_url?{notebookUrl:status.colab_url}:{})};
-      }else if(status.server==='idle'){
-        current={stage:'loading',detail:'Colab is connected; waiting for the model to load onto GPU.',...(status.colab_url?{notebookUrl:status.colab_url}:{})};
-      }else if(status.server==='reconnecting'){
-        current={stage:'connecting',detail:'Colab is reconnecting its tunnel...',...(status.colab_url?{notebookUrl:status.colab_url}:{})};
+        current={stage:boot.stage,detail:sanitizeSetupText(boot.detail,secrets)||STAGE_LABELS[boot.stage],...(Number.isFinite(boot.percent)&&boot.percent>=0&&boot.percent<=100?{percent:boot.percent}:{}),...(view.colab_url?{notebookUrl:view.colab_url}:{})};
+      }else if(view.server==='images'){
+        current={stage:'connecting',detail:'Colab is currently in Images mode. Switch back to Chat on the website to use OpenCode.',...(view.colab_url?{notebookUrl:view.colab_url}:{})};
+      }else if(view.server==='idle'){
+        current={stage:'loading',detail:'Colab is connected; waiting for the model to load onto GPU.',...(view.colab_url?{notebookUrl:view.colab_url}:{})};
+      }else if(view.server==='reconnecting'){
+        current={stage:'connecting',detail:'Colab is reconnecting its tunnel...',...(view.colab_url?{notebookUrl:view.colab_url}:{})};
       }else{
-        current={stage:'connecting',detail:'Waiting for your Google Colab notebook. Open Colab and press Runtime → Run all.',...(status.colab_url?{notebookUrl:status.colab_url}:{})};
+        current={stage:'connecting',detail:'Waiting for your Google Colab notebook. Open Colab and press Runtime → Run all.',...(view.colab_url?{notebookUrl:view.colab_url}:{})};
       }
     }
     publish({...current,state:'running',connection});

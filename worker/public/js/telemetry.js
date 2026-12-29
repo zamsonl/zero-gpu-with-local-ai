@@ -114,7 +114,7 @@ export class Telemetry {
     const status = this.#status.status;
     const context = this.#context;
     const limit = context?.input_budget_tokens;
-    const active = ["ready", "idle", "images"].includes(status?.server);
+    const active = ["ready", "idle", "images", "reconnecting"].includes(status?.server);
     if (context && limit && active) {
       const used = context.estimated_input_tokens;
       const share = Math.min(1, used / limit);
@@ -174,7 +174,7 @@ export class Telemetry {
     } else if (this.#cuSessionRow) {
       this.#cuSessionRow.hidden = true;
     }
-    if (status?.idle_shutdown_at && status.server === "ready") {
+    if (status?.idle_shutdown_at && ["ready", "idle"].includes(colabServerState(status))) {
       const left = Math.max(0, Date.parse(status.idle_shutdown_at) - Date.now());
       const minutes = Math.ceil(left / 60_000);
       const total = (status.idle_minutes || 45) * 60_000;

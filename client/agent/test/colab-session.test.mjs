@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {RELAY_ORIGIN,validateRelayKey,validColabUrl,validateColabSession,connectColabSession,requestColabShutdown} from '../colab-session.mjs';
+import {RELAY_ORIGIN,colabStatusView,validateRelayKey,validColabUrl,validateColabSession,connectColabSession,requestColabShutdown} from '../colab-session.mjs';
 
 const KEY='synthetic-colab-relay-key-0123456789';
 
@@ -22,6 +22,38 @@ test('validateColabSession requires the configured relay origin and colab host',
   ])assert.throws(()=>validateColabSession(bad));
   const defaults=validateColabSession({relay:RELAY_ORIGIN,host:'colab',key:KEY,colab_url:'https://evil.invalid/'});
   assert.equal(defaults.num_ctx,32768);assert.equal(defaults.num_batch,128);assert.equal(defaults.colab_url,'https://colab.research.google.com/');
+  const large=validateColabSession({relay:RELAY_ORIGIN,host:'colab',key:KEY,model_size:'120B'});
+  assert.equal(large.model_size,'120B');
+});
+
+test('connectColabSession and colabStatusView isolate Colab metadata when Cloud API is active',async()=>{
+  const cloudOnly={
+    server:'ready',active_backend:'cloud',colab_server:'unregistered',colab_target:null,
+    num_ctx:262144,model_size:'763B',quant:'Cloud API',model_name:'DeepSeek V4.1',
+    colab_url:'https://colab.research.google.com/drive/1CLOUD',
+  };
+  const offlineView=colabStatusView(cloudOnly);
+  assert.equal(offlineView.server,'unregistered');
+  assert.equal(offlineView.num_ctx,undefined);
+  assert.equal(offlineView.model_size,undefined);
+  const offRes=await connectColabSession({key:KEY,fetcher:async()=>new Response(JSON.stringify(cloudOnly),{status:200})});
+  assert.equal(offRes.session.num_ctx,32768);
+  assert.equal(offRes.session.model_size,'');
+  assert.equal(offRes.session.quant,'');
+
+  const bothUp={
+    ...cloudOnly,
+    colab_server:'ready',
+    colab_target:{num_ctx:131072,num_batch:256,model_size:'30B',model_name:'Muse Glimmer 1.5 30B',quant:'IQ4_XS'},
+  };
+  const upView=colabStatusView(bothUp);
+  assert.equal(upView.server,'ready');
+  const upRes=await connectColabSession({key:KEY,fetcher:async()=>new Response(JSON.stringify(bothUp),{status:200})});
+  assert.equal(upRes.session.num_ctx,131072);
+  assert.equal(upRes.session.num_batch,256);
+  assert.equal(upRes.session.model_size,'30B');
+  assert.equal(upRes.session.model_name,'Muse Glimmer 1.5 30B');
+  assert.equal(upRes.session.quant,'IQ4_XS');
 });
 
 test('connectColabSession verifies the key against /v1/status and returns Colab metadata',async()=>{

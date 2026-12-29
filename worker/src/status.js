@@ -176,6 +176,8 @@ export async function getStatus({ env }) {
     return report(resolved.configured ? "ready" : "unregistered", {
       busy,
       colab_server: colabServer,
+      colab_target: registered ? describeServer(env, registered) : null,
+      colab_loaded_ctx: colabLoadedCtx,
       compute_units,
       target_registered_at: registered?.at ?? null,
       loaded_ctx: resolved.configured ? (resolved.registered?.num_ctx ?? null) : null,

@@ -284,7 +284,10 @@ async function proxy(request, env, url, ctx) {
   headers.delete("host");
   let upstream;
   try {
-    const outgoing = await rawBatchDefault(request, registered.num_batch, undefined, { bufferWithoutBatch: validInferenceTransport(registered.inference_transport) });
+    const outgoing = await rawBatchDefault(request, registered.num_batch, undefined, {
+      bufferWithoutBatch: validInferenceTransport(registered.inference_transport),
+      modelFamily: registered.model_family,
+    });
     if (outgoing.changed) headers.delete("content-length");
     const jobPayload = validInferenceTransport(registered.inference_transport) ? eligibleJobPayload(request, outgoing.body) : null;
     if (jobPayload) {

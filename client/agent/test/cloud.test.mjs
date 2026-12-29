@@ -52,6 +52,24 @@ test('server rejects tasks while the Colab notebook is still loading',async t=>{
   assert.equal(inferences,0);assert(calls.every(url=>url.startsWith(SERVICE+'/v1/')));
 });
 
+test('server treats offline Colab as not ready even when Cloud API backend reports ready',async t=>{
+  let inferences=0;
+  const local=await startLocalServer({
+    workspace:workspace(),
+    config:config(),
+    infer:async()=>{inferences++;return {action:'answer',message:'Done'};},
+    cloudFetch:async()=>json({server:'ready',active_backend:'cloud',colab_server:'unregistered',colab_target:null,num_ctx:262144,model_size:'763B'}),
+  });
+  t.after(()=>local.close());
+  await fetch(local.origin+'/api/cloud/status',{headers:headers(local)});
+  const state=await(await fetch(local.origin+'/api/state',{headers:headers(local)})).json();
+  assert.equal(state.cloud.server,'unregistered');
+  const response=await post(local,'task',{task:'Needs Colab'});
+  assert.equal(response.status,400);
+  assert.match((await response.json()).error,/not ready/);
+  assert.equal(inferences,0);
+});
+
 test('local browser state exposes Colab status without leaking the relay key',async t=>{
   const local=await startLocalServer({workspace:workspace(),config:config(),infer:async()=>({action:'answer',message:'Done'}),cloudFetch:async()=>json({server:'ready',model_size:'27B',quant:'Q4_K_P',num_ctx:65536})});
   t.after(()=>local.close());

@@ -228,6 +228,32 @@ test('waitForColabReady polls status, refreshes live metadata, handles images/fa
   now=0;await assert.rejects(waitForColabReady(own,{log:()=>{},now:()=>now,timeoutMs:10000,pause:async()=>{now+=5000;},request:async()=>({server:'offline'})}),/did not become ready/);
 });
 
+test('waitForColabReady ignores Cloud API readiness and configures Muse Colab target metadata',async()=>{
+  let polls=0;const logs=[],own=session({num_ctx:32768});
+  const ready=await waitForColabReady(own,{log:line=>logs.push(line),pause:async()=>{},request:async()=>{
+    polls++;
+    if(polls===1){
+      return {server:'ready',active_backend:'cloud',colab_server:'unregistered',colab_target:null,num_ctx:262144,model_size:'763B',quant:'Cloud API'};
+    }
+    return {
+      server:'ready',active_backend:'cloud',colab_server:'ready',
+      num_ctx:262144,model_size:'763B',quant:'Cloud API',
+      colab_target:{num_ctx:131072,num_batch:256,model_size:'30B',model_name:'Muse Glimmer 1.5 30B',quant:'IQ4_XS'},
+      colab_url:'https://colab.research.google.com/drive/1MUSE',
+    };
+  }});
+  assert.equal(polls,2);
+  assert.equal(ready.num_ctx,131072);
+  assert.equal(ready.model_size,'30B');
+  assert.equal(ready.model_name,'Muse Glimmer 1.5 30B');
+  assert.equal(ready.quant,'IQ4_XS');
+  assert(logs.some(line=>line.includes('Muse 30B')));
+  const config=createOpenCodeConfig(ready);
+  assert.equal(config.provider[PROVIDER_ID].name,'Your Colab Muse');
+  assert.equal(config.provider[PROVIDER_ID].models[MODEL_ID].name,'Muse 30B IQ4_XS · Ctrl+T: thinking mode');
+  assert.equal(config.provider[PROVIDER_ID].models[MODEL_ID].limit.context,131072);
+});
+
 test('resume arguments and hasSavedConversation preserve Colab OpenCode workflow',async()=>{
   const f=fixture();f.deps.hasConversation=async()=>true;const running=await launchOpenCode([...launchArgs,'--continue'],f.deps);
   assert.equal(f.spawned.args.at(-1),'--continue');assert(f.spawned.args.includes(MODEL));await running.close();

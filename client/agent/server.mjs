@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {AgentEngine,inferRemote} from './engine.mjs';
 import {colabCloudConfig,colabCloudRequest} from './cloud.mjs';
+import {colabStatusView} from './colab-session.mjs';
 import {LocalBrowser} from './browser.mjs';
 
 const assets=path.join(path.dirname(fileURLToPath(import.meta.url)),'public');
@@ -22,12 +23,13 @@ export async function startLocalServer({workspace,config,stateDir,port=0,infer,c
     cloudPending=(async()=>{
       try{
         const status=await colabCloudRequest(own,'/v1/status',{fetcher:cloudFetch});
+        const view=colabStatusView(status);
         cloud={
           ...cloud,
-          server:status.server,
-          notebook_url:status.colab_url||cloud.notebook_url,
-          detail:shutdownRequested?(cloud.shutdown_error||'Shutdown requested. Also disconnect the runtime in Colab.'):status.boot?.detail||status.server,
-          shutting_down:shutdownRequested||!!status.shutting_down,
+          server:view.server,
+          notebook_url:view.colab_url||cloud.notebook_url,
+          detail:shutdownRequested?(cloud.shutdown_error||'Shutdown requested. Also disconnect the runtime in Colab.'):view.boot?.detail||view.server,
+          shutting_down:shutdownRequested||!!view.shutting_down,
         };
       }catch(error){cloud={...cloud,server:'unreachable',detail:error.message};}
       finally{cloudChecked=Date.now();cloudPending=null;}

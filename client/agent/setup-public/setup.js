@@ -106,7 +106,9 @@ function render(next){
   wasActive=isBusy;
   $('troubleshoot-forget').disabled=isBusy||running||!state.rememberedKey;
   if(state.modelInfo){
-    $('selected-model-name').textContent=[state.modelInfo.size?'Qwen '+state.modelInfo.size:'Qwen',state.modelInfo.quant].filter(Boolean).join(' · ');
+    const family=state.modelInfo.family||'Qwen';
+    const prefix=state.modelInfo.size&&state.modelInfo.size!==family?family+' '+state.modelInfo.size:(state.modelInfo.size||family);
+    $('selected-model-name').textContent=[prefix,state.modelInfo.quant].filter(Boolean).join(' · ');
     $('selected-context').textContent=state.modelInfo.num_ctx?state.modelInfo.num_ctx.toLocaleString()+' tokens':'Detected from Colab';
     $('launch-model').textContent=$('selected-model-name').textContent;
   }

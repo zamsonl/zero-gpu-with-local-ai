@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {validateColabSession} from './colab-session.mjs';
+import {colabFamilyLabel,validateColabSession} from './colab-session.mjs';
 
 // This launcher deliberately targets the reviewed OpenCode 1 schema, not OpenCode 2.
 export const OPENCODE_VERSION='1.19.5';
@@ -33,7 +33,8 @@ export function createOpenCodeConfig(session,{browserCommand,privatePaths=[]}={}
   const capacity=own.num_ctx||32768;
   const large=capacity>=49152;
   const outputLimit=large?32768:Math.max(4096,Math.min(16384,Math.floor(capacity/2)));
-  const modelTag=[own.model_size?'Qwen '+own.model_size:'Qwen',own.quant].filter(Boolean).join(' ');
+  const family=colabFamilyLabel(own.model_name);
+  const modelTag=[own.model_size?family+' '+own.model_size:family,own.quant].filter(Boolean).join(' ');
   const permission={
     '*':'ask',read:credentialRules('allow',privatePaths),edit:credentialRules('ask',privatePaths),
     write:'ask',patch:'ask',bash:'ask',glob:'allow',grep:'ask',
@@ -61,7 +62,7 @@ export function createOpenCodeConfig(session,{browserCommand,privatePaths=[]}={}
     },
     plugin:[],instructions:[],lsp:false,formatter:false,experimental:{openTelemetry:false},
     provider:{[PROVIDER_ID]:{
-      npm:'@ai-sdk/openai-compatible',name:'Your Colab Qwen',
+      npm:'@ai-sdk/openai-compatible',name:'Your Colab '+family,
       options:{baseURL:own.relay+'/v1/opencode',apiKey:'{env:'+RELAY_KEY_ENV+'}',timeout:OPEN_CODE_TRANSPORT_TIMEOUT_MS},
       models:{[MODEL_ID]:{
         name:modelTag+' · Ctrl+T: thinking mode',tool_call:true,attachment:false,reasoning:true,
