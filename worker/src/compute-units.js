@@ -35,14 +35,14 @@ export const validRunId = (value) => typeof value === "string" && RUN_ID_PATTERN
 export const validUptimeSeconds = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= MAX_UPTIME_S;
 
 export const GPU_TIERS = Object.freeze([
-  { id: "a100_40gb", label: "A100 40GB", defaultRate: 13.08 },
-  { id: "a100_80gb", label: "A100 80GB", defaultRate: 15.0 },
-  { id: "g4", label: "G4 96GB", defaultRate: 13.5 },
-  { id: "l4", label: "L4 24GB", defaultRate: 4.82 },
-  { id: "t4", label: "T4 16GB", defaultRate: 1.96 },
-  { id: "h100", label: "H100 80GB", defaultRate: 22.5 },
-  { id: "v100", label: "V100 16GB", defaultRate: 5.36 },
-  { id: "other", label: "Colab GPU", defaultRate: 4.82 },
+  { id: "a100_40gb", label: "A100 40GB", defaultRate: 9.59, minRate: 4.5, maxRate: 16.5 },
+  { id: "a100_80gb", label: "A100 80GB", defaultRate: 15.0, minRate: 7.0, maxRate: 25.0 },
+  { id: "g4", label: "G4 96GB", defaultRate: 13.5, minRate: 5.0, maxRate: 24.0 },
+  { id: "l4", label: "L4 24GB", defaultRate: 4.82, minRate: 2.0, maxRate: 9.0 },
+  { id: "t4", label: "T4 16GB", defaultRate: 1.96, minRate: 0.5, maxRate: 4.0 },
+  { id: "h100", label: "H100 80GB", defaultRate: 22.5, minRate: 10.0, maxRate: 40.0 },
+  { id: "v100", label: "V100 16GB", defaultRate: 5.36, minRate: 2.0, maxRate: 10.0 },
+  { id: "other", label: "Colab GPU", defaultRate: 4.82, minRate: 0.5, maxRate: 30.0 },
 ]);
 
 const TIER_BY_ID = new Map(GPU_TIERS.map((tier) => [tier.id, tier]));
@@ -404,9 +404,11 @@ export function computeCalibrationSuggestion(ledger, newBalanceCu, isAlive = fal
     otherBurned += (s / 3600) * (ledger.rates[tier] ?? TIER_BY_ID.get(tier)?.defaultRate ?? 4.82);
   }
   const measuredRate = (actualBurned - otherBurned) / (dominantSeconds / 3600);
-  if (!(measuredRate >= MIN_CALIBRATED_RATE && measuredRate <= MAX_CALIBRATED_RATE)) return { available: false };
-
   const meta = TIER_BY_ID.get(dominantTier) ?? TIER_BY_ID.get("other");
+  const minRate = meta.minRate ?? MIN_CALIBRATED_RATE;
+  const maxRate = meta.maxRate ?? MAX_CALIBRATED_RATE;
+  if (!(measuredRate >= minRate && measuredRate <= maxRate)) return { available: false };
+
   return {
     available: true,
     tier: dominantTier,

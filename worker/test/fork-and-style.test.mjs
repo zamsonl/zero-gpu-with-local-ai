@@ -153,4 +153,45 @@ describe("conversation branching & response styles", () => {
     assert.equal(ctxRes.json.context.summarized_message_count, 2);
     assert.equal(ctxRes.json.context.summary_through_message_id, forkMsgs[1].id);
   });
+
+  test("fork clones long_inputs rows and R2 originals independently and rewrites source links", async () => {
+    const created = await call("POST", "/v1/chats", { body: { title: "Long Src" } });
+    const srcId = created.json.chat.id;
+    const content = "Find SECRET_TOKEN_42.\n" + "Archive body line. ".repeat(1400);
+    const saved = await call("POST", `/v1/chats/${srcId}/long-inputs`, {
+      body: { consent: true, content, think: false, client_id: "fork-long-src" },
+    });
+    assert.equal(saved.status, 201, saved.text);
+    const srcLong = saved.json.source;
+    await stack.sql(`UPDATE long_inputs SET notes = 'Kept note SECRET_TOKEN_42' WHERE id = '${srcLong.id}'`);
+
+    const forked = await call("POST", `/v1/chats/${srcId}/fork`, { body: {} });
+    assert.equal(forked.status, 201, forked.text);
+    const forkId = forked.json.chat.id;
+
+    const forkList = await call("GET", `/v1/chats/${forkId}/long-inputs`);
+    assert.equal(forkList.status, 200);
+    assert.equal(forkList.json.sources.length, 1);
+    const forkLong = forkList.json.sources[0];
+    assert.notEqual(forkLong.id, srcLong.id);
+
+    const forkMsgs = (await call("GET", `/v1/chats/${forkId}`)).json.messages;
+    assert.ok(forkMsgs[0].content.includes(forkLong.source_url));
+    assert.ok(!forkMsgs[0].content.includes(srcLong.source_url));
+
+    // Delete original chat and verify the forked chat's R2 original and notes remain intact.
+    const del = await call("DELETE", `/v1/chats/${srcId}`);
+    assert.equal(del.status, 200);
+
+    const origFile = await call("GET", forkLong.source_url);
+    assert.equal(origFile.status, 200);
+    assert.ok(origFile.text.includes("SECRET_TOKEN_42"));
+
+    const turnRes = await call("POST", `/v1/chats/${forkId}/turn`, {
+      body: { content: "What was the token?", think: false, web: false },
+    });
+    assert.equal(turnRes.status, 200, turnRes.text);
+    const sent = stack.mock.lastChat();
+    assert.ok(sent.messages.some((m) => String(m.content || "").includes("Kept note SECRET_TOKEN_42")));
+  });
 });

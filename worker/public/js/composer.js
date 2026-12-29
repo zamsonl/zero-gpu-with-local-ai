@@ -526,8 +526,10 @@ export class Composer {
 
   #syncSend() {
     this.#syncKeys();
-    this.thinkButton.disabled = this.#generating || this.#preparing;
-    this.webButton.disabled = this.#generating || this.#preparing;
+    const locked = this.#generating || this.#preparing;
+    this.thinkButton.disabled = locked;
+    this.webButton.disabled = locked;
+    this.actions.onLockChange?.(locked);
     const text = this.input.value.trim();
     const hasFiles = this.#files.length > 0;
     const blockedByFiles = this.#files.some((f) => f.reading) || this.#totalChars() > MAX_TOTAL_CHARS;

@@ -48,6 +48,11 @@ export function parseChatMlPrompt(prompt) {
         }
         return messages;
       }
+      if (content.trim()) {
+        messages.push({ role: "assistant", content: content.trim() });
+        messages.push({ role: "user", content: "Continue directly from the exact end of your unfinished reply above without repeating any text already written." });
+      }
+      return messages;
     }
     if (content.trim()) messages.push({ role, content });
   }

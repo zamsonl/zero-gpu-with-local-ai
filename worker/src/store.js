@@ -1,5 +1,8 @@
 // D1 access for chats and messages, and the mapping from rows to API objects.
+import { HttpError } from "./http.js";
+import { LONG_INPUT_STORAGE_LIMIT } from "./long-input-source.js";
 import { hydrateLongInputs, longInputObjects, deleteLongInputObjects } from "./long-input-store.js";
+import { randomId } from "./util.js";
 
 const CHAT_COLUMNS = "id, title, created_at, updated_at, message_count";
 const MESSAGE_COLUMNS = "id, chat_id, role, content, thinking, status, stats, attachments, created_at";
@@ -77,7 +80,7 @@ export async function deleteChat(db, id, bucket = null) {
  * Forks `sourceChatId` (all messages, or up through `throughMessageId`) into a new independent
  * chat inside a single atomic D1 batch.
  */
-export async function forkChat(db, { sourceChatId, throughMessageId = null, id, title, now }) {
+export async function forkChat(db, { sourceChatId, throughMessageId = null, id, title, now, bucket = null }) {
   if (throughMessageId !== null) {
     const marker = await db
       .prepare("SELECT id FROM messages WHERE chat_id = ?1 AND id = ?2")
@@ -97,41 +100,127 @@ export async function forkChat(db, { sourceChatId, throughMessageId = null, id, 
       .first();
     if (prefix?.n > 0) ctxOffset = prefix.n - 1;
   }
-  const statements = [
-    db
-      .prepare("INSERT INTO chats (id, title, created_at, updated_at, message_count) VALUES (?1, ?2, ?3, ?3, 0)")
-      .bind(id, title, now),
-    db
-      .prepare(
-        `INSERT INTO messages (chat_id, role, content, thinking, status, stats, attachments, created_at)
-         SELECT ?1, role, content, thinking, status, stats, attachments, created_at
-         FROM messages
-         WHERE chat_id = ?2 AND (?3 IS NULL OR id <= ?3)
-         ORDER BY id`,
-      )
-      .bind(id, sourceChatId, throughMessageId),
-  ];
-  if (ctxOffset !== null) {
-    statements.push(
+  const { results: srcLongInputs = [] } = await db
+    .prepare(
+      `SELECT id, user_message_id, source_key, source_hash, bytes, total_chars, prompt_chars, think,
+              chunk_plan, processed_chunks, total_chunks, notes, status, error, answer_message_id, created_at
+       FROM long_inputs
+       WHERE chat_id = ?1 AND user_message_id IS NOT NULL AND (?2 IS NULL OR user_message_id <= ?2)
+       ORDER BY user_message_id, id`,
+    )
+    .bind(sourceChatId, throughMessageId)
+    .all();
+
+  const clones = [];
+  if (srcLongInputs.length) {
+    const clonedBytes = srcLongInputs.reduce((sum, row) => sum + (Number(row.bytes) || 0), 0);
+    const usage = await db
+      .prepare("SELECT (SELECT COALESCE(SUM(bytes),0) FROM long_inputs)+(SELECT COALESCE(SUM(bytes),0) FROM long_input_garbage) AS total")
+      .first();
+    if ((Number(usage?.total) || 0) + clonedBytes > LONG_INPUT_STORAGE_LIMIT) {
+      throw new HttpError(413, "storage_budget", "Long input storage has reached its 200 MiB safety budget. Delete unused source chats before branching this chat.");
+    }
+    for (const row of srcLongInputs) {
+      const userPos = await db
+        .prepare("SELECT COUNT(*) AS n FROM messages WHERE chat_id = ?1 AND id <= ?2")
+        .bind(sourceChatId, row.user_message_id)
+        .first();
+      if (!(userPos?.n > 0)) continue;
+      let answerOffset = null;
+      if (row.answer_message_id != null && (throughMessageId === null || row.answer_message_id <= throughMessageId)) {
+        const ansPos = await db
+          .prepare("SELECT COUNT(*) AS n FROM messages WHERE chat_id = ?1 AND id <= ?2")
+          .bind(sourceChatId, row.answer_message_id)
+          .first();
+        if (ansPos?.n > 0) answerOffset = ansPos.n - 1;
+      }
+      const newId = randomId();
+      clones.push({
+        row,
+        newId,
+        newKey: `long-inputs/${id}/${newId}.txt`,
+        userOffset: userPos.n - 1,
+        answerOffset,
+      });
+    }
+  }
+
+  const copiedKeys = [];
+  try {
+    if (bucket && clones.length) {
+      for (const clone of clones) {
+        const obj = await bucket.get(clone.row.source_key);
+        if (obj) {
+          await bucket.put(clone.newKey, obj.body, { httpMetadata: { contentType: "text/plain; charset=utf-8" } });
+          copiedKeys.push(clone.newKey);
+        }
+      }
+    }
+
+    const statements = [
+      db
+        .prepare("INSERT INTO chats (id, title, created_at, updated_at, message_count) VALUES (?1, ?2, ?3, ?3, 0)")
+        .bind(id, title, now),
       db
         .prepare(
-          `INSERT INTO chat_context (chat_id, summary, through_id, covered_count, source_digest, model, updated_at)
-           SELECT ?1, summary,
-                  (SELECT id FROM messages WHERE chat_id = ?1 ORDER BY id LIMIT 1 OFFSET ?3),
-                  covered_count, source_digest, model, ?4
-           FROM chat_context
-           WHERE chat_id = ?2`,
+          `INSERT INTO messages (chat_id, role, content, thinking, status, stats, attachments, created_at)
+           SELECT ?1, role, content, thinking, status, stats, attachments, created_at
+           FROM messages
+           WHERE chat_id = ?2 AND (?3 IS NULL OR id <= ?3)
+           ORDER BY id`,
         )
-        .bind(id, sourceChatId, ctxOffset, now),
+        .bind(id, sourceChatId, throughMessageId),
+    ];
+    for (const clone of clones) {
+      const oldLink = `/v1/chats/${sourceChatId}/long-inputs/${clone.row.id}/source`;
+      const newLink = `/v1/chats/${id}/long-inputs/${clone.newId}/source`;
+      statements.push(
+        db
+          .prepare(
+            `UPDATE messages SET content = replace(content, ?2, ?3)
+             WHERE id = (SELECT id FROM messages WHERE chat_id = ?1 ORDER BY id LIMIT 1 OFFSET ?4)`,
+          )
+          .bind(id, oldLink, newLink, clone.userOffset),
+        db
+          .prepare(
+            `INSERT INTO long_inputs (id, chat_id, user_message_id, client_id, source_key, source_hash, bytes, total_chars, prompt_chars, think, chunk_plan, processed_chunks, total_chunks, notes, status, error, answer_message_id, created_at, updated_at)
+             VALUES (?1, ?2, (SELECT id FROM messages WHERE chat_id = ?2 ORDER BY id LIMIT 1 OFFSET ?3), ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ${clone.answerOffset !== null ? "(SELECT id FROM messages WHERE chat_id = ?2 ORDER BY id LIMIT 1 OFFSET ?17), ?18, ?19" : "NULL, ?17, ?18"})`,
+          )
+          .bind(
+            clone.newId, id, clone.userOffset, `fork-${clone.newId}`, clone.newKey,
+            clone.row.source_hash, clone.row.bytes, clone.row.total_chars, clone.row.prompt_chars,
+            clone.row.think, clone.row.chunk_plan, clone.row.processed_chunks, clone.row.total_chunks,
+            clone.row.notes, clone.row.status, clone.row.error,
+            ...(clone.answerOffset !== null ? [clone.answerOffset] : []),
+            clone.row.created_at, now,
+          ),
+      );
+    }
+    if (ctxOffset !== null) {
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO chat_context (chat_id, summary, through_id, covered_count, source_digest, model, updated_at)
+             SELECT ?1, summary,
+                    (SELECT id FROM messages WHERE chat_id = ?1 ORDER BY id LIMIT 1 OFFSET ?3),
+                    covered_count, source_digest, model, ?4
+             FROM chat_context
+             WHERE chat_id = ?2`,
+          )
+          .bind(id, sourceChatId, ctxOffset, now),
+      );
+    }
+    statements.push(
+      db
+        .prepare(`UPDATE chats SET message_count = ${COUNT_MESSAGES} WHERE id = ?1 RETURNING ${CHAT_COLUMNS}`)
+        .bind(id),
     );
+    const results = await db.batch(statements);
+    return { missingMessage: false, chat: results.at(-1).results[0] };
+  } catch (err) {
+    if (copiedKeys.length) await deleteLongInputObjects(db, bucket, copiedKeys);
+    throw err;
   }
-  statements.push(
-    db
-      .prepare(`UPDATE chats SET message_count = ${COUNT_MESSAGES} WHERE id = ?1 RETURNING ${CHAT_COLUMNS}`)
-      .bind(id),
-  );
-  const results = await db.batch(statements);
-  return { missingMessage: false, chat: results.at(-1).results[0] };
 }
 
 export async function listMessages(db, chatId) {

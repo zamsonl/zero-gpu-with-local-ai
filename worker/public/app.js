@@ -139,6 +139,7 @@ const composer = new Composer({
   onStop: () => stop(),
   onError: (message) => toast(message, { tone: "err" }),
   onChange: () => { contextView?.refresh(); longInputView?.render(); sessionRail?.refresh(); },
+  onLockChange: (locked) => stylesPicker?.setDisabled(locked),
   inputBudget: () => contextView?.context?.input_budget_tokens,
   // Pictures need a Colab server whose model can see them.
   canSeePictures: () => Boolean(status.status?.vision ?? state.config.vision),
@@ -146,6 +147,7 @@ const composer = new Composer({
 stylesPicker = new StylesPicker({
   onChange: () => contextView?.refresh({ immediate: true, force: true }),
 });
+stylesPicker.setDisabled(Boolean(state.generation || state.compaction || state.longInputPreparing || state.sendPreparing || state.loadingChatId));
 artifactsWorkspace = new ArtifactsWorkspace({
   main: els.main,
   thread: els.thread,

@@ -99,6 +99,30 @@ function formatRateInput(value) {
   return fixed4.replace(/0+$/, "");
 }
 
+/**
+ * Parses pasted text from Google Colab's "View resources" panel, e.g.:
+ *   Available: 82.66 compute units
+ *   Usage rate: approximately 9.59 per hour
+ *   GPU RAM  27.1 / 40.0 GB
+ */
+export function parseColabResourcesText(text) {
+  const raw = String(text ?? "");
+  if (!raw.trim()) return { balanceCu: null, rateCuPerHr: null, gpuVramGb: null };
+  const balMatch = /available\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*compute\s*units?/i.exec(raw);
+  const rateMatch = /(?:usage\s*rate\s*:\s*(?:approximately|approx\.?|~)?\s*|currently\s+using\s+(?:approximately\s+)?)([0-9]+(?:\.[0-9]+)?)\s*(?:compute\s*units?\s*)?(?:per\s*hour|\/\s*h(?:r|our)?)/i.exec(raw);
+  const vramMatch = /gpu\s*ram[\s\S]{0,40}?\/\s*([0-9]+(?:\.[0-9]+)?)\s*gb/i.exec(raw);
+  const num = (m, min, max) => {
+    if (!m) return null;
+    const v = Number(m[1]);
+    return Number.isFinite(v) && v >= min && v <= max ? v : null;
+  };
+  return {
+    balanceCu: num(balMatch, 0, 100_000),
+    rateCuPerHr: num(rateMatch, 0.01, 200),
+    gpuVramGb: num(vramMatch, 1, 2048),
+  };
+}
+
 function previewCalibration(cu, newBalanceCu) {
   if (!cu?.configured || !cu?.anchor || !Number.isFinite(newBalanceCu)) return null;
   const entries = Object.entries(cu.anchor.tier_seconds || {}).filter(([, s]) => Number.isFinite(s) && s > 0);
@@ -114,8 +138,12 @@ function previewCalibration(cu, newBalanceCu) {
     otherBurned += (s / 3600) * (cu.rates?.[tier] ?? 4.82);
   }
   const measuredRate = (actualBurned - otherBurned) / (dominantSeconds / 3600);
-  if (!(measuredRate >= MIN_CALIBRATED_RATE && measuredRate <= MAX_CALIBRATED_RATE)) return null;
   const meta = (cu.tiers || []).find((t) => t.id === dominantTier);
+  const minRate = meta?.minRate ?? MIN_CALIBRATED_RATE;
+  const maxRate = meta?.maxRate ?? MAX_CALIBRATED_RATE;
+  if (!(measuredRate >= minRate && measuredRate <= maxRate)) return null;
+  const wallS = Math.max(0, (Date.now() - cu.anchor.at_ms) / 1000);
+  const untrackedGap = wallS > totalSeconds * 1.5 + 300;
   return {
     tier: dominantTier,
     label: meta?.label || dominantTier,
@@ -123,6 +151,7 @@ function previewCalibration(cu, newBalanceCu) {
     measuredRate,
     elapsedS: dominantSeconds,
     actualBurned,
+    untrackedGap,
   };
 }
 
@@ -225,11 +254,20 @@ export async function openComputeUnitsDialog({ status } = {}) {
 
   const calBox = h("div", { class: "cu-calibration-box", hidden: true });
   const calText = h("p", { class: "cu-calibration-text" });
-  autoCalInput = h("input", { type: "checkbox", id: "cu-auto-cal", checked: true });
+  autoCalInput = h("input", { type: "checkbox", id: "cu-auto-cal" });
   calBox.append(
     calText,
-    h("label", { class: "settings-check cu-cal-check", for: "cu-auto-cal" }, autoCalInput, "Auto-calibrate GPU burn rate from actual usage"),
+    h("label", { class: "settings-check cu-cal-check", for: "cu-auto-cal" }, autoCalInput, "Replace GPU burn rate with empirical estimate (only if no other Colab notebooks ran)"),
   );
+
+  const pasteInput = h("input", {
+    class: "settings-input",
+    id: "cu-paste",
+    type: "text",
+    autocomplete: "off",
+    placeholder: "Paste Colab 'View resources' text to auto-fill balance & rate…",
+  });
+  const pasteNote = h("p", { class: "settings-hint", hidden: true });
 
   const initialBal = cu.configured && cu.remaining_cu != null ? cu.remaining_cu.toFixed(2) : "";
   balanceInput = h("input", {
@@ -287,9 +325,57 @@ export async function openComputeUnitsDialog({ status } = {}) {
       calBox.hidden = true;
       return;
     }
-    calText.textContent = `Measured ${preview.label} burn rate over ${formatDuration(preview.elapsedS)}: ${preview.measuredRate.toFixed(4)} CU/hr (was ${preview.previousRate.toFixed(4)} CU/hr; ${preview.actualBurned.toFixed(2)} CU used).`;
+    const gapNote = preview.untrackedGap ? " Warning: untracked time elapsed since the last sync." : "";
+    calText.textContent = `Measured ${preview.label} burn rate over ${formatDuration(preview.elapsedS)}: ${preview.measuredRate.toFixed(4)} CU/hr (was ${preview.previousRate.toFixed(4)} CU/hr; ${preview.actualBurned.toFixed(2)} CU used).${gapNote}`;
     calBox.hidden = false;
   };
+
+  const applyPastedResources = (rawText) => {
+    const parsed = parseColabResourcesText(rawText);
+    const filled = [];
+    if (parsed.balanceCu != null) {
+      balanceInput.value = parsed.balanceCu.toFixed(2);
+      dirtyBalance = true;
+      filled.push(`${parsed.balanceCu.toFixed(2)} CU`);
+    }
+    if (parsed.rateCuPerHr != null) {
+      let targetTier = primaryTierId;
+      if (!cu.active && parsed.gpuVramGb != null) {
+        if (parsed.gpuVramGb >= 60) targetTier = "a100_80gb";
+        else if (parsed.gpuVramGb >= 35) targetTier = "a100_40gb";
+        else if (parsed.gpuVramGb >= 20) targetTier = "l4";
+        else if (parsed.gpuVramGb <= 17) targetTier = "t4";
+      }
+      const rateVal = formatRateInput(parsed.rateCuPerHr);
+      for (const input of rateInputs.get(targetTier) || []) input.value = rateVal;
+      dirtyRates.add(targetTier);
+      if (autoCalInput) autoCalInput.checked = false;
+      const tierLabel = tiers.find((t) => t.id === targetTier)?.label || targetTier;
+      filled.push(`${parsed.rateCuPerHr.toFixed(2)} CU/hr for ${tierLabel}`);
+    }
+    if (!filled.length) {
+      if (rawText.trim()) {
+        pasteNote.textContent = "Couldn't find Available compute units or Usage rate in that text.";
+        pasteNote.hidden = false;
+      }
+      return;
+    }
+    pasteInput.value = "";
+    pasteNote.textContent = `Filled ${filled.join(" and ")}. Click Save to apply.`;
+    pasteNote.hidden = false;
+    updateCalibrationPreview();
+  };
+  pasteInput.addEventListener("paste", (event) => {
+    const pasted = event.clipboardData?.getData?.("text/plain") || "";
+    if (!pasted) return;
+    event.preventDefault();
+    applyPastedResources(pasted);
+  });
+  pasteInput.addEventListener("input", () => {
+    const val = pasteInput.value;
+    if (/available\s*:|usage\s*rate\s*:|currently\s+using/i.test(val)) applyPastedResources(val);
+    else if (!val.trim()) pasteNote.hidden = true;
+  });
 
   balanceInput.addEventListener("input", () => {
     dirtyBalance = true;
@@ -483,7 +569,8 @@ export async function openComputeUnitsDialog({ status } = {}) {
       "section",
       { class: "settings-section cu-section" },
       h("h3", { class: "settings-section-title", text: "Sync balance" }),
-      h("p", { class: "settings-hint", text: "In Colab, click the top-right RAM/Disk bar → View resources, then enter Available compute units." }),
+      h("p", { class: "settings-hint", text: "In Colab, click the top-right RAM/Disk bar → View resources, then paste that text below or enter Available compute units." }),
+      h("div", { class: "settings-field" }, h("label", { class: "settings-label", for: "cu-paste", text: "Quick paste from Colab" }), pasteInput, pasteNote),
       h(
         "div",
         { class: "cu-input-grid" },
@@ -497,7 +584,7 @@ export async function openComputeUnitsDialog({ status } = {}) {
       "section",
       { class: "settings-section cu-section" },
       h("h3", { class: "settings-section-title", text: "GPU burn rates (CU / hour)" }),
-      h("p", { class: "settings-hint", text: "Or enter Colab's exact \"Currently using X.XX compute units per hour\" rate directly." }),
+      h("p", { class: "settings-hint", text: "Enter Colab's exact \"Usage rate: approximately X.XX per hour\" from View resources, or paste the resource panel above." }),
       primaryTier ? makeRateRow(primaryTier, { primary: true }) : null,
       h(
         "details",

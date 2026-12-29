@@ -12,7 +12,7 @@ import {
   recordCuUnregister,
   runTotalSeconds,
 } from "../src/compute-units.js";
-import { colabServerState, liveComputeUnits } from "../public/js/compute-units-ui.js";
+import { colabServerState, liveComputeUnits, parseColabResourcesText } from "../public/js/compute-units-ui.js";
 
 function memoryDb() {
   const rows = new Map();
@@ -272,7 +272,7 @@ describe("precision Colab CU lifecycle accounting", () => {
       assert.equal(afterTopup.anchor.tier_seconds.a100_40gb, 3600);
       const getRes = await (await getComputeUnits({ env })).json();
       assert.equal(getRes.configured, true);
-      assert.ok(Math.abs(getRes.remaining_cu - (150 - 13.08)) < 0.01);
+      assert.ok(Math.abs(getRes.remaining_cu - (150 - 9.59)) < 0.01);
       // Calibration still sees 1h on A100 40GB against adjusted anchor 150 -> actual burned 11.76.
       const suggestion = computeCalibrationSuggestion(
         { configured: true, anchor: afterTopup.anchor, rates: afterTopup.rates, active: null },
@@ -285,6 +285,65 @@ describe("precision Colab CU lifecycle accounting", () => {
     } finally {
       Date.now = realNow;
     }
+  });
+
+  test("computeCalibrationSuggestion rejects unrealistic per-tier outlier rates", () => {
+    const t0 = 1_700_000_000_000;
+    const base = {
+      configured: true,
+      rates: { a100_40gb: 9.59, t4: 1.96 },
+      active: null,
+    };
+    // 4.54 CU burned over 696.66 s (~23.44 CU/hr) must be rejected for A100 40GB (max 16.5).
+    const badA100 = computeCalibrationSuggestion(
+      { ...base, anchor: { balance_cu: 89.6, at_ms: t0, tier_seconds: { a100_40gb: 696.66 } } },
+      85.06,
+      false,
+      t0 + 696_660,
+    );
+    assert.equal(badA100.available, false);
+
+    // 15 CU/hr must be rejected for T4 (max 4.0).
+    const badT4 = computeCalibrationSuggestion(
+      { ...base, anchor: { balance_cu: 100, at_ms: t0, tier_seconds: { t4: 3600 } } },
+      85,
+      false,
+      t0 + 3600_000,
+    );
+    assert.equal(badT4.available, false);
+
+    // Realistic 9.59 CU/hr on A100 40GB is accepted.
+    const goodA100 = computeCalibrationSuggestion(
+      { ...base, anchor: { balance_cu: 100, at_ms: t0, tier_seconds: { a100_40gb: 3600 } } },
+      90.41,
+      false,
+      t0 + 3600_000,
+    );
+    assert.equal(goodA100.available, true);
+    assert.equal(goodA100.measured_rate, 9.59);
+  });
+
+  test("parseColabResourcesText parses Colab View resources output", () => {
+    const pasted = `You are subscribed to Google AI Pro.
+Available: 82.66 compute units
+Usage rate: approximately 9.59 per hour
+GPU RAM
+27.1 / 40.0 GB`;
+    assert.deepEqual(parseColabResourcesText(pasted), {
+      balanceCu: 82.66,
+      rateCuPerHr: 9.59,
+      gpuVramGb: 40,
+    });
+    assert.deepEqual(parseColabResourcesText("Currently using 4.82 compute units per hour"), {
+      balanceCu: null,
+      rateCuPerHr: 4.82,
+      gpuVramGb: null,
+    });
+    assert.deepEqual(parseColabResourcesText(""), {
+      balanceCu: null,
+      rateCuPerHr: null,
+      gpuVramGb: null,
+    });
   });
 });
 

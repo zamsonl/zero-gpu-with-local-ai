@@ -70,6 +70,7 @@ export async function forkChat({ env, request, params }) {
     id,
     title,
     now: nowIso(),
+    bucket: env.IMAGES,
   });
   if (result.missingMessage) {
     throw badRequest('"through_message_id" must be a message in this chat.');

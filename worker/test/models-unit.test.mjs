@@ -141,6 +141,12 @@ describe("OpenAI translation & SSE streaming", () => {
       { role: "user", content: "Hi" },
     ]);
 
+    const contMsgs = parseChatMlPrompt("<|im_start|>user\nWrite a story<|im_end|>\n<|im_start|>assistant\n<think>plan</think>\n\nHalf answer");
+    assert.equal(contMsgs.length, 3);
+    assert.deepEqual(contMsgs[1], { role: "assistant", content: "Half answer" });
+    assert.equal(contMsgs[2].role, "user");
+    assert.match(contMsgs[2].content, /Continue directly/);
+
     const provider = { apiModel: "qwen4-35b-a3b-uncensored", thinkingModel: "qwen4-35b-a3b-uncensored-thinking", vision: true };
     const req = toOpenAiRequest({
       think: true,

@@ -60,7 +60,7 @@ export class StylesPicker {
   }
 
   setStyle(id) {
-    if (!STYLE_BY_ID.has(id)) return false;
+    if (this.#disabled || !STYLE_BY_ID.has(id)) return false;
     this.#style = id;
     storage.set(STYLE_KEY, id === "normal" ? null : id);
     this.#sync();
